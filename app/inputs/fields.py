@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Any
 
 from household_planner import config
-from household_planner.events.base import Timing
+from household_planner.events.base import EventConfig, Timing
 from household_planner.events.child import ChildConfig, ParentalLeave
 from household_planner.events.country import CountryConfig
 from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
@@ -233,7 +233,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "Investments": {
             "isa_return_mean": _rate("ISA return"),
             "isa_return_std": _spread("ISA return spread"),
-            "isa_tail_df": _count("ISA return tail thickness", "degrees of freedom", above=2),
+            "isa_tail_df": _count("ISA return tail shape", "degrees of freedom", above=2),
             "isa_macro_loading": _factor("ISA response to the macro shock", "factor"),
             "pension_return_mean": _rate("Pension return"),
             "pension_return_std": _spread("Pension return spread"),
@@ -248,7 +248,16 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "weeks_per_month": _factor("Weeks in a month", "weeks", above=0),
         },
     },
-    Timing: {"Timing": {"start": _month("Starts"), "end": _month("Ends")}},
+    EventConfig: {
+        "Name and timing": {
+            "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
+            "type": FieldDef("Type", Kind.TEXT, "event type", readonly=True),
+            "name": FieldDef("Name", Kind.TEXT, "text"),
+            "timing": _section("Timing"),
+        },
+        "": {"config": _section("Settings")},
+    },
+    Timing: {"": {"start": _month("Starts", low=0), "end": _month("Ends", above=0)}},
     CountryConfig: {
         "Country rules": {
             "jurisdiction": _choice("Country", {key: key.upper() for key in JURISDICTIONS})
@@ -297,7 +306,9 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         }
     },
     ChildConfig: {
-        "Parental leave": {"parental_leave": _section("Parental leave", items=("Leave {n}",))},
+        "Parental leave per member": {
+            "parental_leave": _section("Parental leave", items=("Leave {n}",))
+        },
         "Childcare": {
             "childcare_start_age_months": _age("Starts at age"),
             "childcare_end_age_months": _age("Ends at age"),
@@ -320,7 +331,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         }
     },
     SpendingGoalConfig: {
-        "Spending goal": {
+        "Spent each month, or saved toward a target": {
             "kind": _choice(
                 "How the money is used",
                 {"outflow": "Spent each month", "reserve": "Saved toward a target"},
@@ -357,7 +368,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "mortgage_term_months": _count("New mortgage term", above=0),
             "contingency_gbp": _money("Cash held back"),
             "move_fees_gbp": _money("Moving fees"),
-            "report_offsets_months": _offset("Budget check", items=("check {n}",)),
+            "report_offsets_months": _offset("Budget check", items=("{n}",)),
         }
     },
 }
@@ -376,6 +387,26 @@ COLLAPSED_GROUPS = frozenset({"Estate charge", "RSUs", "Advanced"})
 """Groups that start collapsed."""
 
 OTHER_GROUP = "Other settings"
+
+HIDDEN_VALUES: Mapping[tuple[type, str], Any] = {
+    (SpendingGoalConfig, "target_gbp"): 0.0,
+    (JobConfig, "rsu_total_usd"): 0.0,
+    (IncomeCap, "enabled"): False,
+}
+"""Values the engine requires of fields while they do not apply."""
+
+END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
+"""Month fields that mark the first inactive month and may stay open."""
+
+MILESTONE_LABELS: Mapping[str, str] = {
+    "start": "Starts",
+    "end": "Ends",
+    "childcare_start": "Childcare starts",
+    "childcare_end": "Childcare ends",
+    "savings_start": "Savings start",
+    "remortgage": "First remortgage",
+}
+"""Labels of event milestones."""
 
 _WORDS = {"cpi": "CPI", "rpi": "RPI", "isa": "ISA", "ltv": "LTV", "rsu": "RSU", "id": "Id"}
 _SUFFIXES: tuple[tuple[str, Kind, str], ...] = (

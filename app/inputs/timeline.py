@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
 from app.adapter import HORIZON_MONTHS
+from app.inputs import editor
 from app.inputs.fields import readable
 from app.inputs.form import month_label
 from app.style import box, text
-from household_planner.calendar import Calendar, CalendarMonth
-from household_planner.config import ConfigError, EventHousehold, parse_start_month
-from household_planner.events import REGISTRY
-from household_planner.events.base import EventConfig, ResolvedEvent
-from household_planner.events.scenario import resolve_scenarios
-from household_planner.events.timing import resolve_timing
+from household_planner.calendar import Calendar
+from household_planner.config import ConfigError, EventHousehold
+from household_planner.events.base import ResolvedEvent
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -46,6 +45,9 @@ CSS = """
   border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--surface);
   display: flex; flex-direction: column; gap: 4px; min-width: 0;
 }
+.hp-event[role=button] { cursor: pointer; }
+.hp-event[role=button]:hover { border-color: #aeb8c5; }
+.hp-event[role=button]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hp-event-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .hp-icon {
   width: 26px; height: 24px; border-radius: 6px; background: var(--soft); flex: none;
@@ -55,8 +57,6 @@ CSS = """
 .hp-badge.hp-own { background: var(--accent-soft); color: var(--accent); }
 .hp-badge.hp-changed { background: #fff4dc; color: #8a5a00; }
 .hp-meta { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
-.hp-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 860px) { .hp-summary { white-space: normal; } }
 .hp-track { position: relative; height: 8px; margin-top: 4px; background: var(--soft); border-radius: 99px; }
 .hp-span { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 99px; background: #8b97a6; }
 .hp-span.hp-own { background: var(--accent); }
@@ -83,15 +83,6 @@ class TimelineRow:
     badge: str
 
 
-def _events(config: EventHousehold, scenario: str | None) -> tuple[EventConfig[Any], ...]:
-    """Return the shared events or a scenario's events."""
-    if scenario is None:
-        return config.shared_events
-    chosen = next(s for s in config.scenarios if s.name == scenario)
-    only = replace(config, scenarios=(replace(chosen, overrides=()),))
-    return resolve_scenarios(only)[0].events
-
-
 def timeline_rows(
     config: EventHousehold, scenario: str | None, horizon: int = HORIZON_MONTHS
 ) -> tuple[TimelineRow, ...]:
@@ -109,16 +100,7 @@ def timeline_rows(
     Raises:
         ConfigError: If the events or their timing cannot be resolved.
     """
-    events = _events(config, scenario)
-    for event in events:
-        if event.type not in REGISTRY:
-            raise ConfigError(f"Unknown event type '{event.type}'.", scenario, event.id, "type")
-    resolved = resolve_timing(
-        events,
-        horizon,
-        scenario or "Shared setup",
-        lambda event: REGISTRY.get(event.type).milestones(event),
-    )
+    resolved = editor.resolve(editor.events_of(config, scenario), scenario, horizon)
     shared = {event.id for event in config.shared_events}
     own = set()
     if scenario is not None:
@@ -144,7 +126,9 @@ def _money(value: float) -> str:
     return f"£{value:,.0f}"
 
 
-def summary(event: ResolvedEvent[Any], members: dict[str, str]) -> str:
+def summary(
+    event: ResolvedEvent[Any], members: dict[str, str], calendar: Calendar | None = None
+) -> str:
     """Return a one-line summary of an event."""
     c = event.config
     match event.type:
@@ -165,7 +149,10 @@ def summary(event: ResolvedEvent[Any], members: dict[str, str]) -> str:
             return f"Spend {_money(c.monthly_gbp)}/mo"
         case "housing":
             r = c.remortgage
-            return f"Remortgage after {r.offset_months} months · target LTV {r.target_ltv:.2%}"
+            when = f"after {r.offset_months} months"
+            if calendar is not None:
+                when = f"in {month_label(calendar.month_at(event.timing.milestones['remortgage']))}"
+            return f"Remortgage {when} · target LTV {r.target_ltv:.2%}"
         case "country":
             return f"{c.jurisdiction.upper()} tax and pension rules"
         case _:
@@ -195,52 +182,87 @@ def _percent(month: int) -> float:
     return 100.0 * min(max(month, 0), HORIZON_MONTHS) / HORIZON_MONTHS
 
 
-def _row(row: TimelineRow, calendar: Calendar, members: dict[str, str], badged: bool) -> None:
+def _opener(shell: Shell, event_id: str, name: str) -> ui.element:
+    """Create a row that opens an event's editor."""
+    row = box("hp-event").mark(f"event:{event_id}").props("role=button tabindex=0")
+    row.props["aria-label"] = f"Open {name}"
+    action = partial(editor.open_event, shell, event_id)
+    row.on("click", action)
+    row.on("keydown.enter", action)
+    row.on("keydown.space.prevent", action)
+    return row
+
+
+def _head(event: Any, badge: str | None) -> None:
+    with box("hp-event-head"):
+        with box("hp-icon", "span"):
+            ui.icon(ICONS.get(event.type, "event"))
+        text(event.name, "hp-event-name")
+        if badge is not None:
+            text(badge, f"hp-badge {_BADGES[badge]}", "span")
+
+
+def _row(
+    shell: Shell, row: TimelineRow, calendar: Calendar, members: dict[str, str], badged: bool
+) -> None:
     """Draw one event."""
     event = row.event
     kind = _BADGES[row.badge] if badged else ""
-    with box("hp-event").mark(f"event:{event.id}"):
-        with box("hp-event-head"):
-            with box("hp-icon", "span"):
-                ui.icon(ICONS.get(event.type, "event"))
-            text(event.name, "hp-event-name")
-            if badged:
-                text(row.badge, f"hp-badge {kind}", "span")
+    with _opener(shell, event.id, event.name):
+        _head(event, row.badge if badged else None)
         text(f"{readable(event.type)} · {dates(event, calendar)}", "hp-meta")
-        line = summary(event, members)
-        text(line, "hp-meta hp-summary").props["title"] = line
+        text(summary(event, members, calendar), "hp-meta")
         timing = event.timing
         end = HORIZON_MONTHS if timing.end is None else timing.end
         left = _percent(timing.start)
         with box("hp-track"):
-            open_end = "hp-open" if end >= HORIZON_MONTHS else ""
+            open_end = "hp-open" if timing.end is None else ""
             box(f"hp-span {kind} {open_end}").style(
                 f"left: {left:.2f}%; width: {_percent(end) - left:.2f}%"
             )
             for name, month in milestones(event).items():
                 tick = box("hp-tick").style(f"left: {_percent(month):.2f}%")
-                label = f"{readable(name)}: {month_label(calendar.month_at(month))}"
+                label = f"{editor.milestone_label(name)}: {month_label(calendar.month_at(month))}"
                 tick.props["title"] = label
                 tick.props["aria-label"] = label
 
 
+def _axis(calendar: Calendar) -> None:
+    """Draw year labels at each January on the axis."""
+    first = (12 - calendar.start.month + 1) % 12
+    with box("hp-axis").props("aria-hidden=true"):
+        for month in range(first, HORIZON_MONTHS - 6, _AXIS_STEP):
+            year = str(calendar.month_at(month).year)
+            text(year, tag="span").style(f"left: {_percent(month):.2f}%")
+
+
 def render(shell: Shell) -> None:
-    """Draw the timeline of the selected scenario or Shared setup."""
+    """Draw the timeline of the selected scenario or Shared setup, or an open event."""
     state = shell.state
     if state.config is None or state.baseline is None:
         return
+    ui.html(CSS, sanitize=False, tag="style")
+    if editor.render_open(shell):
+        return
     current = state.config.household
-    source = replace(current, household=state.baseline.household.household)
-    calendar = Calendar(CalendarMonth(*parse_start_month(current.start_month)))
+    source = editor.timing_source(state)
+    calendar = editor.calendar_of(current)
     members = {member.id: member.name for member in current.household.members}
     shared = state.selected is None
-    ui.html(CSS, sanitize=False, tag="style")
     with box("hp-timeline"):
         text("Shared life events" if shared else "Life events", tag="h3")
         try:
             rows = timeline_rows(source, state.selected)
         except ConfigError as error:
-            text(f"The timeline cannot be shown: {error}", "hp-timeline-error")
+            events = editor.known_events(source, state.selected)
+            text(
+                f"The timeline cannot be shown. {editor.describe(error, events)}",
+                "hp-timeline-error",
+            )
+            for event in events:
+                with _opener(shell, event.id, event.name):
+                    _head(event, None)
+                    text(f"{readable(event.type)} · Open to check its timing", "hp-meta")
             return
         if not rows:
             text(
@@ -249,11 +271,8 @@ def render(shell: Shell) -> None:
                 "hp-muted",
             )
             return
-        with box("hp-axis").props("aria-hidden=true"):
-            for month in range(0, HORIZON_MONTHS, _AXIS_STEP):
-                year = str(calendar.month_at(month).year)
-                text(year, tag="span").style(f"left: {_percent(month):.2f}%")
+        _axis(calendar)
         for row in rows:
-            _row(row, calendar, members, badged=not shared)
+            _row(shell, row, calendar, members, badged=not shared)
         if any(milestones(row.event) for row in rows):
-            text("Dark ticks mark milestones, such as the end of childcare.", "hp-muted")
+            text("Dark ticks mark milestones. Open an event to see their dates.", "hp-muted")
