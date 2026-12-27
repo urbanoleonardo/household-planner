@@ -16,6 +16,10 @@ jobs:
     # Expected annual bonus as a share of base salary, and its spread. Use 0.0 for no bonus.
     bonus_target_pct: 0.05
     bonus_std: 0.02
+    # Largest possible bonus as a share of base salary.
+    bonus_max_pct: 0.15
+    # Month of each simulation year when the bonus is paid, from 0 to 11.
+    bonus_month_of_year: 3
     # Employee and employer pension contributions as shares of base salary.
     employee_pension_pct: 0.04
     employer_pension_pct: 0.07
@@ -40,6 +44,8 @@ jobs:
     base_salary_gbp: 80000.0
     bonus_target_pct: 0.12
     bonus_std: 0.04
+    bonus_max_pct: 0.22
+    bonus_month_of_year: 3
     employee_pension_pct: 0.07
     employer_pension_pct: 0.08
     salary_sacrifice: false
@@ -57,6 +63,8 @@ jobs:
     base_salary_gbp: 55000.0
     bonus_target_pct: 0.08
     bonus_std: 0.02
+    bonus_max_pct: 0.18
+    bonus_month_of_year: 3
     employee_pension_pct: 0.03
     employer_pension_pct: 0.05
     salary_sacrifice: true
@@ -67,6 +75,93 @@ jobs:
     usd_to_gbp: 0.80
     salary_growth_mean: 0.025
     salary_growth_std: 0.015
+
+  # Share of the partner's bonus kept after tax.
+  partner_bonus_net_share: 0.60
+
+# Account balances at the start of the simulation.
+starting_balances:
+  cash_gbp: 8000.0
+  isa_gbp: 5000.0
+  # Pension of the person taking offer A or offer B.
+  pension_gbp: 40000.0
+  partner_pension_gbp: 20000.0
+
+# Monthly spending.
+spending:
+  # Living costs, which rise with CPI. The floor is the lowest they can fall to, and the noise
+  # is the spread of the random change added each month.
+  living_monthly_gbp: 1200.0
+  living_floor_monthly_gbp: 700.0
+  living_noise_std_gbp: 100.0
+  # Fixed bills, which rise with CPI times fixed_bills_cpi_multiplier in the market file.
+  fixed_bills_monthly_gbp: 900.0
+  # Discretionary spending, which rises with CPI.
+  discretionary_monthly_gbp: 300.0
+  # Occasional one-off costs: expected number per year, and the smallest and largest size.
+  shock_annual_probability: 0.10
+  shock_min_gbp: 1000.0
+  shock_max_gbp: 3000.0
+
+# Cash reserve. Surplus fills it up to the target, which rises with CPI.
+emergency_fund:
+  initial_target_gbp: 20000.0
+  later_target_gbp: 25000.0
+  # Month when the later target replaces the initial one.
+  switch_month: 60
+  # Cash below this level counts as cash stress.
+  cash_stress_threshold_gbp: 3000.0
+
+# Estate charge, paid on top of fixed bills when the estate charge option is on.
+estate_charge:
+  initial_monthly_gbp: 150.0
+  # How the charge rises each year: rpi, cpi, or fixed_pct.
+  index_type: rpi
+  # Annual rise used when index_type is fixed_pct.
+  fixed_annual_pct: 0.025
+  # Month of each simulation year when the charge resets, from 0 to 11.
+  annual_reset_month: 4
+
+# Monthly amounts set aside for goals until a given month. Use [] for none.
+goal_pots:
+  - name: Holiday
+    monthly_gbp: 150.0
+    active_until_month: 6
+  - name: New laptop
+    monthly_gbp: 100.0
+    active_until_month: 12
+  - name: Gifts
+    monthly_gbp: 80.0
+    active_until_month: 120
+
+# Savings pot filled from monthly surplus until it reaches its target.
+savings_pot:
+  target_gbp: 4000.0
+  max_monthly_gbp: 500.0
+
+# Parental leave, childcare, and child savings.
+child:
+  # Month the child is born. Parental leave starts then.
+  birth_month: 12
+  # Length of parental leave in months. Pay after the paid weeks in the job offer drops to
+  # unpaid_leave_monthly_pay_gbp.
+  parental_leave_months: 6
+  unpaid_leave_monthly_pay_gbp: 750.0
+  # First month of childcare and the first month after it ends. The income cap also stops at
+  # childcare_end_month.
+  childcare_start_month: 24
+  childcare_end_month: 72
+  # Monthly childcare fee before and after the child reaches childcare_fee_change_age_months.
+  childcare_early_monthly_gbp: 1000.0
+  childcare_late_monthly_gbp: 1200.0
+  childcare_fee_change_age_months: 36
+  # Monthly childcare support received while the income cap is active.
+  childcare_support_monthly_gbp: 150.0
+  # Monthly child costs after childcare ends.
+  after_childcare_monthly_gbp: 150.0
+  # Monthly savings for the child, starting at savings_start_month.
+  savings_start_month: 12
+  savings_monthly_gbp: 100.0
 
 # Housing
 housing:
@@ -86,3 +181,22 @@ housing:
     monthly_payment_gbp: 1778.66
     # Monthly savings set aside before the remortgage to lower the loan-to-value ratio.
     ltv_pot_monthly_gbp: 400.0
+
+  # Refinancing after the first remortgage month.
+  remortgage:
+    # Loan-to-value ratio aimed for at the first remortgage.
+    target_ltv: 0.80
+    # Months between later refinancings.
+    interval_months: 36
+
+  # Budget for a future home purchase.
+  goal:
+    # Cash kept back from the deposit, on top of the later emergency fund target.
+    contingency_gbp: 15000.0
+    # Largest monthly mortgage payment and the term of the new mortgage.
+    max_monthly_mortgage_gbp: 2500.0
+    mortgage_term_months: 300
+    # Moving costs other than property transaction tax.
+    move_fees_gbp: 8000.0
+    # Three months at which the house budget is reported.
+    budget_report_months: [72, 84, 108]
