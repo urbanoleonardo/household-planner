@@ -10,16 +10,21 @@ import yaml
 
 from household_planner.config import (
     ConfigError,
-    ScenarioConfig,
+    EventScenario,
+    EventSchema,
     load_config_set,
-    load_household,
+    load_event_household,
     load_market_priors,
 )
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, Timing
+from household_planner.events.scenario import load_scenarios
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = REPO_ROOT / "configs"
 HOUSEHOLD_PATH = CONFIGS / "example_household.yaml"
 MARKET_PATH = CONFIGS / "example_market.yaml"
+SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 
 
 def _example_raw() -> dict[str, Any]:
@@ -34,63 +39,53 @@ def _write(path: Path, content: Any) -> Path:
 
 
 def test_example_scenarios_load() -> None:
-    """Check that the example has offer A and offer B, each with and without the ANI cap."""
-    scenarios = load_household(HOUSEHOLD_PATH).scenarios
+    """Check that the example has offer A and offer B, each with and without the income cap."""
+    scenarios = load_scenarios(HOUSEHOLD_PATH)
 
-    assert scenarios == tuple(ScenarioConfig(**s) for s in _example_raw()["scenarios"])
-    assert [(s.offer_key, s.use_ani_cap) for s in scenarios] == [
-        ("offer_a", True),
-        ("offer_a", False),
-        ("offer_b", True),
-        ("offer_b", False),
+    jobs = [next(e for e in s.events if e.id == "primary_job") for s in scenarios]
+    assert [(job.name, job.config.income_cap.enabled) for job in jobs] == [
+        ("Offer A", True),
+        ("Offer A", False),
+        ("Offer B", True),
+        ("Offer B", False),
     ]
+    for scenario in scenarios:
+        scenario.view(120)
 
 
 def test_scenario_config_is_frozen_without_defaults() -> None:
     """Check that scenario settings are required and cannot be changed."""
-    for field in dataclasses.fields(ScenarioConfig):
+    for field in dataclasses.fields(EventScenario):
         assert field.default is dataclasses.MISSING, field.name
         assert field.default_factory is dataclasses.MISSING, field.name
 
-    scenario = load_household(HOUSEHOLD_PATH).scenarios[0]
+    scenario = load_event_household(HOUSEHOLD_PATH, SCHEMA).scenarios[0]
     with pytest.raises(dataclasses.FrozenInstanceError):
-        scenario.use_ani_cap = False
+        scenario.name = "Other"
 
 
-def test_scenario_settings_come_from_yaml(tmp_path: Path) -> None:
-    """Check that changed scenario settings in YAML are loaded."""
+def test_new_scenario_needs_only_yaml(tmp_path: Path) -> None:
+    """Check that a new scenario can be added in YAML alone."""
     raw = _example_raw()
-    raw["scenarios"][0] |= {"ltv_mode": "lump_always", "lump_trigger_gbp": 5000.0}
+    raw["scenarios"].append(
+        {"name": "No holiday", "events": [], "remove_events": ["holiday"], "overrides": []}
+    )
     path = _write(tmp_path / "household.yaml", raw)
 
-    scenario = load_household(path).scenarios[0]
+    added = load_scenarios(path)[-1]
 
-    assert scenario.ltv_mode == "lump_always"
-    assert scenario.lump_trigger_gbp == 5000.0
-
-
-@pytest.mark.parametrize(
-    ("key", "value"),
-    [("offer_key", "partner"), ("ltv_mode", "never")],
-)
-def test_invalid_scenario_setting_raises(tmp_path: Path, key: str, value: str) -> None:
-    """Check that an unknown offer or LTV mode raises an error naming the key."""
-    raw = _example_raw()
-    raw["scenarios"][1][key] = value
-    path = _write(tmp_path / "household.yaml", raw)
-
-    with pytest.raises(ConfigError, match=f"scenarios\\[1\\].{key} must be"):
-        load_household(path)
+    assert added.name == "No holiday"
+    assert "holiday" not in {event.id for event in added.events}
 
 
 def test_missing_scenario_key_raises(tmp_path: Path) -> None:
     """Check that a missing scenario key raises an error naming it."""
     raw = _example_raw()
-    del raw["scenarios"][0]["use_ani_cap"]
+    del raw["scenarios"][0]["overrides"]
     path = _write(tmp_path / "household.yaml", raw)
 
-    with pytest.raises(ConfigError, match="scenarios\\[0\\]: missing required key.*use_ani_cap"):
-        load_household(path)
+    with pytest.raises(ConfigError, match="overrides: missing required key"):
+        load_scenarios(path)
 
 
 def test_empty_and_duplicate_scenarios_raise(tmp_path: Path) -> None:
@@ -98,12 +93,12 @@ def test_empty_and_duplicate_scenarios_raise(tmp_path: Path) -> None:
     raw = _example_raw()
     path = _write(tmp_path / "household.yaml", raw | {"scenarios": []})
     with pytest.raises(ConfigError, match="at least one scenario"):
-        load_household(path)
+        load_scenarios(path)
 
     raw["scenarios"][1]["name"] = raw["scenarios"][0]["name"]
     path = _write(tmp_path / "household.yaml", raw)
     with pytest.raises(ConfigError, match="repeats an earlier scenario name"):
-        load_household(path)
+        load_scenarios(path)
 
 
 def test_config_set_defaults_to_repository_configs(
@@ -112,9 +107,9 @@ def test_config_set_defaults_to_repository_configs(
     """Check that the default folder is the repository's configs folder."""
     monkeypatch.chdir(tmp_path)
 
-    config_set = load_config_set()
+    config_set = load_config_set(SCHEMA)
 
-    assert config_set.household == load_household(HOUSEHOLD_PATH)
+    assert config_set.household == load_event_household(HOUSEHOLD_PATH, SCHEMA)
     assert config_set.market == load_market_priors(MARKET_PATH)
 
 
@@ -128,20 +123,20 @@ def test_config_set_loads_from_folder_outside_repository(tmp_path: Path, prefix:
     _write(tmp_path / f"{prefix}household.yaml", household)
     _write(tmp_path / f"{prefix}market.yaml", market)
 
-    config_set = load_config_set(str(tmp_path))
+    config_set = load_config_set(SCHEMA, str(tmp_path))
 
-    assert config_set.household.starting_balances.cash_gbp == 1234.0
+    assert config_set.household.household.starting_balances.cash_gbp == 1234.0
     assert config_set.market.cpi_std == 0.015
 
 
 def test_config_set_rejects_missing_folder_or_file(tmp_path: Path) -> None:
     """Check that a missing folder or file raises a clear error."""
     with pytest.raises(ConfigError, match="config folder not found"):
-        load_config_set(tmp_path / "absent")
+        load_config_set(SCHEMA, tmp_path / "absent")
 
     shutil.copy(HOUSEHOLD_PATH, tmp_path / "household.yaml")
     with pytest.raises(ConfigError, match="no market.yaml"):
-        load_config_set(tmp_path)
+        load_config_set(SCHEMA, tmp_path)
 
 
 def test_config_set_rejects_duplicate_files(tmp_path: Path) -> None:
@@ -150,4 +145,4 @@ def test_config_set_rejects_duplicate_files(tmp_path: Path) -> None:
     shutil.copy(HOUSEHOLD_PATH, tmp_path / "example_household.yaml")
 
     with pytest.raises(ConfigError, match="keep only one of household.yaml"):
-        load_config_set(tmp_path)
+        load_config_set(SCHEMA, tmp_path)

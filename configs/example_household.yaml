@@ -4,88 +4,17 @@
 # repository and replace the values. Every key is required.
 #
 # Amounts ending in _gbp are pounds. Percentages and rates are decimals (0.05 means 5%).
-# Month offsets count months from the start of the simulation.
+# Months count from the start of the simulation.
 
-# Jobs: two offers to compare and the partner's job. Each job has the same keys.
-jobs:
-  offer_a:
-    # Label shown for this job.
-    name: Offer A
-    # Annual base salary before tax.
-    base_salary_gbp: 90000.0
-    # Expected annual bonus as a share of base salary, and its spread. Use 0.0 for no bonus.
-    bonus_target_pct: 0.05
-    bonus_std: 0.02
-    # Largest possible bonus as a share of base salary.
-    bonus_max_pct: 0.15
-    # Month of each simulation year when the bonus is paid, from 0 to 11.
-    bonus_month_of_year: 3
-    # Employee and employer pension contributions as shares of base salary.
-    employee_pension_pct: 0.04
-    employer_pension_pct: 0.07
-    # Whether the employee contribution is paid through salary sacrifice.
-    salary_sacrifice: true
-    # Weeks of fully paid parental leave.
-    paid_parental_leave_weeks: 12
-    # Total value of the RSU grant in US dollars. Use 0.0 for no RSUs.
-    rsu_total_usd: 30000.0
-    # Years over which the RSUs vest, and months before the first vest.
-    rsu_vest_years: 4
-    rsu_cliff_months: 12
-    # Pounds per US dollar, used to convert RSU values.
-    usd_to_gbp: 0.80
-    # Expected annual salary growth and its spread.
-    salary_growth_mean: 0.035
-    salary_growth_std: 0.015
-
-  # Second offer, with the same keys as offer_a.
-  offer_b:
-    name: Offer B
-    base_salary_gbp: 80000.0
-    bonus_target_pct: 0.12
-    bonus_std: 0.04
-    bonus_max_pct: 0.22
-    bonus_month_of_year: 3
-    employee_pension_pct: 0.07
-    employer_pension_pct: 0.08
-    salary_sacrifice: false
-    paid_parental_leave_weeks: 20
-    rsu_total_usd: 0.0
-    rsu_vest_years: 4
-    rsu_cliff_months: 12
-    usd_to_gbp: 0.80
-    salary_growth_mean: 0.030
-    salary_growth_std: 0.018
-
-  # Partner's job, with the same keys as offer_a.
-  partner:
-    name: Partner
-    base_salary_gbp: 55000.0
-    bonus_target_pct: 0.08
-    bonus_std: 0.02
-    bonus_max_pct: 0.18
-    bonus_month_of_year: 3
-    employee_pension_pct: 0.03
-    employer_pension_pct: 0.05
-    salary_sacrifice: true
-    paid_parental_leave_weeks: 26
-    rsu_total_usd: 0.0
-    rsu_vest_years: 4
-    rsu_cliff_months: 12
-    usd_to_gbp: 0.80
-    salary_growth_mean: 0.025
-    salary_growth_std: 0.015
-
-  # Share of the partner's bonus kept after tax.
-  partner_bonus_net_share: 0.60
+# Adults in the household. Each has a unique id, a label, and a starting pension.
+members:
+  - {id: primary, name: Primary earner, pension_gbp: 40000.0}
+  - {id: partner, name: Partner, pension_gbp: 20000.0}
 
 # Account balances at the start of the simulation.
 starting_balances:
   cash_gbp: 8000.0
   isa_gbp: 5000.0
-  # Pension of the person taking offer A or offer B.
-  pension_gbp: 40000.0
-  partner_pension_gbp: 20000.0
 
 # Monthly spending.
 spending:
@@ -99,7 +28,7 @@ spending:
   # Discretionary spending, which rises with CPI.
   discretionary_monthly_gbp: 300.0
   # Occasional one-off costs: expected number per year, and the smallest and largest size.
-  shock_annual_probability: 0.10
+  shock_annual_probability: 0.1
   shock_min_gbp: 1000.0
   shock_max_gbp: 3000.0
 
@@ -122,114 +51,285 @@ estate_charge:
   # Month of each simulation year when the charge resets, from 0 to 11.
   annual_reset_month: 4
 
-# Monthly amounts set aside for goals until a given month. Use [] for none.
-goal_pots:
-  - name: Holiday
-    monthly_gbp: 150.0
-    active_until_month: 6
-  - name: New laptop
-    monthly_gbp: 100.0
-    active_until_month: 12
-  - name: Gifts
-    monthly_gbp: 80.0
-    active_until_month: 120
+# Mortgage at the start of the simulation.
+mortgage:
+  # Price paid for the home.
+  purchase_price_gbp: 400000.0
+  # Outstanding mortgage balance.
+  current_balance_gbp: 320000.0
+  # Current annual interest rate.
+  initial_rate: 0.045
+  # Months left on the mortgage term.
+  remaining_months: 300
+  # Current monthly mortgage payment.
+  monthly_payment_gbp: 1778.66
 
-# Savings pot filled from monthly surplus until it reaches its target.
-savings_pot:
-  target_gbp: 4000.0
-  max_monthly_gbp: 500.0
+# Events shared by every scenario. Each event has an id, a type, a label, timing, and config.
+# timing.start is the first active month and timing.end the first inactive month, or null to
+# run to the end. A month can also refer to another event: {event: id, milestone: name,
+# offset_months: 0}.
+shared_events:
+  # Country rules for the whole simulation.
+  - id: country
+    type: country
+    name: United Kingdom
+    timing: {start: 0, end: null}
+    config:
+      # Country rules. Only uk is available.
+      jurisdiction: uk
 
-# Parental leave, childcare, and child savings.
-child:
-  # Month the child is born. Parental leave starts then.
-  birth_month: 12
-  # Length of parental leave in months. Pay after the paid weeks in the job offer drops to
-  # unpaid_leave_monthly_pay_gbp.
-  parental_leave_months: 6
-  unpaid_leave_monthly_pay_gbp: 750.0
-  # First month of childcare and the first month after it ends. The income cap also stops at
-  # childcare_end_month.
-  childcare_start_month: 24
-  childcare_end_month: 72
-  # Monthly childcare fee before and after the child reaches childcare_fee_change_age_months.
-  childcare_early_monthly_gbp: 1000.0
-  childcare_late_monthly_gbp: 1200.0
-  childcare_fee_change_age_months: 36
-  # Monthly childcare support received while the income cap is active.
-  childcare_support_monthly_gbp: 150.0
-  # Monthly child costs after childcare ends.
-  after_childcare_monthly_gbp: 150.0
-  # Monthly savings for the child, starting at savings_start_month.
-  savings_start_month: 12
-  savings_monthly_gbp: 100.0
+  # Partner's job. Every job has the same keys.
+  - id: partner_job
+    type: job
+    name: Partner
+    timing: {start: 0, end: null}
+    config:
+      # Id of the member who holds this job.
+      member: partner
+      # Annual base salary before tax.
+      base_salary_gbp: 55000.0
+      # Expected annual salary growth and its spread.
+      salary_growth_mean: 0.025
+      salary_growth_std: 0.015
+      # Expected annual bonus as a share of base salary, and its spread. Use 0.0 for no bonus.
+      bonus_target_pct: 0.08
+      bonus_std: 0.02
+      # Largest possible bonus as a share of base salary.
+      bonus_max_pct: 0.18
+      # Month of each simulation year when the bonus is paid, from 0 to 11.
+      bonus_month_of_year: 3
+      # Employee and employer pension contributions as shares of base salary.
+      employee_pension_pct: 0.03
+      employer_pension_pct: 0.05
+      # Whether the employee contribution is paid through salary sacrifice.
+      salary_sacrifice: true
+      # Weeks of fully paid parental leave.
+      paid_parental_leave_weeks: 26
+      # Total value of the RSU grant in US dollars. Use 0.0 for no RSUs.
+      rsu_total_usd: 0.0
+      # Years over which the RSUs vest, and months before the first vest.
+      rsu_vest_years: 4
+      rsu_cliff_months: 12
+      # Pounds per US dollar, used to convert RSU values.
+      usd_to_gbp: 0.8
+      # Whether to pay extra into the pension to keep income at or below cap_gbp until end.
+      # Use end: null to keep the cap for the whole job.
+      income_cap: {enabled: false, cap_gbp: 0.0, end: null}
+      # full applies growth, RSUs, and the income cap. flat_salary keeps salary fixed.
+      pay_rules: flat_salary
+      # Share of the bonus kept after tax under flat_salary.
+      bonus_net_share: 0.6
 
-# Housing
-housing:
-  # Mortgage at the start of the simulation.
-  mortgage:
-    # Price paid for the home.
-    purchase_price_gbp: 400000.0
-    # Outstanding mortgage balance.
-    current_balance_gbp: 320000.0
-    # Current annual interest rate.
-    initial_rate: 0.045
-    # Months until the current deal ends and the mortgage is refinanced.
-    remortgage_month_offset: 24
-    # Months left on the mortgage term.
-    remaining_months: 300
-    # Current monthly mortgage payment.
-    monthly_payment_gbp: 1778.66
-    # Monthly savings set aside before the remortgage to lower the loan-to-value ratio.
-    ltv_pot_monthly_gbp: 400.0
+  # A child born at timing.start. Ages count months from birth.
+  - id: child_1
+    type: child
+    name: First child
+    timing: {start: 12, end: null}
+    config:
+      # Members on parental leave from birth, its length, and monthly pay after paid leave.
+      parental_leave:
+        - {member: primary, months: 6, unpaid_monthly_pay_gbp: 750.0}
+      # Child's age in months when childcare starts and ends.
+      childcare_start_age_months: 12
+      childcare_end_age_months: 60
+      # Monthly childcare fee before and after childcare_fee_change_age_months.
+      childcare_early_monthly_gbp: 1000.0
+      childcare_late_monthly_gbp: 1200.0
+      childcare_fee_change_age_months: 36
+      # Monthly childcare support received while an income cap is active.
+      childcare_support_monthly_gbp: 150.0
+      # Monthly child costs after childcare ends.
+      after_childcare_monthly_gbp: 150.0
+      # Age when monthly savings for the child start, and the amount.
+      savings_start_age_months: 0
+      savings_monthly_gbp: 100.0
 
-  # Refinancing after the first remortgage month.
-  remortgage:
-    # Loan-to-value ratio aimed for at the first remortgage.
-    target_ltv: 0.80
-    # Months between later refinancings.
-    interval_months: 36
+  # Spending goals. outflow spends monthly_gbp each month and needs target_gbp: 0.0.
+  # reserve saves up to monthly_gbp each month until it reaches target_gbp.
+  - id: holiday
+    type: spending_goal
+    name: Holiday
+    timing: {start: 0, end: 6}
+    config: {kind: outflow, monthly_gbp: 150.0, target_gbp: 0.0}
 
-  # Budget for a future home purchase.
-  goal:
-    # Cash kept back from the deposit, on top of the later emergency fund target.
-    contingency_gbp: 15000.0
-    # Largest monthly mortgage payment and the term of the new mortgage.
-    max_monthly_mortgage_gbp: 2500.0
-    mortgage_term_months: 300
-    # Moving costs other than property transaction tax.
-    move_fees_gbp: 8000.0
-    # Three months at which the house budget is reported.
-    budget_report_months: [72, 84, 108]
+  - id: laptop
+    type: spending_goal
+    name: New laptop
+    timing: {start: 0, end: 12}
+    config: {kind: outflow, monthly_gbp: 100.0, target_gbp: 0.0}
+
+  - id: gifts
+    type: spending_goal
+    name: Gifts
+    timing: {start: 0, end: 120}
+    config: {kind: outflow, monthly_gbp: 80.0, target_gbp: 0.0}
+
+  - id: savings_pot
+    type: spending_goal
+    name: Savings pot
+    timing: {start: 0, end: null}
+    config: {kind: reserve, monthly_gbp: 500.0, target_gbp: 4000.0}
+
+  # Refinancing of the mortgage and the budget for a future home.
+  - id: home
+    type: housing
+    name: Home
+    timing: {start: 0, end: null}
+    config:
+      remortgage:
+        # Months from the event's start until the mortgage is refinanced.
+        offset_months: 24
+        # Monthly savings set aside before the remortgage to lower the loan-to-value ratio.
+        ltv_pot_monthly_gbp: 400.0
+        # Loan-to-value ratio aimed for at the first remortgage.
+        target_ltv: 0.8
+        # Months between later refinancings.
+        interval_months: 36
+        # Remortgage lump sum: lump_always always pays down to the target LTV, and
+        # lump_if_under_trigger pays only when the amount needed is at most lump_trigger_gbp.
+        ltv_mode: lump_if_under_trigger
+        lump_trigger_gbp: 8000.0
+      goal:
+        # Cash kept back from the deposit, on top of the later emergency fund target.
+        contingency_gbp: 15000.0
+        # Largest monthly mortgage payment and the term of the new mortgage.
+        max_monthly_mortgage_gbp: 2500.0
+        mortgage_term_months: 300
+        # Moving costs other than property transaction tax.
+        move_fees_gbp: 8000.0
+        # Three months after the event's start at which the house budget is reported.
+        report_offsets_months: [72, 84, 108]
 
 # Scenarios to simulate and compare. Each scenario has the same keys.
 scenarios:
-  - # Label shown for this scenario. Each name must be unique.
-    name: Offer A with income cap
-    # Job to take: offer_a or offer_b.
-    offer_key: offer_a
-    # Whether to pay extra into the pension to keep income at or below ani_cap_gbp until
-    # childcare ends.
-    use_ani_cap: true
-    ani_cap_gbp: 70000.0
-    # Remortgage lump sum: lump_always always pays down to the target LTV, and
-    # lump_if_under_trigger pays only when the amount needed is at most lump_trigger_gbp.
-    ltv_mode: lump_if_under_trigger
-    lump_trigger_gbp: 8000.0
+  - name: Offer A with income cap
+    # Events for this scenario. An event with a shared event's id replaces that shared event.
+    events:
+      - id: primary_job
+        type: job
+        name: Offer A
+        timing: {start: 0, end: null}
+        config:
+          member: primary
+          base_salary_gbp: 90000.0
+          salary_growth_mean: 0.035
+          salary_growth_std: 0.015
+          bonus_target_pct: 0.05
+          bonus_std: 0.02
+          bonus_max_pct: 0.15
+          bonus_month_of_year: 3
+          employee_pension_pct: 0.04
+          employer_pension_pct: 0.07
+          salary_sacrifice: true
+          paid_parental_leave_weeks: 12
+          rsu_total_usd: 30000.0
+          rsu_vest_years: 4
+          rsu_cliff_months: 12
+          usd_to_gbp: 0.8
+          income_cap:
+            enabled: true
+            cap_gbp: 70000.0
+            end: {event: child_1, milestone: childcare_end, offset_months: 0}
+          pay_rules: full
+          bonus_net_share: 0.0
+    # Ids of shared events to leave out.
+    remove_events: []
+    # Changes to starting values, such as {key: spending.living_monthly_gbp, value: 1000.0}
+    # or {key: members.primary.pension_gbp, value: 50000.0}.
+    overrides: []
+
   - name: Offer A without income cap
-    offer_key: offer_a
-    use_ani_cap: false
-    ani_cap_gbp: 70000.0
-    ltv_mode: lump_if_under_trigger
-    lump_trigger_gbp: 8000.0
+    events:
+      - id: primary_job
+        type: job
+        name: Offer A
+        timing: {start: 0, end: null}
+        config:
+          member: primary
+          base_salary_gbp: 90000.0
+          salary_growth_mean: 0.035
+          salary_growth_std: 0.015
+          bonus_target_pct: 0.05
+          bonus_std: 0.02
+          bonus_max_pct: 0.15
+          bonus_month_of_year: 3
+          employee_pension_pct: 0.04
+          employer_pension_pct: 0.07
+          salary_sacrifice: true
+          paid_parental_leave_weeks: 12
+          rsu_total_usd: 30000.0
+          rsu_vest_years: 4
+          rsu_cliff_months: 12
+          usd_to_gbp: 0.8
+          income_cap:
+            enabled: false
+            cap_gbp: 70000.0
+            end: {event: child_1, milestone: childcare_end, offset_months: 0}
+          pay_rules: full
+          bonus_net_share: 0.0
+    remove_events: []
+    overrides: []
+
   - name: Offer B with income cap
-    offer_key: offer_b
-    use_ani_cap: true
-    ani_cap_gbp: 70000.0
-    ltv_mode: lump_if_under_trigger
-    lump_trigger_gbp: 8000.0
+    events:
+      - id: primary_job
+        type: job
+        name: Offer B
+        timing: {start: 0, end: null}
+        config:
+          member: primary
+          base_salary_gbp: 80000.0
+          salary_growth_mean: 0.03
+          salary_growth_std: 0.018
+          bonus_target_pct: 0.12
+          bonus_std: 0.04
+          bonus_max_pct: 0.22
+          bonus_month_of_year: 3
+          employee_pension_pct: 0.07
+          employer_pension_pct: 0.08
+          salary_sacrifice: false
+          paid_parental_leave_weeks: 20
+          rsu_total_usd: 0.0
+          rsu_vest_years: 4
+          rsu_cliff_months: 12
+          usd_to_gbp: 0.8
+          income_cap:
+            enabled: true
+            cap_gbp: 70000.0
+            end: {event: child_1, milestone: childcare_end, offset_months: 0}
+          pay_rules: full
+          bonus_net_share: 0.0
+    remove_events: []
+    overrides: []
+
   - name: Offer B without income cap
-    offer_key: offer_b
-    use_ani_cap: false
-    ani_cap_gbp: 70000.0
-    ltv_mode: lump_if_under_trigger
-    lump_trigger_gbp: 8000.0
+    events:
+      - id: primary_job
+        type: job
+        name: Offer B
+        timing: {start: 0, end: null}
+        config:
+          member: primary
+          base_salary_gbp: 80000.0
+          salary_growth_mean: 0.03
+          salary_growth_std: 0.018
+          bonus_target_pct: 0.12
+          bonus_std: 0.04
+          bonus_max_pct: 0.22
+          bonus_month_of_year: 3
+          employee_pension_pct: 0.07
+          employer_pension_pct: 0.08
+          salary_sacrifice: false
+          paid_parental_leave_weeks: 20
+          rsu_total_usd: 0.0
+          rsu_vest_years: 4
+          rsu_cliff_months: 12
+          usd_to_gbp: 0.8
+          income_cap:
+            enabled: false
+            cap_gbp: 70000.0
+            end: {event: child_1, milestone: childcare_end, offset_months: 0}
+          pay_rules: full
+          bonus_net_share: 0.0
+    remove_events: []
+    overrides: []

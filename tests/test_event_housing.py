@@ -11,7 +11,6 @@ from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
     EmergencyFundConfig,
-    load_config_set,
     load_market_priors,
 )
 from household_planner.draws import DrawSource
@@ -31,6 +30,7 @@ from household_planner.events.housing import (
     HousingGoalConfig,
     RemortgageConfig,
 )
+from household_planner.events.scenario import load_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage
@@ -158,15 +158,9 @@ def test_invalid_housing_is_rejected(event: EventConfig, message: str) -> None:
 
 def test_without_housing_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that a scenario without housing keeps its mortgage terms and has no housing outputs."""
-    config = load_config_set()
-    original = engine.legacy_events
-    monkeypatch.setattr(
-        engine,
-        "legacy_events",
-        lambda household, scenario: tuple(
-            event for event in original(household, scenario) if event.type != "housing"
-        ),
-    )
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    events = tuple(event for event in scenario.events if event.type != "housing")
     states: list[HouseholdState] = []
     settle = engine.settle
 
@@ -177,10 +171,10 @@ def test_without_housing_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(engine, "settle", record)
 
     result = engine.run_10y_sim(
-        config.household, config.household.scenarios[0], config.market, n_paths=N_PATHS
+        dataclasses.replace(scenario, events=events), market, n_paths=N_PATHS
     )
 
-    mortgage = config.household.housing.mortgage
+    mortgage = scenario.household.mortgage
     loan = states[-1].mortgage
     np.testing.assert_array_equal(loan.rate, np.full(N_PATHS, mortgage.initial_rate))
     np.testing.assert_array_equal(loan.payment, np.full(N_PATHS, mortgage.monthly_payment_gbp))
