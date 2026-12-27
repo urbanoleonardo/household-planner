@@ -14,6 +14,8 @@ from nicegui import ui
 from app.inputs.fields import (
     COLLAPSED_GROUPS,
     OTHER_GROUP,
+    QUIET_UNITS,
+    VARIATION_NOTE,
     FieldDef,
     Kind,
     field_def,
@@ -43,12 +45,14 @@ CSS = """
   gap: 12px; padding: 0 12px 12px;
 }
 .hp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.hp-field.hp-wide, .hp-sub { grid-column: 1 / -1; }
+.hp-field.hp-wide, .hp-sub, .hp-fields > details { grid-column: 1 / -1; }
 .hp-sub { font-weight: 600; font-size: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
 .hp-label { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .hp-unit { color: var(--muted); font-weight: 400; }
 .hp-field .q-field { width: 100%; }
 .hp-field .q-field__control { min-height: 40px; }
+.hp-field .q-select .q-field__native { white-space: normal; }
+.hp-field .q-select .q-field__native > span { white-space: normal; overflow: visible; }
 .hp-field .q-checkbox { min-height: 40px; }
 .hp-problem { color: var(--err); font-size: 12px; }
 .hp-problem:empty { display: none; }
@@ -172,23 +176,33 @@ class Form:
     def _add(self, group: str, path: Path, definition: FieldDef, label: str, heading: str) -> None:
         self._groups.setdefault(group, []).append((path, definition, label, heading))
 
-    def _render_group(self, name: str, entries: list[tuple[Path, FieldDef, str, str]]) -> None:
+    def _render_group(
+        self, name: str, entries: list[tuple[Path, FieldDef, str, str]]
+    ) -> list[_Control]:
         """Draw one collapsible group."""
         details = box(tag="details")
         if name not in COLLAPSED_GROUPS:
             details.props("open")
         controls: list[_Control] = []
+        subgroups: dict[str, list[tuple[Path, FieldDef, str, str]]] = {}
         with details:
             text(name, tag="summary")
             with box("hp-fields"):
                 current = ""
-                for path, definition, label, heading in entries:
+                for entry in entries:
+                    path, definition, label, heading = entry
+                    if definition.subgroup and definition.subgroup != name:
+                        subgroups.setdefault(definition.subgroup, []).append(entry)
+                        continue
                     if heading and heading != current:
                         text(heading, "hp-sub")
                     current = heading
                     controls.append(self._render_field(path, definition, label))
+                for sub, members in subgroups.items():
+                    controls += self._render_group(sub, members)
         self._controls |= {control.path: control for control in controls}
         self._group_elements[name] = (details, controls)
+        return controls
 
     def _kind(self, definition: FieldDef) -> Kind:
         """Return the kind used to enter a field."""
@@ -214,10 +228,13 @@ class Form:
         with element:
             with box("hp-label"):
                 text(label, tag="span")
-                text(f" ({unit})", "hp-unit", "span")
+                if unit not in QUIET_UNITS:
+                    text(f" ({unit})", "hp-unit", "span")
             widget = self._widget(path, definition, kind, value)
             widget.mark(".".join(map(str, path)))
-            widget.props["aria-label"] = f"{label} ({unit})"
+            widget.props["aria-label"] = label if unit in QUIET_UNITS else f"{label} ({unit})"
+            if definition.variation:
+                text(VARIATION_NOTE, "hp-muted")
             hint = (
                 text("", "hp-muted") if kind is Kind.AGE and self._event_start is not None else None
             )
@@ -251,7 +268,7 @@ class Form:
         if kind is Kind.MONTH:
             entry.props("type=month")
         entry.on_value_change(lambda e: self.enter(path, e.value or ""))
-        if kind is Kind.RATE:
+        if kind in (Kind.RATE, Kind.GROWTH):
             entry.on("blur", partial(self._tidy, path, entry))
         return entry
 
@@ -277,6 +294,8 @@ class Form:
             return str(self._calendar.month_at(self._base(definition) + value))
         if kind is Kind.RATE:
             return f"{value * 100:.2f}"
+        if kind is Kind.GROWTH:
+            return f"{(value - 1) * 100:.2f}"
         if isinstance(value, float) and value.is_integer():
             return str(int(value))
         return str(value)
@@ -284,7 +303,7 @@ class Form:
     def _tidy(self, path: Path, entry: ui.input) -> None:
         """Show a rate with two decimals once editing ends."""
         control = self._controls[path]
-        shown = self._show(control.definition, Kind.RATE, _get(self.value, path))
+        shown = self._show(control.definition, control.definition.kind, _get(self.value, path))
         try:
             entered = float(entry.value or "")
         except ValueError:
@@ -327,6 +346,8 @@ class Form:
             raise _EntryError("Enter a number.")
         if kind is Kind.RATE:
             return round(round(number, 2) / 100, 4)
+        if kind is Kind.GROWTH:
+            return round(1 + round(number, 2) / 100, 4)
         if isinstance(current, int):
             if not number.is_integer():
                 raise _EntryError("Enter a whole number.")
@@ -364,6 +385,8 @@ class Form:
             phrase = _MONTH_PHRASES.get(phrase, phrase)
         elif kind is Kind.RATE:
             shown = f"{limit * 100:.2f}%"
+        elif kind is Kind.GROWTH:
+            shown = f"{(limit - 1) * 100:.2f}%"
         else:
             shown = f"{limit:g}"
         self._flag(control, f"{phrase} {shown}.")

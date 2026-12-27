@@ -1,4 +1,4 @@
-"""Labels and money bases for the engine's outputs."""
+"""Labels, groups, and money bases for the engine's outputs."""
 
 from __future__ import annotations
 
@@ -26,29 +26,84 @@ class Basis(StrEnum):
 
 BASIS_HEADINGS: Mapping[Basis, str] = MappingProxyType(
     {
-        Basis.TODAYS_MONEY: "Wealth at the end of the simulation (today's money)",
-        Basis.MIXED: "House budget (mixed basis: nominal loan, deposit in today's money)",
-        Basis.NOMINAL: "Nominal amounts",
-        Basis.PERCENTAGE: "Chances",
+        Basis.TODAYS_MONEY: "Today's money",
+        Basis.MIXED: "Mixed basis: loan in future pounds, deposit in today's money",
+        Basis.NOMINAL: "In future pounds",
+        Basis.PERCENTAGE: "Share of simulated futures",
     }
 )
-"""The heading under which outputs of each basis are grouped."""
+"""A description of each basis."""
 
-_OUTPUTS: tuple[tuple[str, str, Basis], ...] = (
-    ("y10_p50", "Median wealth", Basis.TODAYS_MONEY),
-    ("y10_p10", "Low wealth (10th percentile)", Basis.TODAYS_MONEY),
-    ("y10_p90", "High wealth (90th percentile)", Basis.TODAYS_MONEY),
-    ("y10_liq", "Liquid savings (median)", Basis.TODAYS_MONEY),
-    ("y10_pen", "Pension (median)", Basis.TODAYS_MONEY),
-    ("y10_jisa", "Child savings (median)", Basis.TODAYS_MONEY),
-    ("age6_house", "House budget {when}", Basis.MIXED),
-    ("age7_house", "House budget {when}", Basis.MIXED),
-    ("age9_house", "House budget {when}", Basis.MIXED),
-    ("pmt_p50", "Monthly mortgage payment after remortgage (median)", Basis.NOMINAL),
-    ("p_under_85", "Chance of LTV at or below {ltv:.2f}% at remortgage", Basis.PERCENTAGE),
-    ("crunch_pct", "Chance of cash stress", Basis.PERCENTAGE),
+
+class Group(StrEnum):
+    """The question a group of outputs answers."""
+
+    TYPICAL = "typical"
+    SWING = "swing"
+    HOUSING = "housing"
+    RISKS = "risks"
+
+
+BUDGET_NOTE = (
+    "Typical budget for a next home. The loan is in future pounds and the deposit is in "
+    "today's money."
 )
-"""Each output's result field, label, and basis, in display order."""
+GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
+    {
+        Group.TYPICAL: (
+            "Total wealth is accessible savings plus pension. It leaves out home equity and "
+            "child savings. The parts are separate medians, so they need not add up to the total."
+        ),
+        Group.SWING: (
+            "Only 1 in 10 simulated futures ends below the pessimistic outcome, and only 1 in 10 "
+            "ends above the optimistic one."
+        ),
+        Group.HOUSING: BUDGET_NOTE,
+    }
+)
+"""A note shown under a group's heading."""
+
+_GROUPS: Mapping[Group, tuple[str, str]] = MappingProxyType(
+    {
+        Group.TYPICAL: ("Typical outcome in {end}", "median, today's money"),
+        Group.SWING: ("How far total wealth could swing", "today's money"),
+        Group.HOUSING: ("Typical housing costs and budget", "median"),
+        Group.RISKS: ("Risks and chances", "share of simulated futures"),
+    }
+)
+
+_OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
+    ("y10_p50", "Total wealth", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("y10_liq", "Accessible savings", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("y10_pen", "Pension", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("y10_jisa", "Child savings (not in total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("y10_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
+    ("y10_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),
+    ("age6_house", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
+    ("age7_house", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
+    ("age9_house", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
+    (
+        "pmt_p50",
+        "Monthly mortgage payment after the first remortgage (in future pounds)",
+        Basis.NOMINAL,
+        Group.HOUSING,
+    ),
+    (
+        "crunch_pct",
+        "Chance cash runs below £{cash:,.0f} at some point",
+        Basis.PERCENTAGE,
+        Group.RISKS,
+    ),
+    (
+        "p_under_85",
+        "Chance loan-to-value is at or below {ltv:.2f}% at the first remortgage",
+        Basis.PERCENTAGE,
+        Group.RISKS,
+    ),
+)
+"""Each output's result field, label, basis, and group, in display order."""
+
+_GROUP_OF = {key: group for key, _, _, group in _OUTPUTS}
 
 
 @dataclass(frozen=True)
@@ -63,7 +118,9 @@ class Output:
         check_month: Month of a house budget check, counted from 0 at the start of the
             simulation, or `None` for other outputs and scenarios without housing.
         check_date: The same check month as a calendar month, such as `Jan 2036`.
-        threshold: The LTV threshold in percent for the LTV chance, or `None` otherwise.
+        threshold: The threshold of a chance: pounds for running low on cash and percent for
+            loan-to-value, or `None` otherwise.
+        period: The first and last calendar months of the simulation.
     """
 
     key: str
@@ -73,6 +130,18 @@ class Output:
     check_month: int | None = None
     check_date: str | None = None
     threshold: float | None = None
+    period: tuple[str, str] = ("", "")
+
+    @property
+    def group(self) -> Group:
+        """The group the output is shown in."""
+        return _GROUP_OF[self.key]
+
+
+def group_heading(output: Output) -> tuple[str, str]:
+    """Return the heading of an output's group and the short note beside it."""
+    heading, note = _GROUPS[output.group]
+    return heading.format(end=output.period[1]), note
 
 
 def month_label(month: CalendarMonth) -> str:
@@ -104,17 +173,21 @@ def describe_outputs(
         horizon: Number of simulated months.
 
     Returns:
-        The outputs in display order, grouped by basis.
+        The outputs in display order, grouped by the question they answer.
     """
     months = _check_months(scenario, horizon)
+    calendar = scenario.calendar
+    period = (month_label(calendar.start), month_label(calendar.month_at(horizon - 1)))
     ltv = market.ltv_report_threshold * 100.0
+    cash = scenario.household.emergency_fund.cash_stress_threshold_gbp
+    thresholds = {"p_under_85": ltv, "crunch_pct": cash}
     checks = {key: f"(check {i})" for i, key in enumerate(HOUSE_REPORTS, start=1)}
     outputs = []
-    for key, label, basis in _OUTPUTS:
+    for key, label, basis, _ in _OUTPUTS:
         month = months.get(key)
-        date = None if month is None else month_label(scenario.calendar.month_at(month))
+        date = None if month is None else month_label(calendar.month_at(month))
         when = checks.get(key, "") if date is None else f"in {date}"
-        text = label.format(ltv=ltv, when=when)
-        threshold = ltv if "{ltv" in label else None
-        outputs.append(Output(key, text, basis, getattr(result, key), month, date, threshold))
+        text = label.format(ltv=ltv, cash=cash, when=when)
+        value = getattr(result, key)
+        outputs.append(Output(key, text, basis, value, month, date, thresholds.get(key), period))
     return tuple(outputs)

@@ -110,7 +110,7 @@ def test_default_size_and_quick_option(config: ConfigSet, fake: _FakeRun) -> Non
         assert list(SIZES) == [50_000, 10_000]
         assert _find(user, "run-size").props["value"] == "50000"
         user.find("Run simulation").click()
-        await user.should_see("50,000 paths · seed 2026", retries=100)
+        await user.should_see("Based on 50,000 simulated futures per scenario", retries=100)
 
         _choose(user, "run-size", QUICK_PATHS)
         assert state.n_paths == QUICK_PATHS
@@ -119,13 +119,13 @@ def test_default_size_and_quick_option(config: ConfigSet, fake: _FakeRun) -> Non
         assert "hp-dim" in shell.results.classes
         with user:
             shell.refresh_results()
-        await user.should_see("50,000 paths · seed 2026")
+        await user.should_see("Based on 50,000 simulated futures per scenario")
 
         _choose(user, "run-size-mobile", 50_000)
         assert "hp-dim" not in shell.results.classes
         _choose(user, "run-size-mobile", QUICK_PATHS)
         user.find("Run again").click()
-        await user.should_see("10,000 paths · seed 2026", retries=100)
+        await user.should_see("Based on 10,000 simulated futures per scenario", retries=100)
         assert [paths for _, paths in fake.calls] == [50_000, 10_000]
         assert "hp-dim" not in shell.results.classes
 

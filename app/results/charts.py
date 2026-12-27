@@ -6,6 +6,7 @@ import base64
 import io
 import math
 import statistics
+import textwrap
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -20,7 +21,8 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nicegui import ui
 
 from app.adapter import ScenarioResult
-from app.outputs import BASIS_HEADINGS, Basis, Output
+from app.outputs import BUDGET_NOTE, Basis, Output
+from app.results import compare
 from app.style import box, button, dot, text
 
 if TYPE_CHECKING:
@@ -49,6 +51,10 @@ _STYLE = {
 CSS = """
 .hp-charts {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 12px;
+}
+.hp-topic {
+  font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase;
+  letter-spacing: .04em;
 }
 .hp-chart { display: none; width: 100%; height: auto; }
 .hp-chart-box { container-type: inline-size; }
@@ -129,52 +135,139 @@ def percent(value: float) -> str:
     return f"{value:.2f}%"
 
 
-def wealth_title(rows: Sequence[Series]) -> str:
-    """Return the lead of the best median wealth over the next-best scenario."""
-    ranked = sorted(rows, key=lambda row: row.value("y10_p50"), reverse=True)
-    best = ranked[0]
-    if len(ranked) == 1:
-        return f"{best.name} reaches {short_money(best.value('y10_p50'))} at the median"
-    runner_up = ranked[1]
-    lead = best.value("y10_p50") - runner_up.value("y10_p50")
-    if lead == 0:
-        return f"{best.name} and {runner_up.name} tie at the median"
-    return f"{best.name} leads {runner_up.name} by {short_money(lead)} at the median"
+def _pair(rows: Sequence[Series], reference: str, key: str) -> tuple[Series, Series | None]:
+    """Return the reference and the highest other scenario on a measure.
+
+    When the reference is not among `rows`, the highest scenario takes its place.
+    """
+    ranked = sorted(rows, key=lambda row: row.value(key), reverse=True)
+    base = next((row for row in rows if row.name == reference), ranked[0])
+    other = next((row for row in ranked if row is not base), None)
+    return base, other
 
 
-def _pension_share(row: Series) -> float:
-    pension, liquid = max(row.value("y10_pen"), 0.0), max(row.value("y10_liq"), 0.0)
-    total = pension + liquid
-    return pension / total * 100.0 if total else 0.0
+def _end(rows: Sequence[Series]) -> str:
+    return rows[0].outputs["y10_p50"].period[1]
 
 
-def split_title(rows: Sequence[Series]) -> str:
-    """Return the scenario with the largest pension share."""
-    top = max(rows, key=_pension_share)
-    return f"{top.name} has the largest share in pension ({percent(_pension_share(top))})"
+def wealth_title(rows: Sequence[Series], reference: str) -> str:
+    """Compare the reference's typical total wealth with the best other scenario."""
+    base, other = _pair(rows, reference, "y10_p50")
+    if other is None:
+        return f"{base.name} typically ends with {short_money(base.value('y10_p50'))}"
+    gap = base.value("y10_p50") - other.value("y10_p50")
+    if gap == 0:
+        return f"{base.name} and {other.name} typically end with the same total wealth"
+    side = "ahead of" if gap > 0 else "behind"
+    title = f"{base.name} typically ends {short_money(abs(gap))} {side} {other.name}"
+    ahead, behind = (base, other) if gap > 0 else (other, base)
+    if behind.value("y10_p10") > ahead.value("y10_p10"):
+        title += f", but {behind.name} holds up better in a pessimistic future"
+    return title
 
 
-def house_title(rows: Sequence[Series], target: tuple[float, float]) -> str:
-    """Return how many scenarios reach the target range at their first check."""
-    reached = sum(float(row.budgets[0].value or 0) >= target[0] for row in rows)
-    noun = "scenario reaches" if len(rows) == 1 else "scenarios reach"
-    return f"{reached} of {len(rows)} {noun} the target house budget at the first check"
+def split_title(rows: Sequence[Series], reference: str) -> str:
+    """Compare the reference's accessible savings with the highest other scenario."""
+    base, other = _pair(rows, reference, "y10_liq")
+    if other is None:
+        return f"{base.name} typically holds {short_money(base.value('y10_liq'))} in accessible savings"
+    gap = base.value("y10_liq") - other.value("y10_liq")
+    if gap == 0:
+        return f"{base.name} typically holds the same accessible savings as {other.name}"
+    word = "more" if gap > 0 else "less"
+    return f"{base.name} typically holds {short_money(abs(gap))} {word} accessible savings than {other.name}"
 
 
-def remortgage_title(rows: Sequence[Series]) -> str:
-    """Return the lowest chance of meeting the LTV threshold."""
-    threshold = rows[0].outputs["p_under_85"].threshold or 0.0
-    lowest = min(row.value("p_under_85") for row in rows)
-    return f"LTV is at or below {percent(threshold)} at remortgage in at least {percent(lowest)} of paths"
+def _reached(row: Series, target: float) -> Output | None:
+    """Return the first check at which a scenario's budget reaches the target."""
+    budgets = sorted(row.budgets, key=lambda o: o.check_month or 0)
+    return next((o for o in budgets if float(o.value or 0) >= target), None)
 
 
-def stress_title(rows: Sequence[Series]) -> str:
-    """Return the highest chance of cash stress."""
-    top = max(rows, key=lambda row: row.value("crunch_pct"))
-    peak = top.value("crunch_pct")
-    if peak == 0:
-        return "No scenario shows cash stress"
-    return f"Cash stress peaks at {percent(peak)} of paths in {top.name}"
+def house_title(rows: Sequence[Series], reference: str, target: tuple[float, float] | None) -> str:
+    """Compare next-home budgets with the reference, and say when a set target is reached."""
+    first = rows[0].budgets[0].key
+    base, other = _pair(rows, reference, first)
+    if target is None:
+        budget = base.budgets[0]
+        amount, date = short_money(float(budget.value or 0)), budget.check_date
+        if other is None:
+            title = f"{base.name} typically has a {amount} next-home budget in {date}"
+        else:
+            gap = base.value(first) - other.value(first)
+            if gap == 0:
+                title = f"{base.name} and {other.name} have the same next-home budget in {date}"
+            else:
+                side = "higher" if gap > 0 else "lower"
+                title = (
+                    f"{base.name} has a next-home budget {short_money(abs(gap))} {side} than "
+                    f"{other.name} in {date}"
+                )
+        return f"{title}. Set your own target to see who reaches it"
+    goal = short_money(target[0])
+    hit = _reached(base, target[0])
+    if hit is None:
+        title = f"{base.name} does not reach your {goal} target"
+    else:
+        title = f"{base.name} reaches your {goal} target by {hit.check_date}"
+    if other is None:
+        return title
+    theirs = _reached(other, target[0])
+    if hit is None:
+        if theirs is None:
+            return f"Neither {base.name} nor {other.name} reaches your {goal} target"
+        return f"{title}, while {other.name} does by {theirs.check_date}"
+    if theirs is None:
+        return f"{title}, while {other.name} does not"
+    mine, rival = hit.check_month or 0, theirs.check_month or 0
+    if mine == rival:
+        return f"{title}, at the same time as {other.name}"
+    return f"{title}, {'before' if mine < rival else 'after'} {other.name}"
+
+
+def _article(value: float) -> str:
+    shown = f"{value:.2f}"
+    whole = shown.split(".")[0]
+    return "an" if whole.startswith("8") or whole in ("11", "18") else "a"
+
+
+def remortgage_title(rows: Sequence[Series], reference: str) -> str:
+    """Compare the reference's chance of meeting the loan-to-value threshold."""
+    base, other = _pair(rows, reference, "p_under_85")
+    threshold = percent(base.outputs["p_under_85"].threshold or 0.0)
+    chance = base.value("p_under_85")
+    title = (
+        f"{base.name} has {_article(chance)} {percent(chance)} chance of a loan-to-value "
+        f"at or below {threshold}"
+    )
+    if other is None:
+        return title
+    theirs = percent(other.value("p_under_85"))
+    if theirs == percent(chance):
+        return f"{title}, the same as {other.name}"
+    return f"{title}, against {theirs} for {other.name}"
+
+
+def stress_title(rows: Sequence[Series], reference: str) -> str:
+    """Compare the reference's chance of running low on cash with the most exposed other."""
+    base, other = _pair(rows, reference, "crunch_pct")
+    mine = base.value("crunch_pct")
+    if other is None:
+        if mine == 0:
+            return f"{base.name} does not run low on cash"
+        return f"{base.name} has {_article(mine)} {percent(mine)} chance of running low on cash"
+    theirs = other.value("crunch_pct")
+    if mine == theirs == 0:
+        return "No scenario runs low on cash"
+    if mine == theirs:
+        return (
+            f"{base.name} and {other.name} are equally likely to run low on cash ({percent(mine)})"
+        )
+    higher, lower = (other, base) if theirs > mine else (base, other)
+    return (
+        f"{higher.name} is more likely to run low on cash than {lower.name} "
+        f"({percent(higher.value('crunch_pct'))} against {percent(lower.value('crunch_pct'))})"
+    )
 
 
 def default_target(rows: Sequence[Series]) -> tuple[float, float]:
@@ -198,14 +291,19 @@ def target_problem(low: float | None, high: float | None) -> str | None:
     return None
 
 
-def target_range(state: AppState, rows: Sequence[Series]) -> tuple[float, float]:
-    """Return the stored target range, or a default drawn from the results."""
+def stored_target(state: AppState) -> tuple[float, float] | None:
+    """Return the target range the user set, or `None`."""
     stored = state.display_settings.get(TARGET_KEY)
     if isinstance(stored, list | tuple) and len(stored) == 2:
         low, high = stored
         if all(isinstance(v, int | float) for v in stored) and target_problem(low, high) is None:
             return float(low), float(high)
-    return default_target(rows)
+    return None
+
+
+def target_range(state: AppState, rows: Sequence[Series]) -> tuple[float, float]:
+    """Return the stored target range, or a default drawn from the results."""
+    return stored_target(state) or default_target(rows)
 
 
 def _figure(width: float, height: float) -> tuple[Figure, Axes]:
@@ -225,35 +323,44 @@ def _narrow(width: float) -> bool:
     return width < 5
 
 
-def _rows_height(rows: Sequence[Series], width: float) -> float:
-    return 0.7 + (0.85 if _narrow(width) else 0.58) * len(rows)
+_PER_INCH = 10.5
 
 
-def _rows_figure(rows: Sequence[Series], width: float) -> tuple[Figure, Axes]:
+def _stacked(rows: Sequence[Series], notes: Sequence[str], width: float) -> bool:
+    """Return whether labels need their own line below the scenario names."""
+    room = int(width * _PER_INCH)
+    return _narrow(width) or any(
+        len(row.name) + len(note) + 3 > room for row, note in zip(rows, notes, strict=True)
+    )
+
+
+def _rows_height(rows: Sequence[Series], stacked: bool) -> float:
+    return 0.8 + (0.85 if stacked else 0.58) * len(rows)
+
+
+def _rows_figure(rows: Sequence[Series], width: float, stacked: bool) -> tuple[Figure, Axes]:
     """Return a figure with one row per scenario and room for labels above each bar."""
-    figure, axes = _figure(width, _rows_height(rows, width))
-    _fit_rows(axes, rows, width)
+    figure, axes = _figure(width, _rows_height(rows, stacked))
+    _fit_rows(axes, rows, stacked)
     return figure, axes
 
 
-def _fit_rows(axes: Axes, rows: Sequence[Series], width: float) -> None:
+def _fit_rows(axes: Axes, rows: Sequence[Series], stacked: bool) -> None:
     axes.set_yticks([])
     axes.set_ylabel("")
-    axes.set_ylim(len(rows) - 0.7, -0.95 if _narrow(width) else -0.75)
+    axes.set_ylim(len(rows) - 0.7, -0.95 if stacked else -0.75)
 
 
-def _row_label(axes: Axes, index: int, name: str, note: str, width: float) -> None:
+def _row_label(axes: Axes, index: int, name: str, note: str, width: float, stacked: bool) -> None:
     """Write a scenario's name and its key value above its bar."""
-    narrow = _narrow(width)
-    per_inch = 10.5
-    room = int(width * per_inch) - (0 if narrow else len(note) + 3)
-    room = max(8, room)
+    room = max(8, int(width * _PER_INCH) - (0 if stacked else len(note) + 3))
     shown = name if len(name) <= room else name[: room - 1].rstrip() + "…"
     transform = axes.get_yaxis_transform()
     style = {"transform": transform, "va": "bottom", "parse_math": False}
-    if narrow:
-        axes.text(0, index - 0.52, shown, fontweight="bold", **style)
-        axes.text(0, index - 0.24, note, color=MUTED, **style)
+    if stacked:
+        size = 8 if len(note) > int(width * 12) else 9
+        axes.text(0, index - 0.54, shown, fontweight="bold", **style)
+        axes.text(0, index - 0.27, note, color=MUTED, fontsize=size, **style)
     else:
         axes.text(0, index - 0.28, shown, fontweight="bold", **style)
         axes.text(1, index - 0.28, note, ha="right", **style)
@@ -263,27 +370,41 @@ def _ticks(width: float) -> int:
     return 3 if _narrow(width) else 5
 
 
+def _axis_label(label: str, width: float) -> str:
+    return textwrap.fill(label, int(width * 12), break_on_hyphens=False)
+
+
 def wealth_chart(rows: Sequence[Series], width: float) -> Figure:
     """Draw each scenario's wealth from the 10th to the 90th percentile."""
-    figure, axes = _rows_figure(rows, width)
+    notes = [
+        f"Typical {short_money(row.value('y10_p50'))} "
+        f"({short_money(row.value('y10_p10'))}–{short_money(row.value('y10_p90'))})"
+        for row in rows
+    ]
+    stacked = _stacked(rows, notes, width)
+    figure, axes = _rows_figure(rows, width, stacked)
     for index, row in enumerate(rows):
         low, mid, high = row.value("y10_p10"), row.value("y10_p50"), row.value("y10_p90")
         axes.barh(index, high - low, left=low, height=0.36, color=row.color)
-        axes.plot([mid, mid], [index - 0.24, index + 0.24], color=INK, linewidth=2)
-        note = f"{short_money(mid)} ({short_money(low)}–{short_money(high)})"
-        _row_label(axes, index, row.name, note, width)
+        axes.plot([mid, mid], [index - 0.22, index + 0.24], color=INK, linewidth=2)
+        _row_label(axes, index, row.name, notes[index], width, stacked)
     axes.margins(x=0.03)
     _money_axis(axes.xaxis, _ticks(width))
-    axes.set_xlabel("Wealth at the end (£, today's money)")
+    axes.set_xlabel(_axis_label(f"Total wealth in {_end(rows)} (£, today's money)", width))
     return figure
 
 
 def split_chart(rows: Sequence[Series], width: float) -> Figure:
-    """Draw liquid savings and pension as one stacked bar per scenario."""
-    figure, axes = _rows_figure(rows, width)
+    """Draw accessible savings and pension as one stacked bar per scenario."""
+    notes = [
+        f"{short_money(row.value('y10_liq'))} savings · {short_money(row.value('y10_pen'))} pension"
+        for row in rows
+    ]
+    stacked = _stacked(rows, notes, width)
+    figure, axes = _rows_figure(rows, width, stacked)
     for index, row in enumerate(rows):
         liquid, pension = row.value("y10_liq"), row.value("y10_pen")
-        axes.barh(index, liquid, height=0.36, color=row.color, label="Liquid savings")
+        axes.barh(index, liquid, height=0.36, color=row.color, label="Accessible savings")
         axes.barh(
             index,
             pension,
@@ -295,11 +416,10 @@ def split_chart(rows: Sequence[Series], width: float) -> Figure:
             linewidth=1,
             label="Pension",
         )
-        note = f"{short_money(liquid)} + {short_money(pension)}"
-        _row_label(axes, index, row.name, note, width)
+        _row_label(axes, index, row.name, notes[index], width, stacked)
     axes.margins(x=0.03)
     _money_axis(axes.xaxis, _ticks(width))
-    axes.set_xlabel("Median balance (£, today's money)")
+    axes.set_xlabel(_axis_label(f"Typical balance in {_end(rows)} (£, today's money)", width))
     return figure
 
 
@@ -311,9 +431,11 @@ def rate_chart(
     extra: Callable[[Series], str] = lambda _: "",
 ) -> Figure:
     """Draw one rate per scenario."""
-    figure, axes = _figure(width, _rows_height(rows, width))
     names = [row.name for row in rows]
     values = [row.value(key) for row in rows]
+    notes = [percent(value) + extra(row) for row, value in zip(rows, values, strict=True)]
+    stacked = _stacked(rows, notes, width)
+    figure, axes = _figure(width, _rows_height(rows, stacked))
     sns.barplot(
         x=values,
         y=names,
@@ -325,14 +447,14 @@ def rate_chart(
         legend=False,
         ax=axes,
     )
-    _fit_rows(axes, rows, width)
+    _fit_rows(axes, rows, stacked)
     top = min(100.0, max(1.0, max(values) * 1.1))
     axes.set_xlim(0, top)
     axes.xaxis.set_major_locator(MaxNLocator(2 if _narrow(width) else 3))
     axes.xaxis.set_major_formatter(FuncFormatter(lambda value, _: percent(value)))
-    axes.set_xlabel(label)
+    axes.set_xlabel(_axis_label(label, width))
     for index, row in enumerate(rows):
-        _row_label(axes, index, row.name, percent(values[index]) + extra(row), width)
+        _row_label(axes, index, row.name, notes[index], width, stacked)
     return figure
 
 
@@ -383,7 +505,7 @@ def house_chart(rows: Sequence[Series], target: tuple[float, float], width: floa
     axes.set_axisbelow(True)
     _money_axis(axes.yaxis, 4)
     axes.set_xlabel("Check date (month and year)")
-    axes.set_ylabel("House budget (£, mixed basis)")
+    axes.set_ylabel("Typical next-home budget\n(£, mixed basis)")
     _label_months(axes, dates)
     return figure
 
@@ -425,13 +547,14 @@ def _image(
     with box("hp-chart-box hp-full" if full else "hp-chart-box"):
         for kind, size in sizes:
             image = box(f"hp-chart hp-chart-{kind}", "img")
-            image.props["src"] = _cached((title, data, *extra), draw, size)
+            image.props["src"] = _cached((data, *extra), draw, size)
             image.props["alt"] = title
 
 
-def _card(title: str, caption: str, marker: str) -> ui.element:
+def _card(topic: str, title: str, caption: str, marker: str) -> ui.element:
     card = box("hp-card").mark(marker)
     with card:
+        text(topic, "hp-topic")
         text(title, tag="h3").style("overflow-wrap: anywhere")
         text(caption, "hp-muted")
     return card
@@ -454,48 +577,50 @@ def _missing_housing(rows: Sequence[Series]) -> None:
         )
 
 
-def _empty_housing(title: str, marker: str) -> None:
-    _card(title, "Add a housing event to a scenario to see this.", marker)
+def _empty_housing(topic: str, title: str, marker: str) -> None:
+    _card(topic, title, "Add a housing event to a scenario to see this.", marker)
+
+
+def _housed_title(rows: Sequence[Series], reference: str, title: Callable[[str], str]) -> str:
+    """Return a housing title, saying so when the reference has no housing event."""
+    if any(row.name == reference for row in rows):
+        return title(reference)
+    return f"{reference} has no housing event. {title(rows[0].name)}"
 
 
 def render_wealth(shell: Shell) -> None:
     """Draw the wealth range chart."""
     rows = series_of(shell.state)
     ui.html(CSS, sanitize=False, tag="style")
-    title = wealth_title(rows)
+    title = wealth_title(rows, compare.reference(shell.state).name)
     caption = (
-        "Each bar spans the 10th to the 90th percentile, and the dark line marks the median. "
-        "Labels give the median and that range."
+        "The bar runs from the pessimistic to the optimistic outcome, the dark line is typical, "
+        "and 8 in 10 simulated futures fall inside the bar."
     )
-    with _card(title, caption, "chart:wealth"):
+    with _card(f"Wealth in {_end(rows)}", title, caption, "chart:wealth"):
         _image(partial(wealth_chart, rows), title, rows, "wealth", full=True)
 
 
-def _split(rows: Sequence[Series]) -> None:
-    title = split_title(rows)
-    caption = (
-        "Liquid savings plus pension. These are separate medians, so they need not add up to "
-        "median wealth. The share is pension as a part of the two together."
-    )
-    with _card(title, caption, "chart:split"):
+def _split(rows: Sequence[Series], reference: str) -> None:
+    title = split_title(rows, reference)
+    caption = "Typical accessible savings beside typical pension."
+    with _card("Where the wealth sits", title, caption, "chart:split"):
         _image(partial(split_chart, rows), title, rows, "split")
-        _legend([("Liquid savings (solid)", ""), ("Pension (hatched)", "hp-hatched")])
+        _legend([("Accessible savings (solid)", ""), ("Pension (hatched)", "hp-hatched")])
 
 
-def _house(state: AppState, rows: Sequence[Series]) -> None:
+def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
+    topic = "Affording the next home"
     housed = [row for row in rows if row.budgets]
     if not housed:
-        _empty_housing("No house budget to show", "chart:house")
+        _empty_housing(topic, "No next-home budget to show", "chart:house")
         return
     target = target_range(state, housed)
-    caption = (
-        f"{BASIS_HEADINGS[Basis.MIXED]}. Set your own target range below. It is a display "
-        "setting and does not change the simulation."
-    )
     card = box("hp-card").mark("chart:house")
     with card:
-        title = text("", tag="h3")
-        text(caption, "hp-muted")
+        text(topic, "hp-topic")
+        title = text("", tag="h3").style("overflow-wrap: anywhere")
+        text("Typical next-home budget at each date against your target range.", "hp-muted")
         chart = box()
         with box("hp-legend"):
             for row in housed:
@@ -510,18 +635,20 @@ def _house(state: AppState, rows: Sequence[Series]) -> None:
             high.props("outlined dense").mark("target-high")
             button("Update range", lambda: update()).mark("target-apply")
         error = text("", "hp-target-error").props("role=alert")
+        text(BUDGET_NOTE, "hp-muted")
         _missing_housing(rows)
 
     def draw(current: tuple[float, float]) -> None:
-        heading = house_title(housed, current)
+        chosen = stored_target(state)
+        heading = _housed_title(housed, reference, lambda name: house_title(housed, name, chosen))
         title.set_text(heading)
         chart.clear()
         band.clear()
         with chart:
             _image(partial(house_chart, housed, current), heading, housed, "house", current)
         with band:
-            label = f"Target range £{current[0]:,.0f} to £{current[1]:,.0f}"
-            _legend([(label, "hp-target")])
+            kind = "Target range" if chosen else "Example target range"
+            _legend([(f"{kind} £{current[0]:,.0f} to £{current[1]:,.0f}", "hp-target")])
 
     def update() -> None:
         problem = target_problem(low.value, high.value)
@@ -536,46 +663,46 @@ def _house(state: AppState, rows: Sequence[Series]) -> None:
     draw(target)
 
 
-def _remortgage(rows: Sequence[Series]) -> None:
+def _remortgage(rows: Sequence[Series], reference: str) -> None:
+    topic = "First remortgage"
     housed = [row for row in rows if row.budgets]
     if not housed:
-        _empty_housing("No remortgage results to show", "chart:remortgage")
+        _empty_housing(topic, "No remortgage results to show", "chart:remortgage")
         return
-    title = remortgage_title(housed)
+    title = _housed_title(housed, reference, partial(remortgage_title, housed))
     threshold = percent(housed[0].outputs["p_under_85"].threshold or 0.0)
     caption = (
-        "Share of paths at the first remortgage, followed by the median nominal monthly "
-        "mortgage payment afterwards."
+        "Chance that the mortgage is within that share of the home's value, with the typical "
+        "payment afterwards in future pounds."
     )
 
     def payment(row: Series) -> str:
-        return f" · £{row.value('pmt_p50'):,.0f}/mo"
+        return f" · typical payment £{row.value('pmt_p50'):,.0f} a month"
 
-    with _card(title, caption, "chart:remortgage"):
-        label = f"Paths with LTV at or below {threshold} (%)"
-        _image(
-            partial(rate_chart, housed, "p_under_85", label, extra=payment),
-            title,
-            housed,
-            "ltv",
-        )
+    label = f"Share of simulated futures with loan-to-value at or below {threshold} (%)"
+    with _card(topic, title, caption, "chart:remortgage"):
+        draw = partial(rate_chart, housed, "p_under_85", label, extra=payment)
+        _image(draw, title, housed, "ltv")
         _missing_housing(rows)
 
 
-def _stress(rows: Sequence[Series]) -> None:
-    title = stress_title(rows)
-    caption = "Share of paths where cash ever falls below the cash-stress threshold."
-    with _card(title, caption, "chart:stress"):
-        draw = partial(rate_chart, rows, "crunch_pct", "Paths with cash stress (%)")
+def _stress(rows: Sequence[Series], reference: str) -> None:
+    title = stress_title(rows, reference)
+    levels = {row.outputs["crunch_pct"].threshold or 0.0 for row in rows}
+    level = f"£{levels.pop():,.0f}" if len(levels) == 1 else "its warning level"
+    caption = f"Share of simulated futures in which cash drops below {level} at any point."
+    with _card("Running low on cash", title, caption, "chart:stress"):
+        draw = partial(rate_chart, rows, "crunch_pct", "Share of simulated futures (%)")
         _image(draw, title, rows, "stress")
 
 
 def render_others(shell: Shell) -> None:
-    """Draw the savings, house budget, remortgage, and cash stress charts."""
+    """Draw the savings, next-home, remortgage, and low-cash charts."""
     state = shell.state
     rows = series_of(state)
+    reference = compare.reference(state).name
     with box("hp-charts"):
-        _split(rows)
-        _house(state, rows)
-        _remortgage(rows)
-        _stress(rows)
+        _split(rows, reference)
+        _house(state, rows, reference)
+        _remortgage(rows, reference)
+        _stress(rows, reference)

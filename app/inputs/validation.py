@@ -283,7 +283,7 @@ class _Checker:
         if area == EVENT:
             place = f"{place} › {root.name or 'Unnamed event'}"
         elif area == MARKET:
-            place = f"{place} › Advanced"
+            place = f"{place} › Market assumptions (advanced)"
         if path is None:
             return place
         return f"{place} › {_field_label(root, path)}"

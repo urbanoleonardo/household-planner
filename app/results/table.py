@@ -1,15 +1,16 @@
-"""The side-by-side comparison, grouped by money basis."""
+"""The side-by-side comparison, grouped by the question each result answers."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
 from app.adapter import ScenarioResult
-from app.outputs import BASIS_HEADINGS, Basis, Output
+from app.outputs import GROUP_NOTES, Basis, Group, Output, group_heading
 from app.results import compare
 from app.style import box, button, dot, text
 
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from app.state import AppState
 
 EMPTY = "–"
+_EXPANDED: WeakKeyDictionary[Shell, set[str]] = WeakKeyDictionary()
 
 
 def format_value(output: Output) -> str:
@@ -37,7 +39,9 @@ def row_label(outputs: Sequence[Output], check: int) -> str:
     labels = {output.label for output in present}
     if len(labels) == 1:
         return labels.pop()
-    return f"House budget (check {check})"
+    if present[0].basis is Basis.MIXED:
+        return f"Next-home budget (check {check})"
+    return "Chance cash runs below its warning level at some point"
 
 
 CSS = """
@@ -51,6 +55,11 @@ CSS = """
 .hp-compare > .hp-muted { overflow-wrap: anywhere; }
 .hp-compare .hp-table-wrap { container-type: inline-size; }
 .hp-compare .hp-group span { max-width: calc(100cqw - 20px); }
+.hp-group-note, .hp-group span.hp-group-note {
+  position: static; display: inline; max-width: none; font-weight: 400;
+  text-transform: none; letter-spacing: 0;
+}
+.hp-group span.hp-explain { display: block; margin-top: 2px; font-size: 12px; }
 .hp-compare .hp-name { overflow-wrap: anywhere; }
 .hp-compare .hp-ref { background: #f7f9fc; }
 .hp-delta { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
@@ -75,6 +84,7 @@ CSS = """
     margin: 6px 0 0; font-size: 11px; font-weight: 650; line-height: 1.3; color: var(--muted);
     text-transform: uppercase; letter-spacing: .04em;
   }
+  .hp-measures .hp-explain { font-size: 12px; color: var(--muted); }
   .hp-measures dl {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; margin: 0;
     font-size: 14px;
@@ -99,6 +109,31 @@ def _delta(output: Output, base: Output) -> None:
     text(compare.format_difference(output, gap), f"hp-delta {tone}")
 
 
+def _heading(output: Output, tag: str, explain: bool, compared: bool) -> None:
+    """Draw a group's heading, the note beside it, and its explanation."""
+    heading, note = group_heading(output)
+    with text(heading, tag=tag):
+        text(f" ({note})", "hp-group-note", "span")
+        explanation = _explanation(output.group, compared) if explain else None
+        if explanation and tag == "span":
+            text(explanation, "hp-group-note hp-explain", "span")
+    if explanation and tag != "span":
+        text(explanation, "hp-explain")
+
+
+def _explanation(group: Group, compared: bool) -> str | None:
+    if group is Group.RISKS:
+        return compare.RATE_NOTE if compared else None
+    return GROUP_NOTES.get(group)
+
+
+def _detail(output: Output) -> str:
+    """Return what sets one scenario's output apart from its row."""
+    if output.check_date is not None:
+        return output.check_date
+    return f"below £{output.threshold or 0:,.0f}"
+
+
 def _table(state: AppState, base: ScenarioResult) -> None:
     """Draw the desktop table with one column per scenario."""
     runs = state.results
@@ -113,38 +148,38 @@ def _table(state: AppState, base: ScenarioResult) -> None:
                     if run is base:
                         text("Reference", "hp-delta")
         with box(tag="tbody"):
-            basis = None
+            group = None
             check = 0
             rows = zip(*(run.outputs for run in runs), strict=True)
             for outputs, base_output in zip(rows, base.outputs, strict=True):
                 first = outputs[0]
-                if first.basis is not basis:
-                    basis = first.basis
+                if first.group is not group:
+                    group = first.group
                     with box("hp-group", "tr"), box(tag="th").props(f"colspan={len(runs) + 1}"):
-                        text(BASIS_HEADINGS[basis], tag="span")
-                check += basis is Basis.MIXED
+                        _heading(first, "span", True, len(runs) > 1)
+                check += first.basis is Basis.MIXED
                 label = row_label(outputs, check)
                 with box(tag="tr"):
                     text(label, tag="th").props("scope=row")
                     for run, output in zip(runs, outputs, strict=True):
                         classes = "hp-ref" if run is base else ""
                         with text(format_value(output), classes, "td"):
-                            if output.check_month is not None and output.label != label:
-                                text(output.check_date or "", "hp-muted")
+                            if output.value is not None and output.label != label:
+                                text(_detail(output), "hp-muted")
                             if run is not base:
                                 _delta(output, base_output)
 
 
-def _measures(run: ScenarioResult, base: ScenarioResult, expanded: bool) -> None:
-    """Draw a card's main or full measures under their basis headings."""
-    basis = None
+def _measures(run: ScenarioResult, base: ScenarioResult, expanded: bool, explain: bool) -> None:
+    """Draw a card's main or full measures under their group headings."""
+    group = None
     measures: ui.element | None = None
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
         if not expanded and output.key not in compare.MAIN_MEASURES:
             continue
-        if output.basis is not basis or measures is None:
-            basis = output.basis
-            text(BASIS_HEADINGS[basis], tag="h4")
+        if output.group is not group or measures is None:
+            group = output.group
+            _heading(output, "h4", explain, run is not base)
             measures = box(tag="dl")
         with measures:
             text(output.label, tag="dt")
@@ -158,7 +193,9 @@ def _measures(run: ScenarioResult, base: ScenarioResult, expanded: bool) -> None
                         text(f"vs {base_output.check_date}", "hp-delta")
 
 
-def _card(state: AppState, run: ScenarioResult, base: ScenarioResult, expanded: set[str]) -> None:
+def _card(
+    state: AppState, run: ScenarioResult, base: ScenarioResult, expanded: set[str], notes: bool
+) -> None:
     """Draw one scenario's mobile card."""
     with box("hp-scenario", "article").mark(f"card:{run.name}"):
         with box("hp-scenario-head"):
@@ -178,8 +215,8 @@ def _card(state: AppState, run: ScenarioResult, base: ScenarioResult, expanded: 
             is_open = run.name in expanded
             measures.clear()
             with measures:
-                _measures(run, base, is_open)
-            more.set_text("Main measures" if is_open else "All results")
+                _measures(run, base, is_open, notes or is_open)
+            more.set_text("Show fewer results" if is_open else "Show all results")
             more.props(f"aria-expanded={'true' if is_open else 'false'}")
 
         draw()
@@ -191,43 +228,38 @@ def _comparison(state: AppState, expanded: set[str]) -> None:
     if len(state.results) == 1:
         text("Only one scenario has results. Run at least two scenarios to compare them.")
     else:
-        text(f"Differences are against {base.name}. {compare.COLOR_NOTE}", "hp-muted")
-        text(compare.RATE_NOTE, "hp-muted")
+        text(compare.color_note(base.name), "hp-muted")
     _table(state, base)
+    noted = next((run for run in state.results if run is not base), base)
     with box("hp-cards"):
         for run in state.results:
-            _card(state, run, base, expanded)
+            _card(state, run, base, expanded, run is noted)
 
 
-def render(shell: Shell) -> None:
-    """Draw the reference picker and every output with its difference from the reference."""
-    state = shell.state
-    expanded: set[str] = set()
+def picker(state: AppState, on_change: Callable[[], None]) -> None:
+    """Draw the picker that chooses the reference scenario."""
 
     def choose(event: ValueChangeEventArguments) -> None:
         compare.set_reference(state, event.value)
-        draw()
+        on_change()
 
+    ui.html(CSS, sanitize=False, tag="style")
+    with box("hp-ref-pick"):
+        text("Compare against", "hp-muted")
+        select = ui.select(
+            [run.name for run in state.results],
+            value=compare.reference(state).name,
+            on_change=choose,
+        )
+        select.props('outlined dense options-dense aria-label="Compare against"')
+        select.mark("reference")
+        if len(state.results) == 1:
+            select.disable()
+
+
+def render(shell: Shell) -> None:
+    """Draw every output with its difference from the reference."""
     with box("hp-card"):
-        ui.html(CSS, sanitize=False, tag="style")
-        with box("hp-compare-head"):
-            text("Side by side", tag="h3")
-            with box("hp-ref-pick"):
-                text("Compare against", "hp-muted")
-                picker = ui.select(
-                    [run.name for run in state.results],
-                    value=compare.reference(state).name,
-                    on_change=choose,
-                )
-                picker.props('outlined dense options-dense aria-label="Compare against"')
-                picker.mark("reference")
-                if len(state.results) == 1:
-                    picker.disable()
-        body = box("hp-compare")
-
-        def draw() -> None:
-            body.clear()
-            with body:
-                _comparison(state, expanded)
-
-        draw()
+        text("Side by side", tag="h3")
+        with box("hp-compare"):
+            _comparison(shell.state, _EXPANDED.setdefault(shell, set()))

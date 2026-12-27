@@ -22,8 +22,8 @@ _LOG = logging.getLogger(__name__)
 
 QUICK_PATHS = 10_000
 SIZES: dict[int, str] = {
-    DEFAULT_PATHS: f"Full · {DEFAULT_PATHS:,} paths",
-    QUICK_PATHS: f"Quick · {QUICK_PATHS:,} paths",
+    DEFAULT_PATHS: f"Full · {DEFAULT_PATHS:,} simulated futures",
+    QUICK_PATHS: f"Quick · {QUICK_PATHS:,} simulated futures",
 }
 """The simulation sizes a user can choose."""
 
@@ -143,7 +143,11 @@ class RunControls:
         """Create a picker for the simulation size."""
         options = dict(SIZES)
         current = self.state.n_paths
-        options.setdefault(current, f"{current:,} paths")
+        options.setdefault(current, f"{current:,} simulated futures")
+        if marker == "run-size-mobile":
+            options = {
+                size: label.removesuffix(" simulated futures") for size, label in options.items()
+            }
         picker = box("hp-size-select", "select").props('aria-label="Simulation size"')
         with picker:
             for size, label in options.items():
@@ -233,20 +237,20 @@ class RunControls:
         self._empty_note = self._empty_button = None
         if state.config is None:
             return
-        shown = f"{state.n_paths:,} paths · seed {state.seed}"
+        shown = f"Based on {state.n_paths:,} simulated futures per scenario"
         for element in pane.descendants():
             label = _label(element)
             if label is None:
                 continue
             if label == shown and self.ran_paths is not None:
-                element.set_text(f"{self.ran_paths:,} paths · seed {state.seed}")
+                element.set_text(f"Based on {self.ran_paths:,} simulated futures per scenario")
             elif label.startswith("Run the simulation to compare"):
                 self._empty_note = element
             elif label == "Run simulation" and "hp-btn" in element.classes:
                 self._empty_button = element
         self._update_empty()
         with pane, box("hp-size hp-size-mobile") as mobile:
-            text("Simulation size", "hp-muted")
+            text("Simulated futures", "hp-muted")
             self._size_picker("run-size-mobile")
         mobile.move(pane, target_index=0)
 

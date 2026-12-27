@@ -16,7 +16,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app import layout, main
 from app.adapter import load_inputs, run_scenarios
 from app.layout import Shell
-from app.outputs import BASIS_HEADINGS, Basis, Output
+from app.outputs import Basis, Group, Output, group_heading
 from app.results.table import EMPTY, format_value, row_label
 from app.state import AppState
 from app.style import CB_SOFT
@@ -73,8 +73,9 @@ def test_shell_starts_empty_and_runs(config: ConfigSet) -> None:
 
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
-        for heading in BASIS_HEADINGS.values():
-            await user.should_see(heading)
+        outputs = {o.group: o for o in state.results[0].outputs}
+        for group in Group:
+            await user.should_see(group_heading(outputs[group])[0])
         assert [run.name for run in state.results] == list(names)
         assert not state.running and state.error is None
 
@@ -144,9 +145,9 @@ def test_values_are_formatted() -> None:
 
 def test_row_label_handles_differing_check_months() -> None:
     """Check that rows share a label and fall back when check months differ."""
-    budget = Output("age6_house", "House budget at month 72", Basis.MIXED, 100, 72)
-    empty = replace(budget, label="House budget (check 1)", value=None, check_month=None)
-    other = replace(budget, label="House budget at month 80", check_month=80)
+    budget = Output("age6_house", "Next-home budget at month 72", Basis.MIXED, 100, 72)
+    empty = replace(budget, label="Next-home budget (check 1)", value=None, check_month=None)
+    other = replace(budget, label="Next-home budget at month 80", check_month=80)
 
-    assert row_label([empty, budget], 1) == "House budget at month 72"
-    assert row_label([budget, other], 1) == "House budget (check 1)"
+    assert row_label([empty, budget], 1) == "Next-home budget at month 72"
+    assert row_label([budget, other], 1) == "Next-home budget (check 1)"

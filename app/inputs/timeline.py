@@ -152,7 +152,7 @@ def summary(
             when = f"after {r.offset_months} months"
             if calendar is not None:
                 when = f"in {month_label(calendar.month_at(event.timing.milestones['remortgage']))}"
-            return f"Remortgage {when} · target LTV {r.target_ltv:.2%}"
+            return f"Remortgage {when} · target loan-to-value {r.target_ltv:.2%}"
         case "country":
             return f"{c.jurisdiction.upper()} tax and pension rules"
         case _:

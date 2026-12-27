@@ -14,7 +14,7 @@ REFERENCE_KEY = "reference"
 """The display setting that holds the name of the reference scenario."""
 
 MAIN_MEASURES: frozenset[str] = frozenset(
-    {"y10_p50", "y10_liq", "y10_pen", "age6_house", "crunch_pct"}
+    {"y10_p50", "y10_liq", "y10_pen", "y10_p10", "age6_house", "crunch_pct"}
 )
 """Outputs shown on a mobile scenario card before it is expanded."""
 
@@ -25,10 +25,11 @@ RATE_NOTE = (
     "Differences in chances are in percentage points (pp): "
     "a rise from 10.00% to 12.00% is +2.00 pp."
 )
-COLOR_NOTE = (
-    "Green is better and red is worse. "
-    "Lower is better for the mortgage payment and the chance of cash stress."
-)
+
+
+def color_note(reference_name: str) -> str:
+    """Explain the colors of the differences from the reference."""
+    return f"Green is better than {reference_name}, red is worse."
 
 
 def reference(state: AppState) -> ScenarioResult:

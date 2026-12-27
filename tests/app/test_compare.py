@@ -14,7 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.outputs import BASIS_HEADINGS, Basis, Output
+from app.outputs import Basis, Group, Output, group_heading
 from app.results import compare
 from app.state import AppState
 from household_planner.config import ConfigSet
@@ -151,7 +151,7 @@ def test_picker_changes_the_reference(config: ConfigSet, runs: tuple[ScenarioRes
         with user.client:
             picker.set_value(runs[1].name)
         assert compare.reference(state) is runs[1]
-        await user.should_see(f"Differences are against {runs[1].name}.")
+        await user.should_see(compare.color_note(runs[1].name))
         assert shown(shell) == expected(runs[1])
 
         with user.client:
@@ -173,17 +173,18 @@ def test_mobile_card_expands_to_all_results(
         card = next(iter(user.find(marker=f"card:{run.name}").elements))
         main = [o.label for o in run.outputs if o.key in compare.MAIN_MEASURES]
         assert [t for t in _texts(card) if t in {o.label for o in run.outputs}] == main
-        assert BASIS_HEADINGS[Basis.TODAYS_MONEY] in _texts(card)
+        headings = {o.group: group_heading(o)[0] for o in run.outputs}
+        assert headings[Group.TYPICAL] in _texts(card)
 
         user.find(marker=f"more:{run.name}").click()
         texts = _texts(card)
         assert all(o.label in texts for o in run.outputs)
-        assert all(heading in texts for heading in BASIS_HEADINGS.values())
-        assert "Main measures" in texts
+        assert all(heading in texts for heading in headings.values())
+        assert "Show fewer results" in texts
 
         user.find(marker=f"more:{run.name}").click()
-        assert "All results" in _texts(card)
-        assert BASIS_HEADINGS[Basis.NOMINAL] not in _texts(card)
+        assert "Show all results" in _texts(card)
+        assert "Optimistic (90th percentile)" not in _texts(card)
 
     _visit(state, check)
 
@@ -207,7 +208,7 @@ def test_card_names_a_differing_reference_check_month(
 ) -> None:
     """Check that a card shows the reference's check month when it differs."""
     outputs = tuple(
-        replace(o, check_month=60, check_date="Jan 2035", label="House budget in Jan 2035")
+        replace(o, check_month=60, check_date="Jan 2035", label="Next-home budget in Jan 2035")
         if o.key == "age6_house"
         else o
         for o in runs[1].outputs
@@ -217,7 +218,7 @@ def test_card_names_a_differing_reference_check_month(
 
     async def check(user: User, shell: Shell) -> None:
         card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))
-        assert "House budget in Jan 2035" in _texts(card)
+        assert "Next-home budget in Jan 2035" in _texts(card)
         assert f"vs {base_date}" in _texts(card)
 
     _visit(state, check)
