@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
-from app.edits import Path, edited_paths, value_at
+from app.edits import Path, edited_paths, replace_at, value_at
 from app.inputs.fields import FieldDef, Kind
 from app.inputs.form import Form, month_label
 from app.style import box, button, text
@@ -64,7 +64,7 @@ _FOCUS_INPUT = (
     " if (t) t.focus(); }"
 )
 _IS_OPEN = "(e) => emit(e.currentTarget.open)"
-_KEEP_IN_PLACE = """
+KEEP_IN_PLACE = """
 (() => {
   const banner = document.querySelector('.hp-banner');
   if (!banner || banner.dataset.keep) return;
@@ -122,12 +122,13 @@ class EditableForm(Form):
         calendar: Calendar,
         on_change: Callable[[Any], None],
         notes: dict[str, str] | None = None,
+        **options: Any,
     ) -> None:
         self._baseline = baseline
         self._resets: dict[Path, ui.label] = {}
         self._counts: dict[str, ui.label] = {}
         self._notify = on_change
-        super().__init__(value, calendar, on_change=self._changed)
+        super().__init__(value, calendar, on_change=self._changed, **options)
         for name, (details, _) in self._group_elements.items():
             summary, body = list(details)
             with summary:
@@ -173,13 +174,26 @@ class EditableForm(Form):
             return
         super()._check(control, value)
 
+    def _settle(self, path: Path, value: Any) -> Any:
+        """Return the value a field that no longer applies should hold."""
+        return value_at(self._baseline, path)
+
     def _changed(self, value: Any) -> None:
+        for path, control in self._controls.items():
+            if self._applies(path):
+                continue
+            current = value_at(self.value, path)
+            settled = self._settle(path, current)
+            if settled != current:
+                self.value = replace_at(self.value, path, settled)
+                self._check(control, settled)
+                self._display(path, settled)
         self._mark_edits()
-        self._notify(value)
+        self._notify(self.value)
 
     def _mark_edits(self) -> None:
         """Highlight edited fields and update the section counts."""
-        edited = edited_paths(self._baseline, self.value)
+        edited = {path for path in edited_paths(self._baseline, self.value) if self._applies(path)}
         self.edit_count = len(edited)
         for path, control in self._controls.items():
             is_edited = path in edited
@@ -194,9 +208,13 @@ class EditableForm(Form):
 
     def reset(self, path: Path) -> None:
         """Restore one field to its loaded value."""
-        control = self._controls[path]
         value = value_at(self._baseline, path)
         self.edit(path, value)
+        self._display(path, value)
+
+    def _display(self, path: Path, value: Any) -> None:
+        """Show a value in a field's control."""
+        control = self._controls[path]
         widget = list(control.element)[1]
         if isinstance(widget, ui.input):
             kind = self._kind(control.definition)
@@ -279,4 +297,4 @@ def render(shell: Shell) -> None:
             )
     advanced_count.set_text(_count_label(market.edit_count))
     _remember(shell, "advanced", advanced, False)
-    ui.run_javascript(_KEEP_IN_PLACE)
+    ui.run_javascript(KEEP_IN_PLACE)

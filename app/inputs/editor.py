@@ -1,0 +1,469 @@
+"""The editor of one life event."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import is_dataclass, replace
+from functools import partial
+from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
+
+from nicegui import ui
+
+from app.adapter import HORIZON_MONTHS
+from app.edits import Path, replace_at, value_at
+from app.inputs.fields import (
+    END_FIELDS,
+    HIDDEN_VALUES,
+    MILESTONE_LABELS,
+    FieldDef,
+    Kind,
+    field_def,
+    readable,
+)
+from app.inputs.form import month_label
+from app.inputs.household import KEEP_IN_PLACE, EditableForm
+from app.style import box, button, text
+from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
+from household_planner.config import ConfigError, EventHousehold, parse_start_month
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, TimingReference
+from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+from household_planner.events.timing import ResolvedEvents, resolve_timing
+
+if TYPE_CHECKING:
+    from app.layout import Shell
+    from app.state import AppState
+
+CSS = """
+.hp-editor { display: flex; flex-direction: column; gap: 12px; min-width: 0; scroll-margin-top: 130px; }
+.hp-editor ~ * { display: none !important; }
+@media (max-width: 860px) { .hp-editor { scroll-margin-top: 0; } }
+.hp-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.hp-editor-title { overflow-wrap: anywhere; }
+.hp-milestones { margin: 0; padding-left: 18px; font-size: 13px; }
+.hp-end { display: flex; flex-direction: column; gap: 2px; }
+.hp-hint:empty { display: none; }
+"""
+
+_OPEN: WeakKeyDictionary[Any, tuple[str | None, str]] = WeakKeyDictionary()
+_ERROR = re.compile(r"scenario '.*?', event '(?P<event>.*?)', (?P<key>[^:]+): (?P<problem>.*)")
+_SCROLL = """
+setTimeout(() => {
+  const editor = document.querySelector('.hp-editor');
+  if (!editor) return;
+  editor.scrollIntoView({block: 'start'});
+  editor.querySelector('button')?.focus({preventScroll: true});
+}, 50)
+"""
+
+
+def calendar_of(config: EventHousehold) -> Calendar:
+    """Return the calendar of a household's inputs."""
+    return Calendar(CalendarMonth(*parse_start_month(config.start_month)))
+
+
+def timing_source(state: AppState) -> EventHousehold:
+    """Return the current events with the loaded household, so input errors do not block them."""
+    assert state.config is not None and state.baseline is not None
+    return replace(state.config.household, household=state.baseline.household.household)
+
+
+def events_of(config: EventHousehold, scenario: str | None) -> tuple[EventConfig[Any], ...]:
+    """Return the shared events or a scenario's events."""
+    if scenario is None:
+        return config.shared_events
+    chosen = next(s for s in config.scenarios if s.name == scenario)
+    only = replace(config, scenarios=(replace(chosen, overrides=()),))
+    return resolve_scenarios(only)[0].events
+
+
+def known_events(config: EventHousehold, scenario: str | None) -> tuple[EventConfig[Any], ...]:
+    """Return the events of a view, or none if they cannot be merged."""
+    try:
+        return events_of(config, scenario)
+    except ConfigError:
+        return ()
+
+
+def resolve(
+    events: tuple[EventConfig[Any], ...], scenario: str | None, horizon: int = HORIZON_MONTHS
+) -> ResolvedEvents:
+    """Resolve the timing of events with the engine."""
+    for event in events:
+        if event.type not in REGISTRY:
+            raise ConfigError(f"Unknown event type '{event.type}'.", scenario, event.id, "type")
+    return resolve_timing(
+        events,
+        horizon,
+        scenario or "Shared setup",
+        lambda event: REGISTRY.get(event.type).milestones(event),
+    )
+
+
+def milestone_label(name: str) -> str:
+    """Return the label of a milestone."""
+    return MILESTONE_LABELS.get(name, readable(name))
+
+
+def describe(error: ConfigError, events: tuple[EventConfig[Any], ...]) -> str:
+    """Describe an event error with the event's name and the field's label."""
+    match = _ERROR.search(str(error))
+    if match is None:
+        return str(error)
+    names = {event.id: event.name for event in events}
+    problem = match["problem"]
+    for event_id, name in names.items():
+        problem = problem.replace(f"'{event_id}'", f"'{name}'")
+    event = next((e for e in events if e.id == match["event"]), None)
+    label = _key_label(event, match["key"]) if event is not None else readable(match["key"])
+    return f"{names.get(match['event'], match['event'])}, {label}: {problem}"
+
+
+def _key_label(event: EventConfig[Any], key: str) -> str:
+    owner: Any = event
+    label = readable(key)
+    for part in re.sub(r"\[\d+\]", "", key).split("."):
+        if not is_dataclass(owner) or not hasattr(owner, part):
+            break
+        label = field_def(owner, part).label
+        owner = getattr(owner, part)
+        if isinstance(owner, tuple) and owner:
+            owner = owner[0]
+    return label
+
+
+def _own_events(config: EventHousehold, scenario: str | None) -> tuple[EventConfig[Any], ...]:
+    """Return the events stored in Shared setup or in one scenario."""
+    if scenario is None:
+        return config.shared_events
+    return next((s.events for s in config.scenarios if s.name == scenario), ())
+
+
+def replace_event(
+    config: EventHousehold, scenario: str | None, event: EventConfig[Any]
+) -> EventHousehold:
+    """Return the inputs with one stored event replaced."""
+
+    def swap(events: tuple[EventConfig[Any], ...]) -> tuple[EventConfig[Any], ...]:
+        return tuple(event if e.id == event.id else e for e in events)
+
+    if scenario is None:
+        return replace(config, shared_events=swap(config.shared_events))
+    scenarios = tuple(
+        replace(s, events=swap(s.events)) if s.name == scenario else s for s in config.scenarios
+    )
+    return replace(config, scenarios=scenarios)
+
+
+def open_event(shell: Shell, event_id: str | None) -> None:
+    """Open an event's editor, or return to the timeline for `None`."""
+    if event_id is None:
+        _OPEN.pop(shell, None)
+    else:
+        _OPEN[shell] = (shell.state.selected, event_id)
+    shell.refresh_inputs()
+    if event_id is not None:
+        shell.root.client.run_javascript(_SCROLL)
+
+
+class _EventForm(EditableForm):
+    """The edit form of one event."""
+
+    def __init__(self, editor: _Editor, baseline: EventConfig[Any], value: EventConfig[Any]):
+        self._editor = editor
+        self._ends: dict[Path, tuple[ui.input, ui.checkbox]] = {}
+        self._hints: dict[Path, ui.label] = {}
+        self._syncing = False
+        state = editor.shell.state
+        assert state.config is not None
+        super().__init__(
+            editor.shell,
+            f"event.{state.selected}.{value.id}",
+            baseline,
+            value,
+            editor.calendar,
+            editor.update,
+            members=state.config.household.household.members,
+            event_start=editor.start(),
+        )
+
+    def _is_end(self, path: Path) -> bool:
+        return (type(value_at(self.value, path[:-1])), path[-1]) in END_FIELDS
+
+    def _applies(self, path: Path) -> bool:
+        return path not in (("id",), ("type",)) and super()._applies(path)
+
+    def _render_field(self, path: Path, definition: FieldDef, label: str) -> Any:
+        control = super()._render_field(path, definition, label)
+        if self._is_end(path):
+            with control.element:
+                hint = text("", "hp-muted hp-hint")
+            hint.move(control.element, 2)
+            self._hints[path] = hint
+        return control
+
+    def _widget(self, path: Path, definition: FieldDef, kind: Kind, value: Any) -> ui.element:
+        if isinstance(value, TimingReference):
+            label = self._editor.link(value)
+            month = self._editor.month(value, path)
+            if month is not None:
+                label = f"{label} ({month_label(self._calendar.month_at(month))})"
+            return text(label, "hp-fixed")
+        if not self._is_end(path):
+            return super()._widget(path, definition, kind, value)
+        holder = box("hp-end")
+        with holder:
+            entry = ui.input().props("outlined dense type=month")
+            entry.props["aria-label"] = f"{definition.label} (calendar month)"
+            entry.mark(f"month:{'.'.join(map(str, path))}")
+            entry.on_value_change(lambda e: self._enter_end(path, e.value or ""))
+            until = ui.checkbox("Until the end", on_change=lambda e: self._toggle(path, e.value))
+            until.mark(f"until:{'.'.join(map(str, path))}")
+        self._ends[path] = (entry, until)
+        self._show_end(path, value)
+        return holder
+
+    def _show_end(self, path: Path, value: int | None) -> None:
+        entry, until = self._ends[path]
+        self._syncing = True
+        try:
+            until.set_value(value is None)
+            entry.set_visibility(value is not None)
+            if value is not None:
+                entry.set_value(str(self._calendar.month_at(value)))
+        finally:
+            self._syncing = False
+
+    def _enter_end(self, path: Path, entered: str) -> None:
+        if not self._syncing and value_at(self.value, path) is not None:
+            self.enter(path, entered)
+
+    def _toggle(self, path: Path, open_ended: bool | None) -> None:
+        if self._syncing:
+            return
+        value = None
+        if not open_ended:
+            loaded = value_at(self._baseline, path)
+            start = self._editor.start() or 0
+            value = loaded if isinstance(loaded, int) else start + MONTHS_PER_YEAR
+        self.edit(path, value)
+        self._show_end(path, value)
+
+    def _display(self, path: Path, value: Any) -> None:
+        if path in self._ends:
+            self._show_end(path, value)
+        else:
+            super()._display(path, value)
+
+    def _settle(self, path: Path, value: Any) -> Any:
+        owner = type(value_at(self.value, path[:-1]))
+        key = (owner, path[-1])
+        return HIDDEN_VALUES[key] if key in HIDDEN_VALUES else super()._settle(path, value)
+
+    def edit(self, path: Path, value: Any) -> None:
+        hidden = {p for p in self._controls if not self._applies(p)}
+        if value_at(self.value, path) != value:
+            self.value = replace_at(self.value, path, value)
+            for other in hidden:
+                owner = type(value_at(self.value, other[:-1]))
+                if (owner, other[-1]) in HIDDEN_VALUES and self._applies(other):
+                    loaded = value_at(self._baseline, other)
+                    self.value = replace_at(self.value, other, loaded)
+                    self._check(self._controls[other], loaded)
+                    self._display(other, loaded)
+            self._check(self._controls[path], value)
+            self._refresh_visibility()
+            self._changed(self.value)
+            return
+        super().edit(path, value)
+
+    def refresh_hints(self) -> None:
+        """Update the last active month of each end and the offsets from the start."""
+        start = self._editor.start()
+        moved = start is not None and start != self._event_start
+        if start is not None:
+            self._event_start = start
+        if moved:
+            for path, control in self._controls.items():
+                if control.definition.kind is Kind.OFFSET:
+                    self._display(path, value_at(self.value, path))
+                if control.definition.kind is Kind.AGE:
+                    self._check(control, value_at(self.value, path))
+        for path, hint in self._hints.items():
+            month = self._editor.month(value_at(self.value, path), path)
+            if month is None:
+                hint.set_text("")
+            else:
+                last = month_label(self._calendar.month_at(month - 1))
+                hint.set_text(f"Last active month: {last}")
+
+    def lock(self) -> None:
+        """Make every control read-only."""
+        for control in self._controls.values():
+            for element in control.element.descendants():
+                if isinstance(element, ui.input | ui.select | ui.checkbox):
+                    element.disable()
+        for reset in self._resets.values():
+            reset.set_visibility(False)
+
+
+class _Editor:
+    """Draws and updates the editor of one event."""
+
+    def __init__(self, shell: Shell, event: EventConfig[Any], readonly: bool) -> None:
+        self.shell = shell
+        self.event = event
+        self.readonly = readonly
+        state = shell.state
+        assert state.config is not None and state.baseline is not None
+        self.calendar = calendar_of(state.config.household)
+        loaded = _own_events(state.baseline.household, state.selected)
+        baseline = next((e for e in loaded if e.id == event.id), event)
+        with box("hp-editor"):
+            ui.html(CSS, sanitize=False, tag="style")
+            with box("hp-editor-head"):
+                button("Back to timeline", partial(open_event, shell, None)).mark("close-editor")
+                if not readonly:
+                    self._reset_all = button("Reset all edits", self._reset_everything)
+                    self._reset_all.mark("editor-reset-all")
+            with box():
+                self._title = text(event.name, "hp-editor-title", "h3")
+                where = "Shared setup" if state.selected is None else state.selected
+                text(f"{readable(event.type)} · {where}", "hp-muted")
+            if readonly:
+                text(
+                    "This event is shared by every scenario. Open it in Shared setup to edit it.",
+                    "hp-note",
+                )
+            self._problem = text("", "hp-timeline-error").props("role=alert")
+            self._milestones = box("hp-card")
+            self.form = _EventForm(self, baseline, event)
+            self._milestones.move(target_index=-1)
+        if readonly:
+            self.form.lock()
+        self._refresh()
+        ui.run_javascript(KEEP_IN_PLACE)
+
+    def _events(self) -> tuple[EventConfig[Any], ...]:
+        return known_events(timing_source(self.shell.state), self.shell.state.selected)
+
+    def _resolved(self) -> ResolvedEvents | None:
+        try:
+            return resolve(self._events(), self.shell.state.selected)
+        except ConfigError:
+            return None
+
+    def start(self) -> int | None:
+        """Return the event's resolved start month."""
+        resolved = self._resolved()
+        if resolved is None:
+            start = self.event.timing.start
+            return start if isinstance(start, int) else None
+        return next(e.timing.start for e in resolved.events if e.id == self.event.id)
+
+    def month(self, value: Any, path: Path) -> int | None:
+        """Return the resolved month of a timing value."""
+        if value is None or isinstance(value, int):
+            return value
+        resolved = self._resolved()
+        if resolved is None:
+            return None
+        try:
+            return resolved.resolve_month(value, self.event.id, ".".join(map(str, path)))
+        except ConfigError:
+            return None
+
+    def link(self, value: TimingReference) -> str:
+        """Describe a linked timing with the linked event's name."""
+        names = {e.id: e.name for e in self._events()}
+        target = names.get(value.event, value.event)
+        offset = value.offset_months
+        when = ""
+        if offset:
+            unit = "month" if abs(offset) == 1 else "months"
+            when = f"{abs(offset)} {unit} {'after' if offset > 0 else 'before'} "
+        return f"Linked: {when}{target}, {milestone_label(value.milestone).lower()}"
+
+    def update(self, event: EventConfig[Any]) -> None:
+        """Store an edited event."""
+        state = self.shell.state
+        assert state.config is not None
+        self.event = event
+        household = replace_event(state.config.household, state.selected, event)
+        state.config = replace(state.config, household=household)
+        state.error = None
+        self._refresh()
+        self.shell.refresh_banner()
+
+    def _reset_everything(self) -> None:
+        state = self.shell.state
+        state.reset_edits()
+        state.error = None
+        self.shell.refresh_inputs()
+        self.shell.refresh_banner()
+
+    def _check(self) -> str:
+        """Return the engine's problem with this event, if any."""
+        state = self.shell.state
+        source = timing_source(state)
+        events = self._events()
+        scenario = ResolvedScenario(
+            state.selected or "Shared setup",
+            source.household,
+            events,
+            self.calendar,
+        )
+        try:
+            scenario.view(HORIZON_MONTHS)
+        except ConfigError as error:
+            if error.event_id in (None, self.event.id):
+                return describe(error, events)
+        return ""
+
+    def _refresh(self) -> None:
+        self._title.set_text(self.event.name)
+        problem = self._check()
+        self._problem.set_text(problem)
+        self._problem.set_visibility(bool(problem))
+        if not self.readonly:
+            if self.shell.state.edited:
+                self._reset_all.props(remove="disabled")
+            else:
+                self._reset_all.props("disabled")
+        self.form.refresh_hints()
+        self._milestones.clear()
+        resolved = self._resolved()
+        with self._milestones:
+            text("Milestones", tag="h3")
+            if resolved is None:
+                text("Fix the timing to see the milestones.", "hp-muted")
+                return
+            timing = next(e.timing for e in resolved.events if e.id == self.event.id)
+            with box("hp-milestones", "ul"):
+                for name, month in sorted(timing.milestones.items(), key=lambda m: m[1]):
+                    shown = month_label(self.calendar.month_at(month))
+                    text(f"{milestone_label(name)}: {shown}", tag="li")
+
+
+def render_open(shell: Shell) -> bool:
+    """Draw the open event's editor, if one is open for the current selection."""
+    opened = _OPEN.get(shell)
+    state = shell.state
+    if opened is None or state.config is None:
+        return False
+    selected, event_id = opened
+    if selected != state.selected:
+        _OPEN.pop(shell)
+        return False
+    config = state.config.household
+    own = next((e for e in _own_events(config, selected) if e.id == event_id), None)
+    if own is not None:
+        _Editor(shell, own, readonly=False)
+        return True
+    shared = next((e for e in config.shared_events if e.id == event_id), None)
+    if shared is None:
+        _OPEN.pop(shell)
+        return False
+    _Editor(shell, shared, readonly=True)
+    return True
