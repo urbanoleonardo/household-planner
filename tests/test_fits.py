@@ -56,6 +56,16 @@ def test_written_fit_reloads_unchanged(tmp_path: Path) -> None:
     assert json.loads(path.read_text(encoding="utf-8")) == _raw()
 
 
+def test_fit_without_sampler_diagnostics_round_trips(tmp_path: Path) -> None:
+    """Check that a closed-form fit can be saved and reloaded without diagnostics."""
+    fit = dataclasses.replace(FIT, diagnostics=None)
+
+    path = write_fit(fit, tmp_path / "fit.json")
+
+    assert json.loads(path.read_text(encoding="utf-8"))["diagnostics"] is None
+    assert read_fit(path) == fit
+
+
 def test_multidimensional_draws_round_trip(tmp_path: Path) -> None:
     """Check that parameters with several values per draw survive saving."""
     draws = {"mean": np.linspace(0.0, 0.1, 4), "weights": np.arange(12.0).reshape(4, 3)}
