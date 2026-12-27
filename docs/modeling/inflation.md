@@ -32,7 +32,18 @@ Fitting uses one 12-month rate per year since 1997, ending in the latest availab
 | Gap after reform | 0.40% ± 0.30% | 0.50 ± 0.25 | 0.40% |
 
 The shock prior carries the weight of four years of data. The priors were set before
-validation and were not tuned to it.
+validation and were not tuned to it. Because the mean is derived from the other parameters,
+its implied prior is somewhat wider than the stated spread.
+
+### Prior check
+
+| Series | 95% of long-run means | 80% of yearly rates |
+| --- | --- | --- |
+| CPI | 0.74% to 3.33% | -0.19% to 4.22% |
+| Gap before reform | 0.31% to 1.52% | -0.34% to 2.17% |
+| Gap after reform | -0.44% to 1.21% | -0.25% to 1.06% |
+
+The check passes when the yearly range lies within -5% to 10% for CPI and -5% to 5% for a gap.
 
 ## Worked example
 
@@ -48,9 +59,16 @@ becomes £156.11.
 | Gap before reform | 0.95% | None | 0.94% |
 | Gap after reform | 0.07% | 0.52 | 0.39% |
 
-All validation checks pass. In a rolling backtest over 20 years, the forecast score (CRPS,
+All validation checks pass, apart from 10-year coverage, which is reported as a warning only.
+In a rolling backtest over 20 years, the forecast score (CRPS,
 averaged over 1 and 5 years) is 1.08 points, against 1.22 for the historical distribution, 1.19
 for the historical mean, 1.25 for a random walk, and 1.09 for the synthetic fixed assumptions.
+
+Outcomes fall across the five fifths of the 1-year forecast distribution as 5, 4, 3, 2, and 6,
+with no strong U, hump, or slope. Eight of 11 overlapping 10-year windows fall inside the 80%
+interval. Those windows cover only about two separate decades.
+
+Evidence strength is moderate because the 30 yearly rates give 29 year-to-year changes.
 
 | Annualized CPI, p10 / p50 / p90 | Model | Since 1997 | RPI since 1950 |
 | --- | --- | --- | --- |
@@ -74,21 +92,23 @@ divergences). The normal version is kept.
 
 ## Expected effect
 
-Once the engine uses this fit, the range of simulated inflation widens. The engine does not use
-it yet, so current results are unchanged.
+Once the engine uses this fit, the range of simulated inflation widens. On the synthetic
+example, the current engine's 10-year CPI range is 1.94% to 2.84%, against 0.84% to 3.69%
+here. The engine does not use the fit yet, so current results are unchanged.
 
 ## Limits
 
 - It describes a plausible range. It is not a precise forecast, and one-year errors of about
   2 percentage points are typical for any inflation forecast.
 - It is fitted on 30 years of data, so its parameters are uncertain.
-- Shocks are symmetric. Real UK inflation has had more upward spikes, so the model produces
-  low inflation more often than recent history.
+- Shocks are symmetric. Real UK inflation has had more upward spikes, so about 14% of
+  simulated years fall below 0%, while none of the 30 observed years did.
 - It assumes the period since 1997 is representative. It does not cover a 1970s-style regime.
 - The gap after the reform is learned from history, which ran near zero, below the OBR's
   0.4-point long-run expectation.
 - The gap is independent of CPI.
 - The backtest has only 20 yearly forecasts, so small differences between models are noise.
+  The synthetic fixed assumptions score almost as well.
 
 ## Reproducing
 

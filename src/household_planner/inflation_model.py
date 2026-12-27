@@ -9,7 +9,7 @@ import argparse
 import csv
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -32,6 +32,9 @@ BACKTEST_START = 10
 HORIZONS = (1, 5)
 BACKTEST_MARGIN = 0.05
 FAT_TAIL_GAIN = 0.05
+LONG_HORIZON = 10
+PIT_BINS = 5
+PIT_LIMIT = 9.49  # 95th percentile of chi-square with 4 degrees of freedom
 
 AR1_NORMAL = "yearly_ar1_normal"
 AR1_FAT = "yearly_ar1_student_t"
@@ -182,6 +185,39 @@ def fit_independent(rates: np.ndarray, prior: Prior, n_draws: int, seed: int) ->
     return {"mean": coef[:, 0], "persistence": np.zeros(n_draws), "shock_scale": scale}
 
 
+def prior_draws(prior: Prior, n_draws: int, seed: int) -> Draws:
+    """Draw parameters from the prior alone, before seeing any data."""
+    rng = np.random.default_rng(seed)
+    empty = np.empty(0)
+    if prior.persistence_sd == 0.0:
+        coef, scale = _regression_draws(
+            np.empty((0, 1)),
+            empty,
+            np.array([prior.mean]),
+            np.array([prior.mean_sd]),
+            prior,
+            n_draws,
+            rng,
+        )
+        return {"mean": coef[:, 0], "persistence": np.zeros(n_draws), "shock_scale": scale}
+    coef, scale = _regression_draws(
+        np.empty((0, 2)),
+        empty,
+        np.array([0.0, prior.persistence]),
+        np.array([prior.mean_sd * (1.0 - prior.persistence), prior.persistence_sd]),
+        prior,
+        2 * n_draws,
+        rng,
+    )
+    ok = (coef[:, 1] >= 0.0) & (coef[:, 1] <= MAX_PERSISTENCE)
+    offset, persistence = coef[ok][:n_draws].T
+    return {
+        "mean": prior.mean + offset / (1.0 - persistence),
+        "persistence": persistence,
+        "shock_scale": scale[ok][:n_draws],
+    }
+
+
 def expected_next(mean: float, persistence: float, previous: float) -> float:
     """Return next year's expected rate."""
     return mean + persistence * (previous - mean)
@@ -247,6 +283,20 @@ def _check(
     return ValidationResult(name, "pass" if ok else "fail", detail, value, threshold)
 
 
+def prior_check(prior: Prior, plausible: tuple[float, float], seed: int) -> ValidationResult:
+    """Report the ranges the prior implies and check that they are plausible."""
+    draws = prior_draws(prior, 4_000, seed)
+    paths = simulate(draws, prior.mean, 10, np.random.default_rng(seed))
+    low, high = np.percentile(draws["mean"], [2.5, 97.5])
+    p10, p90 = np.percentile(paths[-1], [10, 90])
+    detail = (
+        f"Before fitting, 95% of long-run means lie in {low:.2%} to {high:.2%}, and 80% of "
+        f"yearly rates in {p10:.2%} to {p90:.2%}."
+    )
+    ok = plausible[0] <= p10 and p90 <= plausible[1]
+    return _check("Prior check", ok, detail, float(p90 - p10))
+
+
 def predictive_checks(rates: np.ndarray, draws: Draws, seed: int) -> list[ValidationResult]:
     """Check that observed statistics fall inside simulated histories of the same length."""
     rng = np.random.default_rng(seed)
@@ -282,11 +332,17 @@ def _binomial_range(n: int, p: float) -> tuple[int, int]:
 
 @dataclass(frozen=True)
 class Backtest:
-    """Average forecast scores and 1-year interval coverage of a rolling backtest."""
+    """Results of a rolling backtest.
+
+    `positions` holds where each 1-year outcome fell in its forecast distribution, from 0 to 1.
+    `long_coverage` counts the 10-year outcomes inside the 80% interval and the windows tested.
+    """
 
     scores: dict[str, float]
     coverage: dict[float, int]
     forecasts: int
+    positions: tuple[float, ...] = ()
+    long_coverage: tuple[int, int] = (0, 0)
 
     def ratio(self, benchmark: str) -> float:
         """Return the model's score relative to a benchmark. Below 1 is better."""
@@ -299,13 +355,23 @@ def backtest(
     """Score forecasts made at each year using only the years before it."""
     rng = np.random.default_rng(seed)
     scores: dict[str, dict[int, list[float]]] = {}
+    long_rng = np.random.default_rng(seed + 1)
     coverage = {0.5: 0, 0.8: 0}
+    positions: list[float] = []
+    long_hits = long_windows = 0
     years = max(HORIZONS)
     for t in range(BACKTEST_START, rates.size):
         past = rates[:t]
         changes = np.diff(past).std()
+        draws = fitter(past, seed + t)
+        if t + LONG_HORIZON <= rates.size:
+            sample = average_rate(simulate(draws, past[-1], LONG_HORIZON, long_rng))
+            low, high = np.percentile(sample, [10, 90])
+            observed = float(average_rate(rates[t : t + LONG_HORIZON]))
+            long_hits += int(low <= observed <= high)
+            long_windows += 1
         forecasts = {
-            "model": simulate(fitter(past, seed + t), past[-1], years, rng),
+            "model": simulate(draws, past[-1], years, rng),
             "historical distribution": rng.choice(past, (years, n_paths)),
             "historical mean": rng.normal(past.mean(), past.std(), (years, n_paths)),
             "random walk": past[-1] + np.cumsum(rng.normal(0.0, changes, (years, n_paths)), 0),
@@ -319,6 +385,7 @@ def backtest(
                 sample = average_rate(paths[:horizon])
                 scores.setdefault(name, {}).setdefault(horizon, []).append(crps(sample, observed))
                 if name == "model" and horizon == 1:
+                    positions.append(float(np.mean(sample <= observed)))
                     for level in coverage:
                         tail = 50.0 * (1.0 - level)
                         low, high = np.percentile(sample, [tail, 100.0 - tail])
@@ -326,7 +393,9 @@ def backtest(
     averaged = {
         name: float(np.mean([np.mean(v) for v in by.values()])) for name, by in scores.items()
     }
-    return Backtest(averaged, coverage, rates.size - BACKTEST_START)
+    return Backtest(
+        averaged, coverage, rates.size - BACKTEST_START, tuple(positions), (long_hits, long_windows)
+    )
 
 
 def backtest_checks(result: Backtest) -> list[ValidationResult]:
@@ -351,6 +420,24 @@ def backtest_checks(result: Backtest) -> list[ValidationResult]:
         low, high = _binomial_range(result.forecasts, level)
         detail = f"{hits} of {result.forecasts} outcomes inside; expected {low} to {high}."
         checks.append(_check(f"{level:.0%} interval coverage", low <= hits <= high, detail, hits))
+    counts = np.histogram(result.positions, bins=PIT_BINS, range=(0.0, 1.0))[0]
+    expected = max(len(result.positions), 1) / PIT_BINS
+    statistic = float(((counts - expected) ** 2 / expected).sum())
+    detail = f"Outcomes per fifth of the forecast distribution: {', '.join(map(str, counts))}."
+    checks.append(
+        _check(
+            "Spread across the forecast distribution",
+            statistic <= PIT_LIMIT,
+            detail,
+            statistic,
+            PIT_LIMIT,
+        )
+    )
+    hits, windows = result.long_coverage
+    detail = (
+        f"{hits} of {windows} overlapping 10-year windows inside the 80% interval. Reported only."
+    )
+    checks.append(ValidationResult("10-year coverage", "warn", detail, float(hits), None))
     return checks
 
 
@@ -492,6 +579,8 @@ def fit_inflation(
         chosen = evaluate(lambda past, s: fit_independent(past, CPI_PRIOR, 2_000, s), draws)
         backtests[model] = chosen[0]
 
+    cpi_prior = CPI_PRIOR if model != INDEPENDENT else replace(CPI_PRIOR, persistence_sd=0.0)
+    chosen[1].insert(0, prior_check(cpi_prior, (-0.05, 0.10), seed))
     fits = {
         "cpi": _saved(
             "cpi",
@@ -514,7 +603,8 @@ def fit_inflation(
             raise ValueError(f"{other.source} and {cpi.source} cover different months.")
         gap = other_rates - rates
         gap_draws = fit(gap, prior, n_draws, seed + offset)
-        checks = predictive_checks(gap, gap_draws, seed + offset)
+        checks = [prior_check(prior, (-0.05, 0.05), seed + offset)]
+        checks += predictive_checks(gap, gap_draws, seed + offset)
         sources = (_source(other, months), _source(cpi, months))
         fits[driver] = _saved(
             driver,

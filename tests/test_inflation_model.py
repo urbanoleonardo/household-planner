@@ -26,6 +26,7 @@ from household_planner.inflation_model import (
     fixed_assumption_paths,
     predictive_checks,
     prefer_fat_tails,
+    prior_check,
     sampler_check,
     simulate,
     yearly_rates,
@@ -153,7 +154,34 @@ def test_backtest_scores_every_benchmark() -> None:
         "random walk",
         "fixed assumptions",
     }
-    assert len(backtest_checks(result)) == 6
+    assert len(backtest_checks(result)) == 8
+    assert len(result.positions) == 10
+    assert result.long_coverage[1] == 1
+
+
+def test_prior_check_reports_plausible_ranges() -> None:
+    """Check that the prior check passes plausible priors and fails implausible ones."""
+    assert prior_check(CPI_PRIOR, (-0.05, 0.10), seed=17).status == "pass"
+    assert prior_check(PRE_REFORM_GAP_PRIOR, (-0.05, 0.05), seed=17).status == "pass"
+    assert prior_check(CPI_PRIOR, (0.0, 0.01), seed=17).status == "fail"
+
+
+def test_forecast_distribution_and_long_coverage_checks() -> None:
+    """Check that a U-shaped spread fails and 10-year coverage is only a warning."""
+    scores = dict.fromkeys(
+        ("model", "historical distribution", "historical mean", "random walk", "fixed assumptions"),
+        1.0,
+    )
+    even = tuple((i + 0.5) / 20 for i in range(20))
+    u_shaped = (0.05,) * 10 + (0.95,) * 10
+
+    def checks(positions: tuple[float, ...]) -> dict[str, str]:
+        result = Backtest(scores, {}, 20, positions, (8, 11))
+        return {check.name: check.status for check in backtest_checks(result)}
+
+    assert checks(even)["Spread across the forecast distribution"] == "pass"
+    assert checks(u_shaped)["Spread across the forecast distribution"] == "fail"
+    assert checks(even)["10-year coverage"] == "warn"
 
 
 def test_fat_tails_need_a_clear_gain() -> None:
