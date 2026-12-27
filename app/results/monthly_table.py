@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from html import escape
-from types import MappingProxyType
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
@@ -13,81 +12,23 @@ from nicegui import ui
 from nicegui.events import GenericEventArguments
 
 from app.adapter import ScenarioResult
-from app.outputs import Basis, Output, month_label
+from app.outputs import Basis, Output
 from app.results import compare
+from app.results.monthly import Metric, View
 from app.results.table import format_value
 from app.style import box, button, dot, text
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import ConfigError, parse_start_month
-from household_planner.result import MonthlyMetric, MonthlyRange, OutputBasis
+from household_planner.result import MonthlyRange, OutputBasis
 
 if TYPE_CHECKING:
     from app.layout import Shell
 
 
-@dataclass(frozen=True)
-class MetricInfo:
-    """How a monthly metric is named and judged.
-
-    Attributes:
-        label: Plain name of the metric.
-        cost: Whether a higher value is worse, so the range ends read Lower and Higher.
-        neutral: Whether differences are shown without a better or worse color.
-    """
-
-    label: str
-    cost: bool = False
-    neutral: bool = False
-
-
-METRICS: Mapping[str, MetricInfo] = MappingProxyType(
-    {
-        "total_wealth": MetricInfo("Total wealth"),
-        "accessible_savings": MetricInfo("Accessible savings"),
-        "emergency_cash": MetricInfo("Emergency cash"),
-        "pension": MetricInfo("Pension"),
-        "child_savings": MetricInfo("Child savings"),
-        "take_home_income": MetricInfo("Take-home income"),
-        "spending": MetricInfo("Spending", cost=True, neutral=True),
-        "left_over": MetricInfo("Left over"),
-        "pension_contributions": MetricInfo("Pension contributions"),
-        "mortgage_balance": MetricInfo("Mortgage balance", cost=True),
-        "mortgage_payment": MetricInfo("Monthly mortgage payment", cost=True),
-        "home_value": MetricInfo("Home value", neutral=True),
-        "loan_to_value": MetricInfo("Loan-to-value", cost=True),
-        "low_cash_share": MetricInfo("Chance cash has run low", cost=True),
-    }
-)
-"""The monthly metrics by their engine names."""
-
-_BASES: Mapping[OutputBasis, tuple[Basis, str]] = MappingProxyType(
-    {
-        OutputBasis.TODAYS_MONEY: (Basis.TODAYS_MONEY, "today's money"),
-        OutputBasis.NOMINAL: (Basis.NOMINAL, "in future pounds"),
-        OutputBasis.PERCENTAGE: (Basis.PERCENTAGE, "percentage"),
-        OutputBasis.SHARE_OF_FUTURES: (Basis.PERCENTAGE, "share of simulated futures"),
-    }
-)
+LOWER_IS_BETTER = frozenset({"low_cash_share"})
+"""Metrics without a range for which a smaller value is better."""
 
 RATE_NOTE = "Differences are in percentage points (pp): a rise from 10.00% to 12.00% is +2.00 pp."
-
-
-def metric_info(key: str, label: str | None = None) -> MetricInfo:
-    """Return how to show a metric, optionally under another label."""
-    info = METRICS.get(key) or MetricInfo(key.replace("_", " ").capitalize())
-    return info if label is None else replace(info, label=label)
-
-
-def range_ends(info: MetricInfo) -> tuple[str, str]:
-    """Return the labels of the 10th and 90th percentiles."""
-    if info.cost:
-        return "Lower (10th percentile)", "Higher (90th percentile)"
-    return "Pessimistic (10th percentile)", "Optimistic (90th percentile)"
-
-
-def typical(metric: MonthlyMetric) -> tuple[float, ...]:
-    """Return the value shown for each month: the median or the single share."""
-    return metric.p50 if isinstance(metric, MonthlyRange) else metric.values
 
 
 @dataclass(frozen=True)
@@ -98,40 +39,44 @@ class Difference:
     tone: str = ""
 
 
-def difference(
-    key: str, info: MetricInfo, basis: OutputBasis, value: float, base: float
-) -> Difference:
+def _output(metric: Metric, value: float) -> Output:
+    basis = Basis.PERCENTAGE if metric.is_rate else Basis.TODAYS_MONEY
+    return Output(metric.key, metric.label, basis, value)
+
+
+def difference(metric: Metric, value: float, base: float) -> Difference:
     """Compare one month's value with the reference's value."""
-    output = Output(key, info.label, _BASES[basis][0], value)
+    output = _output(metric, value)
     gap = compare.difference(output, replace(output, value=base))
     tone = ""
-    if gap and not info.neutral:
-        tone = "hp-better" if (gap < 0) == info.cost else "hp-worse"
+    if gap and not metric.neutral:
+        lower = metric.cost or metric.key in LOWER_IS_BETTER
+        tone = "hp-better" if (gap < 0) == lower else "hp-worse"
     return Difference(compare.format_difference(output, gap), tone)
 
 
-def shown(basis: OutputBasis, value: float) -> str:
+def shown(metric: Metric, value: float) -> str:
     """Format one month's value as pounds or a percentage."""
-    return format_value(Output("", "", _BASES[basis][0], value))
+    return format_value(_output(metric, value))
 
 
-def notes(info: MetricInfo, basis: OutputBasis, reference: str, compared: bool) -> str:
+def notes(metric: Metric, reference: str, compared: bool) -> str:
     """Explain the differences from the reference."""
     if not compared:
         return "Only one scenario has results, so there are no differences to show."
     note = (
-        f"Differences are against {reference}." if info.neutral else compare.color_note(reference)
+        f"Differences are against {reference}." if metric.neutral else compare.color_note(reference)
     )
-    if basis is OutputBasis.SHARE_OF_FUTURES:
+    if metric.basis is OutputBasis.SHARE_OF_FUTURES:
         return f"{note} {compare.RATE_NOTE}"
-    if basis is OutputBasis.PERCENTAGE:
+    if metric.is_rate:
         return f"{note} {RATE_NOTE}"
     return note
 
 
 CSS = """
-.hp-monthly { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.hp-monthly > .hp-muted { overflow-wrap: anywhere; }
+.hp-exact { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hp-exact > .hp-muted { overflow-wrap: anywhere; }
 .hp-month-pick { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; min-width: 0; }
 .hp button.hp-month-step { min-width: 40px; padding: 4px 12px; font-size: 20px; line-height: 1; }
 .hp-month-field {
@@ -163,9 +108,9 @@ CSS = """
 .hp-month-end { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 .hp-month-value dt { color: var(--muted); flex: 1 1 90px; }
 .hp-month-value dd { margin: 0 0 0 auto; white-space: nowrap; }
-.hp-monthly .hp-delta { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-.hp-monthly .hp-delta.hp-better { color: #1d6b4f; }
-.hp-monthly .hp-delta.hp-worse { color: var(--err); }
+.hp-exact .hp-delta { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.hp-exact .hp-delta.hp-better { color: #1d6b4f; }
+.hp-exact .hp-delta.hp-worse { color: var(--err); }
 .hp-months { border-top: 1px solid var(--line); padding-top: 6px; min-width: 0; }
 .hp-months > summary {
   display: list-item; list-style: disclosure-closed inside; min-height: 40px; padding: 9px 0;
@@ -281,59 +226,36 @@ def chosen_month(shell: Shell) -> int:
     return _choice(shell).month
 
 
-def _metrics(results: tuple[ScenarioResult, ...], key: str) -> list[MonthlyMetric] | None:
-    """Return each scenario's metric, or `None` if a scenario lacks it."""
-    metrics = [(run.result.monthly or {}).get(key) for run in results]
-    if not results or any(metric is None for metric in metrics):
-        return None
-    months = results[0].period.months
-    for metric in metrics:
-        if len(typical(metric)) != months:
-            raise ValueError(f"'{key}' has {len(typical(metric))} months, not {months}.")
-    return metrics
-
-
 class MonthlyTable:
     """The values of one metric in a chosen month and a table of every month."""
 
     def __init__(
-        self,
-        shell: Shell,
-        key: str,
-        metrics: list[MonthlyMetric],
-        info: MetricInfo,
-        on_month: Callable[[int], None] | None,
+        self, shell: Shell, view: View, on_month: Callable[[int], None] | None = None
     ) -> None:
-        self.state = shell.state
+        self.view = view
+        self.metric = view.metric
+        self.lines = view.lines
         self.choice = _choice(shell)
-        self.key, self.info, self.on_month = key, info, on_month
-        self.runs = self.state.results
-        self.metrics = metrics
-        self.base = compare.reference(self.state)
-        self.base_values = typical(metrics[self.runs.index(self.base)])
-        self.basis = metrics[0].basis
-        self.ranged = isinstance(metrics[0], MonthlyRange)
-        self.months = self.runs[0].period.months
-        self.calendar = Calendar(self.runs[0].period.start)
-        self.compared = len(self.runs) > 1
+        self.on_month = on_month
+        self.base_values = next(line.typical for line in self.lines if line.name == view.reference)
+        self.months = view.period.months
+        self.calendar = Calendar(view.period.start)
+        self.compared = len(self.lines) > 1
         self._draw()
 
-    def _label(self, month: int) -> str:
-        return month_label(self.calendar.month_at(month))
-
     def _gap(self, index: int, month: int) -> Difference | None:
-        if self.runs[index] is self.base:
+        line = self.lines[index]
+        if line.name == self.view.reference:
             return None
-        value = typical(self.metrics[index])[month]
-        return difference(self.key, self.info, self.basis, value, self.base_values[month])
+        return difference(self.metric, line.typical[month], self.base_values[month])
 
     def _draw(self) -> None:
         ui.html(CSS, sanitize=False, tag="style")
-        with box("hp-monthly").mark("monthly-table"):
+        with box("hp-exact").mark("monthly-table"):
             self.title = text("", tag="h3").mark("month-title")
             if self.months > 1:
                 self._controls()
-            text(notes(self.info, self.basis, self.base.name, self.compared), "hp-muted")
+            text(notes(self.metric, self.view.reference, self.compared), "hp-muted")
             single = "" if self.compared else " hp-single"
             self.values = box(f"hp-month-values{single}")
             details = box("hp-months", "details").mark("every-month")
@@ -351,12 +273,10 @@ class MonthlyTable:
         self._show(scroll=True)
 
     def _caption(self) -> str:
-        what = f"{self.info.label} ({_BASES[self.basis][1]})"
-        if self.ranged:
-            what = f"Typical values for {self.info.label.lower()} ({_BASES[self.basis][1]})"
-        if self.months == 1:
-            return f"{what}."
-        return f"{what}. Select a month to see its full values above."
+        metric = self.metric
+        what = metric.label if metric.single else f"Typical values for {metric.label.lower()}"
+        what = f"{what} ({metric.basis_label})."
+        return what if self.months == 1 else f"{what} Select a month to see its full values above."
 
     def _controls(self) -> None:
         with box("hp-month-pick"):
@@ -378,22 +298,21 @@ class MonthlyTable:
     def _table(self) -> str:
         """Return the HTML of every month."""
         heads, starts = [], []
-        for run in self.runs:
-            color = escape(self.state.color(run.name))
-            mark = f'<span class="hp-dot" style="background:{color}"></span>'
-            name = escape(run.name)
-            ref = "hp-ref" if run is self.base else ""
+        for line in self.lines:
+            mark = f'<span class="hp-dot" style="background:{escape(line.color)}"></span>'
+            name = escape(line.name)
+            ref = "hp-ref" if line.name == self.view.reference else ""
             marked = bool(ref) and self.compared
             note = '<span class="hp-delta">Reference</span>' if marked else ""
             badge = ' <span class="hp-badge">Reference</span>' if marked else ""
             heads.append(f'<th scope="col" class="{ref}">{mark}{name}{note}</th>')
             cell = f'<span class="hp-cell-name">{mark}<span>{name}{badge}</span></span>'
             starts.append(f'<td class="{ref}">{cell}')
-        series = [typical(metric) for metric in self.metrics]
+        series = [line.typical for line in self.lines]
         rows = []
         for month in range(self.months):
             chosen = ' class="hp-chosen"' if month == self.choice.month else ""
-            pick = f'<button type="button" data-month="{month}">{self._label(month)}</button>'
+            pick = f'<button type="button" data-month="{month}">{self.view.month(month)}</button>'
             row = [f'<tr data-row="{month}"{chosen}><th scope="row">{pick}</th>']
             for i, values in enumerate(series):
                 gap = self._gap(i, month)
@@ -401,7 +320,7 @@ class MonthlyTable:
                 if gap is not None:
                     delta = f'<span class="hp-delta {gap.tone}">{gap.text}</span>'
                 row.append(
-                    f"{starts[i]}<span>{shown(self.basis, values[month])}{delta}</span></td>"
+                    f"{starts[i]}<span>{shown(self.metric, values[month])}{delta}</span></td>"
                 )
             rows.append("".join(row) + "</tr>")
         return (
@@ -410,41 +329,41 @@ class MonthlyTable:
         )
 
     def _card(self, index: int, month: int) -> None:
-        run, metric = self.runs[index], self.metrics[index]
-        is_base = run is self.base
+        line = self.lines[index]
+        is_base = line.name == self.view.reference
         with box(f"hp-month-value{' hp-ref' if is_base else ''}", "article").mark(
-            f"month-value:{run.name}"
+            f"month-value:{line.name}"
         ):
             with box("hp-month-name"):
-                dot(self.state.color(run.name))
-                text(run.name, tag="span")
+                dot(line.color)
+                text(line.name, tag="span")
                 if is_base and self.compared:
                     text("Reference", "hp-badge", "span")
-            text(shown(self.basis, typical(metric)[month]), "hp-month-big")
-            text("Typical" if self.ranged else "Share of simulated futures", "hp-muted")
+            text(shown(self.metric, line.typical[month]), "hp-month-big")
+            text("Share of simulated futures" if self.metric.single else "Typical", "hp-muted")
             gap = self._gap(index, month)
             if gap is not None:
                 text(gap.text, f"hp-delta {gap.tone}")
-            if isinstance(metric, MonthlyRange):
-                low, high = range_ends(self.info)
+            if isinstance(line.values, MonthlyRange):
+                low, high = self.metric.ends
                 with box(tag="dl"):
-                    for end, values in ((low, metric.p10), (high, metric.p90)):
+                    for end, values in ((low, line.values.p10), (high, line.values.p90)):
                         with box("hp-month-end"):
                             text(end, tag="dt")
-                            text(shown(self.basis, values[month]), tag="dd")
+                            text(shown(self.metric, values[month]), tag="dd")
 
     def _show(self, scroll: bool, reveal: bool = False) -> None:
         month = self.choice.month
-        self.title.set_text(f"Values in {self._label(month)}")
+        self.title.set_text(f"Values in {self.view.month(month)}")
         self.values.clear()
         with self.values:
-            for index in range(len(self.runs)):
+            for index in range(len(self.lines)):
                 self._card(index, month)
         if self.months > 1:
             self.field.props["value"] = str(self.calendar.month_at(month))
             self.problem.set_text("")
             self.slider.props["value"] = str(month)
-            self.slider.props["aria-valuetext"] = self._label(month)
+            self.slider.props["aria-valuetext"] = self.view.month(month)
             for step, off in ((self.prev, month == 0), (self.next, month == self.months - 1)):
                 if off:
                     step.props("disabled")
@@ -482,7 +401,7 @@ class MonthlyTable:
             return
         self.field.props["value"] = event.args
         self.problem.set_text(
-            f"Choose a month from {self._label(0)} to {self._label(self.months - 1)}."
+            f"Choose a month from {self.view.month(0)} to {self.view.month(self.months - 1)}."
         )
 
     def _slide(self, event: GenericEventArguments) -> None:
@@ -495,28 +414,15 @@ class MonthlyTable:
         self.choice.open = bool(event.args)
 
 
-def render(
-    shell: Shell,
-    key: str,
-    label: str | None = None,
-    on_month: Callable[[int], None] | None = None,
-) -> MonthlyTable | None:
-    """Draw the exact values of one monthly metric for every scenario with results.
+def render(shell: Shell, view: View, on_month: Callable[[int], None] | None = None) -> MonthlyTable:
+    """Draw the exact values of the metric a Month by month view shows.
 
     Args:
-        shell: The app shell holding the results and the reference scenario.
-        key: The engine's name of the monthly metric.
-        label: The metric's plain name, or `None` for the built-in one.
+        shell: The app shell holding the results.
+        view: The metric, each scenario's values, the reference, and the period.
         on_month: Called with each newly chosen month, counted from 0.
 
     Returns:
-        The drawn component, or `None` when the results have no values for the metric.
+        The drawn component.
     """
-    metrics = _metrics(shell.state.results, key)
-    if metrics is None:
-        text(
-            "These results have no monthly values for this metric. Run the simulation again.",
-            "hp-muted",
-        ).mark("monthly-empty")
-        return None
-    return MonthlyTable(shell, key, metrics, metric_info(key, label), on_month)
+    return MonthlyTable(shell, view, on_month)

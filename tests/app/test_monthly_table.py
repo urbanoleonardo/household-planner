@@ -15,12 +15,11 @@ from nicegui.testing.user_simulation import user_simulation
 from app import results
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.results import compare, monthly_table
-from app.results.monthly_table import Difference, difference, metric_info, range_ends
+from app.results import compare, monthly, monthly_table
+from app.results.monthly_table import Difference, difference
 from app.state import AppState
 from household_planner.calendar import CalendarMonth, SimulationPeriod
 from household_planner.config import ConfigSet
-from household_planner.monthly import LOW_CASH, WEALTH_METRICS
 from household_planner.result import MonthlyMetric, MonthlyRange, MonthlyShare, OutputBasis
 
 MONEY = OutputBasis.TODAYS_MONEY
@@ -74,17 +73,16 @@ def _visit(
     state: AppState,
     check: Callable[[User, Shell], Awaitable[None]],
     key: str = "total_wealth",
-    on_month: Callable[[int], None] | None = None,
 ) -> None:
-    """Open the shell with the component as its only result section."""
-    monkeypatch.setattr(
-        results, "SECTIONS", [lambda shell: monthly_table.render(shell, key, on_month=on_month)]
-    )
+    """Open the shell with Month by month as its only result section."""
+    monkeypatch.setattr(results, "SECTIONS", [monthly.render])
     shells: list[Shell] = []
 
     async def visit() -> None:
         async with user_simulation(lambda: shells.append(Shell(state))) as user:
             await user.open("/")
+            if key != "total_wealth":
+                user.find(marker="monthly-metric").trigger("change", key)
             await check(user, shells[-1])
 
     asyncio.run(visit())
@@ -109,34 +107,26 @@ def _card(user: User, name: str) -> list[str]:
         ("mortgage_balance", "hp-worse", "Lower"),
         ("mortgage_payment", "hp-worse", "Lower"),
         ("loan_to_value", "hp-worse", "Lower"),
-        ("low_cash_share", "hp-worse", "Lower"),
     ],
 )
 def test_each_metric_is_judged_by_its_kind(key: str, tone: str, ends: str) -> None:
     """Check the color of an increase and the labels of the range ends."""
-    info = metric_info(key)
+    metric = monthly.describe(key, _range(1, 100))
 
-    assert difference(key, info, MONEY, 200, 100).tone == tone
-    assert range_ends(info)[0] == f"{ends} (10th percentile)"
+    assert difference(metric, 200, 100).tone == tone
+    assert metric.ends[0] == f"{ends} (10th percentile)"
 
 
 def test_differences_follow_the_existing_rounding() -> None:
     """Check rounded pounds, percentage points, and no change."""
-    info = metric_info("total_wealth")
+    money = monthly.describe("total_wealth", _range(1, 100))
+    rate = monthly.describe("loan_to_value", _range(1, 10, OutputBasis.PERCENTAGE))
 
-    assert difference("k", info, MONEY, 100.6, 100.4) == Difference("+£1", "hp-better")
-    assert difference("k", info, MONEY, 100.2, 99.8) == Difference("no change")
-    assert difference("k", info, OutputBasis.PERCENTAGE, 12.0, 10.0).text == "+2.00 pp"
-    assert difference("k", info, OutputBasis.SHARE_OF_FUTURES, 7.25, 10.0).text == "−2.75 pp"
-
-
-def test_metrics_have_labels() -> None:
-    """Check built-in, given, and fallback labels."""
-    assert metric_info("loan_to_value").label == "Loan-to-value"
-    assert metric_info("spending", "Outgoings").neutral
-    assert metric_info("new_metric").label == "New metric"
-    assert len(monthly_table.METRICS) == 14
-    assert {*WEALTH_METRICS, LOW_CASH} <= set(monthly_table.METRICS)
+    assert difference(money, 100.6, 100.4) == Difference("+£1", "hp-better")
+    assert difference(money, 100.2, 99.8) == Difference("no change")
+    assert difference(rate, 12.0, 10.0) == Difference("+2.00 pp", "hp-worse")
+    assert difference(rate, 7.25, 10.0) == Difference("−2.75 pp", "hp-better")
+    assert monthly_table.RATE_NOTE in monthly_table.notes(rate, "A", True)
 
 
 def test_any_month_can_be_chosen(
@@ -145,7 +135,6 @@ def test_any_month_can_be_chosen(
     """Check every way of choosing a month and the values it shows."""
     state = _state(config, runs)
     first, second = (run.name for run in runs)
-    chosen: list[int] = []
 
     async def check(user: User, shell: Shell) -> None:
         await user.should_see("Values in Jul 2030")
@@ -175,9 +164,9 @@ def test_any_month_can_be_chosen(
         await user.should_see("Values in Apr 2030")
         assert "£1,503" in _card(user, second)
         assert monthly_table.chosen_month(shell) == 3
+        assert _one(user, "chosen-mark:wide").style["left"] == "50.0000%"
 
-    _visit(monkeypatch, state, check, on_month=chosen.append)
-    assert chosen == [5, 1, 2, 0, 3]
+    _visit(monkeypatch, state, check)
 
 
 def test_a_month_outside_the_run_is_flagged(
@@ -207,6 +196,10 @@ def test_changing_the_reference_updates_the_values(
 
     async def check(user: User, shell: Shell) -> None:
         user.find(marker="months").trigger("click", 2)
+        user.find(marker="monthly-metric").trigger("change", "spending")
+        await user.should_see("Values in Mar 2030")
+        assert "+£50" in _card(user, second)
+        user.find(marker="monthly-metric").trigger("change", "total_wealth")
         with user.client:
             _one(user, "reference").set_value(second)
         await user.should_see("Values in Mar 2030")
@@ -235,6 +228,7 @@ def test_spending_and_shares_use_their_own_wording(
     async def share(user: User, shell: Shell) -> None:
         await user.should_see(compare.RATE_NOTE)
         assert _card(user, second) == [second, "2.00%", "Share of simulated futures", "+2.00 pp"]
+        assert "hp-delta hp-worse" in _one(user, "months").content
 
     _visit(monkeypatch, state, spending, "spending")
     _visit(monkeypatch, state, share, "low_cash_share")
@@ -271,32 +265,24 @@ def test_one_month_and_one_scenario(
         await user.should_see("Values in Jan 2030")
         await user.should_see("Only one scenario has results")
         await user.should_not_see(marker="month-field")
+        await user.should_not_see(marker="chosen-mark:wide")
         assert "Reference" not in _card(user, runs[0].name)
 
     _visit(monkeypatch, state, check)
 
 
-def test_missing_values_show_an_empty_state(
+def test_a_new_run_starts_at_its_last_month(
     monkeypatch: pytest.MonkeyPatch, config: ConfigSet, runs: tuple[ScenarioResult, ...]
 ) -> None:
-    """Check results without the metric and a new run starting at its last month."""
+    """Check that new results reset the chosen month."""
     state = _state(config, runs)
 
     async def check(user: User, shell: Shell) -> None:
         user.find(marker="months").trigger("click", 1)
         state.results = tuple(replace(run) for run in state.results)
-        assert monthly_table.chosen_month(shell) == 6
-        state.results = tuple(replace(r, result=replace(r.result, monthly=None)) for r in runs)
         with user.client:
             shell.refresh_results()
-        await user.should_see(marker="monthly-empty")
+        await user.should_see("Values in Jul 2030")
+        assert monthly_table.chosen_month(shell) == 6
 
     _visit(monkeypatch, state, check)
-
-
-def test_a_metric_of_the_wrong_length_is_refused(runs: tuple[ScenarioResult, ...]) -> None:
-    """Check that a metric must cover the run's period."""
-    run = _with(runs[0], 3, total_wealth=_range(2, 100))
-
-    with pytest.raises(ValueError, match="2 months, not 3"):
-        monthly_table._metrics((run,), "total_wealth")
