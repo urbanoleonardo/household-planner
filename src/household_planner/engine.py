@@ -100,7 +100,7 @@ def run_10y_sim(
         n_paths: Number of simulated paths.
         months: Number of months to simulate. Defaults to the scenario's simulation length.
         seed: Seed for the random draws.
-        monthly: Whether to also return the monthly wealth and risk metrics.
+        monthly: Whether to also return the monthly wealth, flow, home, and risk metrics.
 
     Returns:
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
@@ -182,7 +182,7 @@ def run_10y_sim(
         timeline.step(Phase.REPORT, context)
         run.reports.update(ledger.reports)
         if recorder is not None:
-            recorder.record(state, cpi_cum)
+            recorder.record(state, cpi_cum, ledger)
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
