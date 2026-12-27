@@ -133,7 +133,9 @@ two conflict.
   `pytest`, `ruff`, `marimo`, and the `hatchling` build backend.
 - Ask before rewriting docs outside a workstream's owned files. After a substantive change, ask
   whether docs should be updated.
-- Agents may commit, push, and open PRs. Merging stays with the user.
+- Agents may commit, push, and open PRs. Agents may merge a PR when its reviewer did not need to
+  ping the user and the PR is mergeable. If the reviewer needed to ping the user, the user
+  decides whether to merge.
 
 ## Communication
 
@@ -150,4 +152,7 @@ two conflict.
 - Dependent PRs are stacked on the PR they need, foundation first, and each stays independently
   reviewable. Independent PRs branch from `main`.
 - Every PR passes `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pytest`.
-- Every PR is reviewed by a fresh reviewer. The user merges.
+- Product manager and UX agents review product and UX implementations before merge.
+- Every PR is reviewed by a fresh reviewer. An agent may merge the PR when that reviewer did not
+  need to ping the user and the PR is mergeable. If the reviewer needed to ping the user, the
+  user decides whether to merge.
