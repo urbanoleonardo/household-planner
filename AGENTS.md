@@ -145,6 +145,9 @@ two conflict.
 
 - Each PR covers one concern, includes its tests, and leaves `main` working. Aim for about 100
   lines and split well before 1,000.
+- Each branch starts with its Linear issue id, such as `hou-38-golden-baseline`. Cloud agents
+  set `skip_branch_prefix_check` when opening the PR.
+- PR descriptions do not include a `Resolves` line.
 - A workstream edits only the files it owns. A change needed elsewhere becomes a separate issue
   for that owner.
 - Shared files (`src/household_planner/config.py`, `configs/*.yaml`, `pyproject.toml`, `uv.lock`,
