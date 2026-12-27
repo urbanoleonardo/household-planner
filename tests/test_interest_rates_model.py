@@ -194,6 +194,35 @@ def test_backtest_checks_cover_each_rule() -> None:
     assert len(rates.backtest_checks(result)) == 8
 
 
+def test_backtest_checks_follow_the_accepted_rules() -> None:
+    """Check that fixed assumptions are informational and an accepted spread limit warns."""
+    scores = {"model": 1.0, "historical distribution": 2.0, "fixed assumptions": 0.5}
+    scores |= {"random walk": 2.0, "historical mean": 2.0}
+    result = rates.Backtest(scores, {0.5: 10, 0.8: 16}, 20, (0.3,) * 20, (0, 0))
+    strict = {c.name: c.status for c in rates.backtest_checks(result)}
+    accepted = {c.name: c.status for c in rates.backtest_checks(result, accepted_spread=True)}
+    spread = "Spread across the forecast distribution"
+
+    assert strict["Backtest against the fixed assumptions"] == "warn"
+    assert (strict[spread], accepted[spread]) == ("fail", "warn")
+
+
+def test_width_is_judged_against_simulated_histories() -> None:
+    """Check that history's width must lie inside the widths of simulated histories."""
+    observed = _path(_draws(mean=0.03, persistence=0.6, shock_scale=0.01), 30, 23)
+    shocks = np.random.default_rng(24).standard_normal((30, 500))
+    draws = _draws(500, mean=0.03, persistence=0.6, shock_scale=0.01)
+    histories = rates.simulate(draws, 0.03, shocks)
+    narrow = rates.simulate(draws | {"shock_scale": draws["shock_scale"] / 10}, 0.03, shocks)
+
+    def widths(simulated: np.ndarray) -> list[str]:
+        checks = rates.range_checks(histories[:10], _series(observed), None, observed, simulated)
+        return [c.status for c in checks if c.name in ("1-year width", "5-year width")]
+
+    assert widths(histories) == ["pass", "pass"]
+    assert widths(narrow) == ["fail", "fail"]
+
+
 def test_fit_interest_rates_saves_four_fits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

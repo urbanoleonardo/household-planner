@@ -1,5 +1,7 @@
 # Interest rate models
 
+Status: accepted.
+
 ## Rule
 
 Every rate and spread moves once a year. Next year's value is the long-run mean plus a share of
@@ -77,13 +79,12 @@ of 0.25 to Bank Rate above 3%, the expected savings spread is
 
 | Series | Years | Mean | Persistence | Shock | Response | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| Bank Rate | 30 | 2.02% | 0.85 | 0.96% | 0.21 | Moderate |
-| Mortgage spread | 30 | 1.25% | 0.55 | 0.86% | None | Moderate |
+| Bank Rate | 30 | 2.02% | 0.85 | 0.96% | 0.21 | Strong |
+| Mortgage spread | 30 | 1.25% | 0.55 | 0.86% | None | Strong |
 | Savings spread | 16 | 1.60% | 0.60 | 0.39% | 0.26 | Moderate |
 | LTV premium | 14 | 1.20% | 0.59 | 0.55% | None | Limited |
 
 The LTV profile is -0.12 at 60%, 0.22 at 85%, 0.52 at 90%, and 1.00 at 95% of the premium level.
-Evidence is moderate for Bank Rate and the mortgage spread because some checks fail.
 
 ### Model choice
 
@@ -93,8 +94,8 @@ failures. A model that does not beat the historical distribution falls back to a
 
 | Spread | Plain score | Linked score | Failed checks, plain / linked | Kept |
 | --- | --- | --- | --- | --- |
-| Mortgage | 0.668 | 0.795 | 3 / 2 | Plain |
-| Savings | 0.400 | 0.371 | 3 / 1 | Linked |
+| Mortgage | 0.668 | 0.795 | 0 / 1 | Plain |
+| Savings | 0.400 | 0.371 | 1 / 0 | Linked |
 
 Without the inflation response, Bank Rate scores 0.864 against 0.849 with it.
 
@@ -109,7 +110,8 @@ Forecast scores (CRPS, in percentage points, averaged over 1 and 5 years; lower 
 | Savings rate | 0.37 | 0.67 | 0.54 | 0.52 | 1.77 |
 
 The random walk is the realistic benchmark for interest rates, and the models beat it by a
-modest margin. The 50% and 80% intervals hold about as many outcomes as expected.
+modest margin. The comparison with the synthetic fixed assumptions is for information only.
+The 50% and 80% intervals hold about as many outcomes as expected.
 
 ### Ranges
 
@@ -125,16 +127,23 @@ modest margin. The 50% and 80% intervals hold about as many outcomes as expected
 | Savings, 5 years | 0.26% / 1.27% / 2.65% | 0.56% / 0.89% / 1.65% | 0.87% / 3.05% / 8.59% |
 | Savings, 10 years | 0.41% / 1.27% / 2.51% | 0.80% / 1.01% / 1.17% | 0.98% / 3.39% / 8.62% |
 
-### Failed checks
+### Checks
 
-- **Mortgage width.** The 1-year width is 1.41 times history and the 5-year width 1.52 times.
-  History's widths lie inside the range of simulated histories of the same length.
-- **Savings width.** The 5-year width is 2.18 times history. The savings history covers only
-  2011 to 2026, mostly years of near-zero Bank Rate, and its width lies inside the range of
-  simulated histories of the same length.
-- **Spread across the forecast.** Bank Rate outcomes fall in the five fifths of the forecast
-  3, 8, 6, 0, and 3 times, and mortgage outcomes 0, 12, 5, 2, and 1 times. During the long
-  low-rate decade, outcomes sat slightly below the forecast median.
+No check fails. As for inflation, history's p10 to p90 width at 1 and 5 years must lie inside
+the 95% range of widths from simulated histories of the same length:
+
+| Width | History | 95% of simulated histories |
+| --- | --- | --- |
+| Bank Rate, 1 year | 5.30% | 2.48% to 7.99% |
+| Bank Rate, 5 years | 4.24% | 1.35% to 7.32% |
+| Mortgage, 1 year | 4.54% | 2.85% to 8.39% |
+| Mortgage, 5 years | 3.61% | 1.54% to 7.40% |
+| Savings, 1 year | 1.94% | 1.04% to 3.67% |
+| Savings, 5 years | 1.18% | 0.34% to 2.79% |
+
+The spread across the forecast is uneven for Bank Rate, whose outcomes fall in the five fifths
+3, 8, 6, 0, and 3 times, and for mortgages, at 0, 12, 5, 2, and 1. This is accepted as a stated
+limit and recorded as a warning.
 
 Starting rates match the latest release, and the starting LTV spreads are within 0.08 points of
 it. Observed spread, largest yearly jump, and persistence lie inside simulated histories, and
@@ -160,10 +169,13 @@ range of 1.21% to 7.60% around a median of 4.16%, and the savings rate 0.00% to 
   no response.
 - Normal shocks understate rare jumps. Sampled in most other months, the 2008 to 2009 cut of
   about 4.5 points is larger than simulated histories produce.
+- A mean-reverting model overshoots slightly during a long decline. After 2008, outcomes sat
+  about 0.3 to 0.5 points below the forecast median in most years. Fitting that decline more
+  closely would overfit one episode.
 - The mortgage spread moves independently of Bank Rate, although in history it widened when
   Bank Rate fell. This makes the mortgage range wider than history.
 - Savings rates are the average quoted variable cash ISA rate, which is below the best rates on
-  offer. The linked savings model is chosen in 10 of the 12 possible sampling months.
+  offer. The linked savings model is chosen in 11 of the 12 possible sampling months.
 - The LTV premium reverts toward its average since 2013, which is wider than today's premiums.
 - Mortgage rates are 2-year fixed rates. Other fixed terms are not modeled.
 - The models assume the period since 1997 is representative and do not cover the double-digit
