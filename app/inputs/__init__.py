@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 
 from nicegui import ui
 
-from app.inputs import household
+from app.inputs import household, timeline
 from app.style import box, dot, text
 
 if TYPE_CHECKING:
     from app.layout import Shell
 
-SECTIONS: list[Callable[[Shell], None]] = [household.render]
+SECTIONS: list[Callable[[Shell], None]] = [timeline.render, household.render]
 """Builders of the sections shown below the scenario list for the selected scenario."""
 
 
