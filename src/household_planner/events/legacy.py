@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from household_planner.config import ChildConfig as LegacyChild
 from household_planner.config import HouseholdConfig, JobOffer, ScenarioConfig
 from household_planner.events import PrimitiveRegistry
-from household_planner.events.base import EventConfig, Timing
+from household_planner.events.base import EventConfig, Timing, TimingReference
+from household_planner.events.child import ChildConfig, ParentalLeave
 from household_planner.events.country import CountryConfig
 from household_planner.events.job import IncomeCap, JobConfig
 from household_planner.events.spending_goal import SpendingGoalConfig
@@ -60,6 +62,28 @@ def _job(
     return EventConfig(event_id, "job", offer.name, Timing(0, None), config)
 
 
+def _child(child: LegacyChild) -> EventConfig[ChildConfig]:
+    """Build the child event, with the primary member on leave."""
+    birth = child.birth_month
+    config = ChildConfig(
+        parental_leave=(
+            ParentalLeave(
+                "primary", child.parental_leave_months, child.unpaid_leave_monthly_pay_gbp
+            ),
+        ),
+        childcare_start_age_months=child.childcare_start_month - birth,
+        childcare_end_age_months=child.childcare_end_month - birth,
+        childcare_early_monthly_gbp=child.childcare_early_monthly_gbp,
+        childcare_late_monthly_gbp=child.childcare_late_monthly_gbp,
+        childcare_fee_change_age_months=child.childcare_fee_change_age_months,
+        childcare_support_monthly_gbp=child.childcare_support_monthly_gbp,
+        after_childcare_monthly_gbp=child.after_childcare_monthly_gbp,
+        savings_start_age_months=child.savings_start_month - birth,
+        savings_monthly_gbp=child.savings_monthly_gbp,
+    )
+    return EventConfig("child_1", "child", "Child", Timing(birth, None), config)
+
+
 def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple[EventConfig, ...]:
     """Translate one scenario of the current household config into events.
 
@@ -90,7 +114,7 @@ def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple
             "flat_salary",
             jobs.partner_bonus_net_share,
         ),
-        _event("child_1", "child", "Child", household.child, start=household.child.birth_month),
+        _child(household.child),
         *goals,
         EventConfig(
             "savings_pot",
@@ -105,7 +129,9 @@ def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple
             "primary",
             offer,
             IncomeCap(
-                scenario.use_ani_cap, scenario.ani_cap_gbp, household.child.childcare_end_month
+                scenario.use_ani_cap,
+                scenario.ani_cap_gbp,
+                TimingReference("child_1", "childcare_end", 0),
             ),
             "full",
             0.0,

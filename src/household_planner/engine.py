@@ -15,7 +15,7 @@ from household_planner.config import (
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import MonthContext, Phase, RunContext, event_error
-from household_planner.events.job import INCOME_CAP_ACTIVE, PARENTAL_LEAVE, LeaveFact
+from household_planner.events.child import child_savings
 from household_planner.events.legacy import built_events, legacy_events
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.base import Jurisdiction
@@ -91,7 +91,6 @@ def run_10y_sim(
     """
     balances = household.starting_balances
     emergency = household.emergency_fund
-    child = household.child
     mortgage = household.housing.mortgage
     remortgage = household.housing.remortgage
     goal = household.housing.goal
@@ -113,7 +112,6 @@ def run_10y_sim(
         "ltv_pot", Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE
     )
     isa = state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
-    child_savings = state.declare_account("child_savings", Growth.ISA, liquid=False)
 
     spending = Spending(
         household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
@@ -125,7 +123,6 @@ def run_10y_sim(
     r_cash_isa_m = cash_isa_monthly_rate(priors)
     reserve = emergency.later_target_gbp + goal.contingency_gbp
     remort_m = mortgage.remortgage_month_offset
-    leave_end = child.birth_month + child.parental_leave_months
 
     events = built_events(legacy_events(household, scenario), REGISTRY)
     view = resolve_scenario(events, months, scenario.name, state.members, REGISTRY)
@@ -207,11 +204,6 @@ def run_10y_sim(
                 ledger.reports["pmt_p50"] = float(np.percentile(loan.payment, 50))
 
         timeline.step(Phase.PLANS, context)
-        if child.birth_month <= m < leave_end:
-            ledger.facts[PARENTAL_LEAVE] = {
-                "primary": LeaveFact(m - child.birth_month, child.unpaid_leave_monthly_pay_gbp)
-            }
-
         timeline.step(Phase.INCOME, context)
 
         ledger.add_outflow(Outflow.BILLS, spending.bills(m, inflation))
@@ -220,21 +212,6 @@ def run_10y_sim(
 
         timeline.step(Phase.SPENDING, context)
 
-        child_m = np.zeros(n_paths)
-        if child.childcare_start_month <= m < child.childcare_end_month:
-            base_fee = (
-                child.childcare_early_monthly_gbp
-                if (m - child.birth_month) < child.childcare_fee_change_age_months
-                else child.childcare_late_monthly_gbp
-            )
-            support = (
-                child.childcare_support_monthly_gbp if ledger.facts.get(INCOME_CAP_ACTIVE) else 0.0
-            )
-            child_m = np.maximum(0.0, base_fee * cpi_cum - support)
-        elif m >= child.childcare_end_month:
-            child_m = child.after_childcare_monthly_gbp * cpi_cum
-
-        ledger.add_outflow(Outflow.CHILD, child_m)
         ledger.add_outflow(Outflow.SHOCK, spending.shock())
 
         loan.balance = np.maximum(
@@ -246,9 +223,6 @@ def run_10y_sim(
         timeline.step(Phase.SAVING, context)
 
         ledger.add_transfer("ltv_pot", mortgage.ltv_pot_monthly_gbp if m < remort_m else 0.0)
-        ledger.add_transfer(
-            "child_savings", child.savings_monthly_gbp if m >= child.savings_start_month else 0.0
-        )
 
         settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m)
 
@@ -290,7 +264,7 @@ def run_10y_sim(
         pmt_p50=round(run.reports["pmt_p50"]),
         y10_liq=round(float(np.percentile(liq_real, 50))),
         y10_pen=round(float(np.percentile(pen_real, 50))),
-        y10_jisa=round(float(np.percentile(child_savings.balance / cpi_cum, 50))),
+        y10_jisa=round(float(np.percentile(child_savings(state) / cpi_cum, 50))),
         y10_p10=round(float(np.percentile(tot_real, 10))),
         y10_p50=round(float(np.percentile(tot_real, 50))),
         y10_p90=round(float(np.percentile(tot_real, 90))),
