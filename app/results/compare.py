@@ -1,0 +1,95 @@
+"""Compares results against a reference scenario."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from app.adapter import ScenarioResult
+from app.outputs import Basis, Output
+
+if TYPE_CHECKING:
+    from app.state import AppState
+
+REFERENCE_KEY = "reference"
+"""The display setting that holds the name of the reference scenario."""
+
+MAIN_MEASURES: frozenset[str] = frozenset(
+    {"y10_p50", "y10_liq", "y10_pen", "age6_house", "crunch_pct"}
+)
+"""Outputs shown on a mobile scenario card before it is expanded."""
+
+LOWER_IS_BETTER: frozenset[str] = frozenset({"pmt_p50", "crunch_pct"})
+"""Outputs for which a smaller value is the better result."""
+
+RATE_NOTE = (
+    "Differences in chances are in percentage points (pp): "
+    "a rise from 10.00% to 12.00% is +2.00 pp."
+)
+COLOR_NOTE = (
+    "Green is better and red is worse. "
+    "Lower is better for the mortgage payment and the chance of cash stress."
+)
+
+
+def reference(state: AppState) -> ScenarioResult:
+    """Return the reference scenario's result.
+
+    The chosen scenario is used while it has results. Otherwise the first result is the
+    reference.
+    """
+    chosen = state.display_settings.get(REFERENCE_KEY)
+    for run in state.results:
+        if run.name == chosen:
+            return run
+    return state.results[0]
+
+
+def set_reference(state: AppState, name: str) -> None:
+    """Make a scenario with results the reference.
+
+    Raises:
+        ValueError: If no result has that name.
+    """
+    if name not in {run.name for run in state.results}:
+        raise ValueError(f"No results for scenario '{name}'.")
+    state.display_settings[REFERENCE_KEY] = name
+
+
+def _shown(output: Output, value: float) -> float:
+    """Round a value to the precision at which it is displayed."""
+    digits = 2 if output.basis is Basis.PERCENTAGE else 0
+    return float(f"{value:.{digits}f}")
+
+
+def difference(output: Output, base: Output) -> float | None:
+    """Return an output minus the reference's output, or `None` if either is empty.
+
+    Both values are rounded as displayed first, so the difference matches the shown values.
+
+    Raises:
+        ValueError: If the outputs are different measures.
+    """
+    if output.key != base.key:
+        raise ValueError(f"Cannot compare '{output.key}' with '{base.key}'.")
+    if output.value is None or base.value is None:
+        return None
+    return _shown(output, _shown(output, output.value) - _shown(base, base.value))
+
+
+def format_difference(output: Output, gap: float | None) -> str:
+    """Format a difference as signed pounds or percentage points."""
+    if gap is None:
+        return "no comparison"
+    if gap == 0:
+        return "no change"
+    sign = "+" if gap > 0 else "−"
+    if output.basis is Basis.PERCENTAGE:
+        return f"{sign}{abs(gap):.2f} pp"
+    return f"{sign}£{abs(gap):,.0f}"
+
+
+def is_better(output: Output, gap: float | None) -> bool | None:
+    """Return whether a difference is an improvement, or `None` if there is none."""
+    if not gap:
+        return None
+    return gap < 0 if output.key in LOWER_IS_BETTER else gap > 0
