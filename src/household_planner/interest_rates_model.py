@@ -52,6 +52,7 @@ RATE_FLOOR = 0.0
 BACKTEST_PATHS = 1_000
 RICHER_GAIN = 0.05
 ACCEPTED_SPREAD_LIMITS = ("bank_rate", "mortgage_rate")
+ACCEPTED_LIMIT = "Accepted limit:"
 
 BANK_RATE_SERIES = "IUDBEDR"
 SAVINGS_SERIES = "IUMB6VL"
@@ -502,7 +503,7 @@ def backtest_checks(result: Backtest, accepted_spread: bool = False) -> list[Val
     detail = f"Outcomes per fifth of the forecast distribution: {', '.join(map(str, counts))}."
     name = "Spread across the forecast distribution"
     if accepted_spread and statistic > PIT_LIMIT:
-        detail += " Accepted limit: a mean-reverting model overshoots slightly in a long decline."
+        detail += f" {ACCEPTED_LIMIT} a mean-reverting model overshoots slightly in a long decline."
         checks.append(ValidationResult(name, "warn", detail, statistic, PIT_LIMIT))
     else:
         checks.append(_check(name, statistic <= PIT_LIMIT, detail, statistic, PIT_LIMIT))
@@ -559,7 +560,9 @@ def _source(series: RateSeries | inflation.Series, months: tuple[str, ...]) -> D
 
 
 def _evidence(observations: int, checks: list[ValidationResult]) -> str:
-    if observations >= 30 and all(c.status != "fail" for c in checks):
+    """Label a fit's evidence. A failed check or an accepted limit caps it at moderate."""
+    clean = all(c.status != "fail" and ACCEPTED_LIMIT not in c.detail for c in checks)
+    if observations >= 30 and clean:
         return "strong"
     return "moderate" if observations >= 15 else "limited"
 

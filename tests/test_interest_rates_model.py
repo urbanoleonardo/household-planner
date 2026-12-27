@@ -205,6 +205,8 @@ def test_backtest_checks_follow_the_accepted_rules() -> None:
 
     assert strict["Backtest against the fixed assumptions"] == "warn"
     assert (strict[spread], accepted[spread]) == ("fail", "warn")
+    assert rates._evidence(30, rates.backtest_checks(result, accepted_spread=True)) == "moderate"
+    assert rates._evidence(30, []) == "strong"
 
 
 def test_width_is_judged_against_simulated_histories() -> None:

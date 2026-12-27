@@ -79,12 +79,14 @@ of 0.25 to Bank Rate above 3%, the expected savings spread is
 
 | Series | Years | Mean | Persistence | Shock | Response | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| Bank Rate | 30 | 2.02% | 0.85 | 0.96% | 0.21 | Strong |
-| Mortgage spread | 30 | 1.25% | 0.55 | 0.86% | None | Strong |
+| Bank Rate | 30 | 2.02% | 0.85 | 0.96% | 0.21 | Moderate |
+| Mortgage spread | 30 | 1.25% | 0.55 | 0.86% | None | Moderate |
 | Savings spread | 16 | 1.60% | 0.60 | 0.39% | 0.26 | Moderate |
 | LTV premium | 14 | 1.20% | 0.59 | 0.55% | None | Limited |
 
 The LTV profile is -0.12 at 60%, 0.22 at 85%, 0.52 at 90%, and 1.00 at 95% of the premium level.
+Evidence is capped at moderate for Bank Rate and the mortgage spread because each has an
+accepted limit.
 
 ### Model choice
 
