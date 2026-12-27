@@ -1,11 +1,13 @@
 """Smoke tests for the simulation engine."""
 
+import dataclasses
 import math
 
 import pytest
 
 from household_planner.config import load_config_set
 from household_planner.engine import run_10y_sim
+from household_planner.result import SimulationResult
 
 OUTPUTS = {
     "y10_liq",
@@ -31,9 +33,11 @@ def test_engine_returns_all_outputs(index: int) -> None:
 
     result = run_10y_sim(config.household, scenario, config.market, n_paths=20)
 
-    assert result.pop("name") == scenario.name
-    assert set(result) == OUTPUTS
-    for key, value in result.items():
+    assert isinstance(result, SimulationResult)
+    values = dataclasses.asdict(result)
+    assert values.pop("name") == scenario.name
+    assert set(values) == OUTPUTS
+    for key, value in values.items():
         assert math.isfinite(value), key
 
 

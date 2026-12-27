@@ -8,6 +8,7 @@ import pytest
 from household_planner import engine
 from household_planner.config import ConfigSet, HouseholdConfig, load_config_set
 from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
+from household_planner.result import SimulationResult
 
 N_PATHS = 10
 MONTHS = 120
@@ -55,7 +56,7 @@ def charges(monkeypatch: pytest.MonkeyPatch) -> dict[int, np.ndarray]:
 
 def _run(
     config: ConfigSet, household: HouseholdConfig, use_rpi_estate_charge: bool
-) -> dict[str, str | float]:
+) -> SimulationResult:
     """Run the first example scenario with 10 paths."""
     return engine.run_10y_sim(
         household,

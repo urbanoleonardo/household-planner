@@ -67,9 +67,10 @@ def test_golden_baseline_matches_exactly() -> None:
             seed=baseline["seed"],
         )
         for field in GOLDEN_FIELDS:
-            if result[field] != expected[field]:
+            value = getattr(result, field)
+            if value != expected[field]:
                 mismatches.append(
-                    f"{scenario.name} {field}: expected {expected[field]}, got {result[field]}"
+                    f"{scenario.name} {field}: expected {expected[field]}, got {value}"
                 )
 
     assert not mismatches, "Golden baseline mismatch:\n" + "\n".join(mismatches)
