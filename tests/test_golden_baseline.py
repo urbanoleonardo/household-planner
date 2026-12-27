@@ -7,8 +7,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from household_planner.config import load_config_set
+from household_planner.config import load_market_priors
 from household_planner.engine import run_10y_sim
+from household_planner.events.scenario import load_scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE_PATH = ROOT / "tests" / "golden_baseline.json"
@@ -49,8 +50,8 @@ def test_golden_baseline_matches_exactly() -> None:
     baseline = _load_baseline()
     _check_numpy_version(baseline["numpy_version"], np.__version__)
 
-    config = load_config_set(ROOT / "configs")
-    scenarios = config.household.scenarios
+    scenarios = load_scenarios(ROOT / "configs" / "example_household.yaml")
+    market = load_market_priors(ROOT / "configs" / "example_market.yaml")
     expected_rows = baseline["scenarios"]
     assert [row["name"] for row in expected_rows] == [scenario.name for scenario in scenarios]
 
@@ -58,9 +59,8 @@ def test_golden_baseline_matches_exactly() -> None:
     for scenario, expected in zip(scenarios, expected_rows, strict=True):
         assert set(expected) == {"name", *GOLDEN_FIELDS}, scenario.name
         result = run_10y_sim(
-            config.household,
             scenario,
-            config.market,
+            market,
             use_rpi_estate_charge=False,
             n_paths=baseline["n_paths"],
             months=baseline["months"],

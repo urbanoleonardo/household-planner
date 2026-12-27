@@ -82,68 +82,6 @@ class MarketPriors:
 
 
 @dataclass(frozen=True)
-class JobOffer:
-    """Pay and benefits of one job.
-
-    Percentages are decimals, so 0.05 means 5%. Every field is required.
-    `configs/example_household.yaml` describes each one.
-    """
-
-    name: str
-    base_salary_gbp: float
-    bonus_target_pct: float
-    bonus_std: float
-    bonus_max_pct: float
-    bonus_month_of_year: int
-    employee_pension_pct: float
-    employer_pension_pct: float
-    salary_sacrifice: bool
-    paid_parental_leave_weeks: int
-    rsu_total_usd: float
-    rsu_vest_years: int
-    rsu_cliff_months: int
-    usd_to_gbp: float
-    salary_growth_mean: float
-    salary_growth_std: float
-
-
-@dataclass(frozen=True)
-class MortgageState:
-    """A mortgage at the start of the simulation.
-
-    Every field is required. `configs/example_household.yaml` describes each one.
-    """
-
-    purchase_price_gbp: float
-    current_balance_gbp: float
-    initial_rate: float
-    remortgage_month_offset: int
-    remaining_months: int
-    monthly_payment_gbp: float
-    ltv_pot_monthly_gbp: float
-
-
-@dataclass(frozen=True)
-class JobsConfig:
-    """The two job offers being compared and the partner's job."""
-
-    offer_a: JobOffer
-    offer_b: JobOffer
-    partner: JobOffer
-    partner_bonus_net_share: float
-
-
-@dataclass(frozen=True)
-class StartingBalances:
-    """Account balances at the start of the simulation."""
-
-    cash_gbp: float
-    isa_gbp: float
-    pension_gbp: float
-    partner_pension_gbp: float
-
-
-@dataclass(frozen=True)
 class SpendingConfig:
     """Monthly household spending and occasional one-off costs."""
 
@@ -175,105 +113,6 @@ class EstateChargeSettings:
     index_type: str
     fixed_annual_pct: float
     annual_reset_month: int
-
-
-@dataclass(frozen=True)
-class GoalPot:
-    """A monthly saving toward a goal that stops at a given month."""
-
-    name: str
-    monthly_gbp: float
-    active_until_month: int
-
-
-@dataclass(frozen=True)
-class SavingsPotConfig:
-    """A savings pot filled from monthly surplus up to a target."""
-
-    target_gbp: float
-    max_monthly_gbp: float
-
-
-@dataclass(frozen=True)
-class ChildConfig:
-    """Parental leave, childcare, and savings for a child."""
-
-    birth_month: int
-    parental_leave_months: int
-    unpaid_leave_monthly_pay_gbp: float
-    childcare_start_month: int
-    childcare_end_month: int
-    childcare_early_monthly_gbp: float
-    childcare_late_monthly_gbp: float
-    childcare_fee_change_age_months: int
-    childcare_support_monthly_gbp: float
-    after_childcare_monthly_gbp: float
-    savings_start_month: int
-    savings_monthly_gbp: float
-
-
-@dataclass(frozen=True)
-class RemortgageConfig:
-    """How the mortgage is refinanced after the first remortgage month."""
-
-    target_ltv: float
-    interval_months: int
-
-
-@dataclass(frozen=True)
-class HousingGoalConfig:
-    """Inputs for the budget of a future home purchase."""
-
-    contingency_gbp: float
-    max_monthly_mortgage_gbp: float
-    mortgage_term_months: int
-    move_fees_gbp: float
-    budget_report_months: tuple[int, ...]
-
-
-@dataclass(frozen=True)
-class HousingConfig:
-    """The household's housing inputs."""
-
-    mortgage: MortgageState
-    remortgage: RemortgageConfig
-    goal: HousingGoalConfig
-
-
-@dataclass(frozen=True)
-class ScenarioConfig:
-    """One scenario to simulate for a household."""
-
-    name: str
-    offer_key: str
-    use_ani_cap: bool
-    ani_cap_gbp: float
-    ltv_mode: str
-    lump_trigger_gbp: float
-
-
-@dataclass(frozen=True)
-class HouseholdConfig:
-    """All inputs read from one household file."""
-
-    jobs: JobsConfig
-    starting_balances: StartingBalances
-    spending: SpendingConfig
-    emergency_fund: EmergencyFundConfig
-    estate_charge: EstateChargeSettings
-    goal_pots: tuple[GoalPot, ...]
-    savings_pot: SavingsPotConfig
-    child: ChildConfig
-    housing: HousingConfig
-    scenarios: tuple[ScenarioConfig, ...]
-
-
-@dataclass(frozen=True)
-class ConfigSet:
-    """The household and market inputs read from one folder."""
-
-    household: HouseholdConfig
-    market: MarketPriors
 
 
 def _read_yaml_mapping(path: Path) -> dict[Any, Any]:
@@ -418,52 +257,6 @@ def _load_section[T](cls: type[T], raw: object, where: str) -> T:
     return cls(**{key: _load_value(hints[key], raw[key], f"{where}.{key}") for key in keys})
 
 
-def load_household(path: str | Path) -> HouseholdConfig:
-    """Load household inputs from a YAML file.
-
-    Args:
-        path: Path to the YAML file, inside or outside the repository.
-
-    Returns:
-        The household inputs. Jobs are under `offer_a`, `offer_b`, and `partner`.
-
-    Raises:
-        ConfigError: If the file is not a mapping, a key is missing or unknown, or a value is
-            invalid.
-    """
-    path = Path(path).expanduser()
-    raw = _read_yaml_mapping(path)
-    sections = [f.name for f in fields(HouseholdConfig)]
-    _check_keys(raw, sections, str(path))
-    hints = get_type_hints(HouseholdConfig)
-    household = HouseholdConfig(
-        **{name: _load_value(hints[name], raw[name], f"{path}: {name}") for name in sections}
-    )
-
-    if household.estate_charge.index_type not in ("rpi", "cpi", "fixed_pct"):
-        raise ConfigError(f"{path}: estate_charge.index_type must be rpi, cpi, or fixed_pct.")
-    if len(household.housing.goal.budget_report_months) != 3:
-        raise ConfigError(f"{path}: housing.goal.budget_report_months must have three months.")
-    _check_scenarios(household.scenarios, f"{path}: scenarios")
-    return household
-
-
-def _check_scenarios(scenarios: tuple[ScenarioConfig, ...], where: str) -> None:
-    """Raise if there are no scenarios or a scenario has an invalid setting."""
-    if not scenarios:
-        raise ConfigError(f"{where} must list at least one scenario.")
-    names: set[str] = set()
-    for i, scenario in enumerate(scenarios):
-        item = f"{where}[{i}]"
-        if scenario.name in names:
-            raise ConfigError(f"{item}.name repeats an earlier scenario name.")
-        names.add(scenario.name)
-        if scenario.offer_key not in ("offer_a", "offer_b"):
-            raise ConfigError(f"{item}.offer_key must be offer_a or offer_b.")
-        if scenario.ltv_mode not in ("lump_always", "lump_if_under_trigger"):
-            raise ConfigError(f"{item}.ltv_mode must be lump_always or lump_if_under_trigger.")
-
-
 def _config_file(folder: Path, kind: str) -> Path:
     """Return the `<kind>.yaml` or `example_<kind>.yaml` file in a folder."""
     candidates = [folder / f"{kind}.yaml", folder / f"example_{kind}.yaml"]
@@ -473,31 +266,6 @@ def _config_file(folder: Path, kind: str) -> Path:
     if not found:
         raise ConfigError(f"{folder}: no {kind}.yaml or example_{kind}.yaml file.")
     return found[0]
-
-
-def load_config_set(folder: str | Path = DEFAULT_CONFIG_FOLDER) -> ConfigSet:
-    """Load the household and market files from one folder.
-
-    Each file is named `household.yaml` or `market.yaml`, or keeps the `example_` name used in
-    `configs/`.
-
-    Args:
-        folder: A local folder holding both files. Defaults to the repository's `configs/`.
-
-    Returns:
-        The household and market inputs.
-
-    Raises:
-        ConfigError: If the folder is missing, a file is missing or duplicated, or a file is
-            invalid.
-    """
-    folder = Path(folder).expanduser()
-    if not folder.is_dir():
-        raise ConfigError(f"{folder}: config folder not found.")
-    return ConfigSet(
-        household=load_household(_config_file(folder, "household")),
-        market=load_market_priors(_config_file(folder, "market")),
-    )
 
 
 @dataclass(frozen=True)
@@ -782,3 +550,41 @@ def check_starting_household(
         raise located_error(
             where, "estate_charge.index_type", "must be rpi, cpi, or fixed_pct.", scenario
         )
+
+
+MortgageState = LoanConfig
+"""Name of `LoanConfig` used by the ledger."""
+
+
+@dataclass(frozen=True)
+class ConfigSet:
+    """The household and market inputs read from one folder."""
+
+    household: EventHousehold
+    market: MarketPriors
+
+
+def load_config_set(schema: EventSchema, folder: str | Path = DEFAULT_CONFIG_FOLDER) -> ConfigSet:
+    """Load the household and market files from one folder.
+
+    Each file is named `household.yaml` or `market.yaml`, or keeps the `example_` name used in
+    `configs/`.
+
+    Args:
+        schema: The event envelope, timing, and config dataclasses.
+        folder: A local folder holding both files. Defaults to the repository's `configs/`.
+
+    Returns:
+        The household and market inputs.
+
+    Raises:
+        ConfigError: If the folder is missing, a file is missing or duplicated, or a file is
+            invalid.
+    """
+    folder = Path(folder).expanduser()
+    if not folder.is_dir():
+        raise ConfigError(f"{folder}: config folder not found.")
+    return ConfigSet(
+        household=load_event_household(_config_file(folder, "household"), schema),
+        market=load_market_priors(_config_file(folder, "market")),
+    )

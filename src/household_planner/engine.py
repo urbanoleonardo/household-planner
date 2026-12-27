@@ -6,18 +6,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from household_planner.config import (
-    EmergencyFundConfig,
-    HouseholdConfig,
-    MarketPriors,
-    ScenarioConfig,
-)
+from household_planner.config import EmergencyFundConfig, MarketPriors
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
-from household_planner.events.base import MonthContext, Phase, RunContext, event_error
+from household_planner.events.base import MonthContext, Phase, RunContext
 from household_planner.events.child import child_savings
-from household_planner.events.legacy import built_events, legacy_events
-from household_planner.events.timeline import Timeline, resolve_scenario
+from household_planner.events.scenario import ResolvedScenario
+from household_planner.events.timeline import Timeline
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Inflation, Macro, cash_isa_monthly_rate
@@ -66,8 +61,7 @@ def _housing_outputs(reports: dict[str, float]) -> dict[str, float]:
 
 
 def run_10y_sim(
-    household: HouseholdConfig,
-    scenario: ScenarioConfig,
+    scenario: ResolvedScenario,
     priors: MarketPriors,
     jurisdiction: Jurisdiction | None = None,
     use_rpi_estate_charge: bool = False,
@@ -78,8 +72,7 @@ def run_10y_sim(
     """Simulate one scenario for a household.
 
     Args:
-        household: Household inputs.
-        scenario: Scenario settings, including which job offer to take.
+        scenario: The resolved scenario, with its starting household and events.
         priors: Market assumptions.
         jurisdiction: Country rules that replace those of the scenario's `country` events.
         use_rpi_estate_charge: Whether to add the estate charge on top of fixed bills.
@@ -91,21 +84,22 @@ def run_10y_sim(
         The scenario name and its 12 summary outputs.
 
     Raises:
-        ValueError: If the scenario's events are invalid, such as a house budget report month
-            outside the simulated months.
+        ConfigError: If the scenario's events are invalid or no country event is present.
     """
+    view = scenario.view(months, REGISTRY)
+    if not any(event.type == "country" for event in view.events):
+        raise view.error("country", "type", "a country event is required.")
+    household = scenario.household
     balances = household.starting_balances
     emergency = household.emergency_fund
-    mortgage = household.housing.mortgage
-    if any(not 0 <= month < months for month in household.housing.goal.budget_report_months):
-        raise ValueError("House budget report months must fall within the simulated months.")
+    mortgage = household.mortgage
 
     draws = DrawSource(seed, n_paths)
 
     state = HouseholdState(
         n_paths,
         cash=balances.cash_gbp,
-        pensions={"primary": balances.pension_gbp, "partner": balances.partner_pension_gbp},
+        pensions={member.id: member.pension_gbp for member in household.members},
         mortgage=Mortgage.from_config(mortgage, n_paths),
         home_value=mortgage.purchase_price_gbp,
     )
@@ -119,10 +113,6 @@ def run_10y_sim(
     macro = Macro(priors, draws, n_paths)
     r_cash_isa_m = cash_isa_monthly_rate(priors)
 
-    events = built_events(legacy_events(household, scenario), REGISTRY)
-    view = resolve_scenario(events, months, scenario.name, state.members, REGISTRY)
-    if not any(event.type == "country" for event in view.events):
-        raise event_error(scenario.name, "country", "type", "a country event is required.")
     run = RunState(state, draws, priors, macro, None, emergency)
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
 

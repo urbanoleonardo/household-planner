@@ -1,4 +1,4 @@
-"""Tests for the household config."""
+"""Tests for the starting household config."""
 
 import dataclasses
 from pathlib import Path
@@ -8,26 +8,24 @@ import pytest
 import yaml
 
 from household_planner.config import (
-    ChildConfig,
     ConfigError,
     EmergencyFundConfig,
     EstateChargeSettings,
-    GoalPot,
-    HouseholdConfig,
-    HousingConfig,
-    HousingGoalConfig,
-    JobOffer,
-    JobsConfig,
-    MortgageState,
-    RemortgageConfig,
-    SavingsPotConfig,
+    EventHousehold,
+    EventSchema,
+    LiquidBalances,
+    LoanConfig,
+    MemberConfig,
     SpendingConfig,
-    StartingBalances,
-    load_household,
+    StartingHousehold,
+    load_event_household,
 )
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, Timing
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_PATH = REPO_ROOT / "configs" / "example_household.yaml"
+SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 
 
 def _example_raw() -> dict[str, Any]:
@@ -41,13 +39,6 @@ def _write(path: Path, content: Any) -> Path:
     return path
 
 
-def _section(raw: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
-    """Return the nested mapping at the given keys."""
-    for key in keys:
-        raw = raw[key]
-    return raw
-
-
 def _as_lists(value: Any) -> Any:
     """Replace tuples with lists so loaded config compares with raw YAML."""
     if isinstance(value, dict):
@@ -58,66 +49,33 @@ def _as_lists(value: Any) -> Any:
 
 
 def test_example_household_loads() -> None:
-    """Check that the example file fills the offers, the partner, and the mortgage."""
-    household = load_household(EXAMPLE_PATH)
-
-    assert _as_lists(dataclasses.asdict(household)) == _example_raw()
-    assert household.jobs.offer_a.name == "Offer A"
-    assert household.jobs.offer_b.name == "Offer B"
-    assert household.jobs.partner.name == "Partner"
-    assert isinstance(household.housing.mortgage, MortgageState)
-
-
-def _as_lists(value: Any) -> Any:
-    """Replace tuples with lists so loaded config compares with raw YAML."""
-    if isinstance(value, dict):
-        return {k: _as_lists(v) for k, v in value.items()}
-    if isinstance(value, tuple):
-        return [_as_lists(v) for v in value]
-    return value
-
-
-def test_example_household_loads_remaining_inputs() -> None:
-    """Check that the example file fills balances, spending, child, and housing inputs."""
-    household = load_household(EXAMPLE_PATH)
+    """Check that the example file fills every starting household section."""
+    household = load_event_household(EXAMPLE_PATH, SCHEMA).household
     raw = _example_raw()
 
-    assert household.starting_balances.cash_gbp == raw["starting_balances"]["cash_gbp"]
-    assert household.spending.living_monthly_gbp == raw["spending"]["living_monthly_gbp"]
-    assert household.emergency_fund.switch_month == raw["emergency_fund"]["switch_month"]
-    assert household.estate_charge.index_type == raw["estate_charge"]["index_type"]
-    assert household.savings_pot.target_gbp == raw["savings_pot"]["target_gbp"]
-    assert household.child.birth_month == raw["child"]["birth_month"]
-    assert household.goal_pots == tuple(GoalPot(**pot) for pot in raw["goal_pots"])
-    assert household.housing.goal.budget_report_months == tuple(
-        raw["housing"]["goal"]["budget_report_months"]
-    )
+    sections = _as_lists(dataclasses.asdict(household))
+    assert sections == {name: raw[name] for name in sections}
+    assert [member.id for member in household.members] == ["primary", "partner"]
 
 
-def test_empty_goal_pots_load(tmp_path: Path) -> None:
-    """Check that a household with no goal pots loads."""
-    path = _write(tmp_path / "household.yaml", _example_raw() | {"goal_pots": []})
+def test_example_uses_only_event_format_sections() -> None:
+    """Check that the example file has only the event-based sections."""
+    sections = {f.name for f in dataclasses.fields(StartingHousehold)}
 
-    assert load_household(path).goal_pots == ()
+    assert set(_example_raw()) == sections | {"shared_events", "scenarios"}
 
 
 @pytest.mark.parametrize(
     "cls",
     [
-        JobOffer,
-        JobsConfig,
-        MortgageState,
-        StartingBalances,
+        MemberConfig,
+        LiquidBalances,
         SpendingConfig,
         EmergencyFundConfig,
         EstateChargeSettings,
-        GoalPot,
-        SavingsPotConfig,
-        ChildConfig,
-        RemortgageConfig,
-        HousingGoalConfig,
-        HousingConfig,
-        HouseholdConfig,
+        LoanConfig,
+        StartingHousehold,
+        EventHousehold,
     ],
 )
 def test_household_config_has_no_defaults(cls: type) -> None:
@@ -127,112 +85,80 @@ def test_household_config_has_no_defaults(cls: type) -> None:
         assert field.default_factory is dataclasses.MISSING, field.name
 
 
-def test_job_and_mortgage_are_frozen() -> None:
-    """Check that loaded job and mortgage values cannot be changed."""
-    household = load_household(EXAMPLE_PATH)
+def test_household_is_frozen() -> None:
+    """Check that loaded household values cannot be changed."""
+    household = load_event_household(EXAMPLE_PATH, SCHEMA).household
 
     with pytest.raises(dataclasses.FrozenInstanceError):
-        household.jobs.offer_a.base_salary_gbp = 1.0
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        household.housing.mortgage.initial_rate = 0.01
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        household.child.birth_month = 0
+        household.mortgage.initial_rate = 0.01
 
 
 def test_loads_from_folder_outside_repository(tmp_path: Path) -> None:
     """Check that a household file in an external folder loads with its own values."""
     assert not tmp_path.resolve().is_relative_to(REPO_ROOT)
     raw = _example_raw()
-    raw["jobs"]["partner"]["base_salary_gbp"] = 60000.0
+    raw["spending"]["living_monthly_gbp"] = 1500.0
     path = _write(tmp_path / "household.yaml", raw)
 
-    assert load_household(str(path)).jobs.partner.base_salary_gbp == 60000.0
+    household = load_event_household(str(path), SCHEMA).household
+    assert household.spending.living_monthly_gbp == 1500.0
 
 
 @pytest.mark.parametrize(
-    ("keys", "missing"),
+    ("section", "missing"),
     [
-        ((), "jobs"),
-        ((), "housing"),
-        (("jobs",), "offer_a"),
-        (("jobs",), "offer_b"),
-        (("jobs",), "partner"),
-        (("jobs", "offer_a"), "base_salary_gbp"),
-        (("housing",), "mortgage"),
-        (("housing", "mortgage"), "initial_rate"),
-        ((), "child"),
-        ((), "goal_pots"),
-        (("starting_balances",), "cash_gbp"),
-        (("child",), "birth_month"),
-        (("housing", "goal"), "budget_report_months"),
+        (None, "members"),
+        (None, "shared_events"),
+        ("mortgage", "initial_rate"),
+        ("starting_balances", "cash_gbp"),
     ],
 )
-def test_missing_key_raises(tmp_path: Path, keys: tuple[str, ...], missing: str) -> None:
+def test_missing_key_raises(tmp_path: Path, section: str | None, missing: str) -> None:
     """Check that a missing section or key raises an error naming it."""
     raw = _example_raw()
-    del _section(raw, keys)[missing]
+    del (raw if section is None else raw[section])[missing]
     path = _write(tmp_path / "household.yaml", raw)
 
-    with pytest.raises(ConfigError, match=f"missing required key.*{missing}"):
-        load_household(path)
+    with pytest.raises(ConfigError, match=f"{missing}: missing required key"):
+        load_event_household(path, SCHEMA)
 
 
-def test_unknown_key_raises(tmp_path: Path) -> None:
-    """Check that an unknown key raises an error naming its section."""
-    raw = _example_raw()
-    raw["housing"]["mortgage"]["rate"] = 0.04
-    path = _write(tmp_path / "household.yaml", raw)
+def test_old_sections_are_rejected(tmp_path: Path) -> None:
+    """Check that a section from the old format is rejected as unknown."""
+    path = _write(tmp_path / "household.yaml", _example_raw() | {"jobs": {}})
 
-    with pytest.raises(ConfigError, match="housing.mortgage: unknown key.*rate"):
-        load_household(path)
+    with pytest.raises(ConfigError, match="jobs: unknown key"):
+        load_event_household(path, SCHEMA)
 
 
 @pytest.mark.parametrize(
-    ("key", "value", "message"),
+    ("section", "key", "value", "message"),
     [
-        ("name", "", "non-empty string"),
-        ("base_salary_gbp", None, "finite number"),
-        ("salary_sacrifice", "yes", "true or false"),
-        ("rsu_vest_years", 2.5, "integer"),
+        ("mortgage", "initial_rate", None, "mortgage.initial_rate: must be a finite number"),
+        ("mortgage", "remaining_months", 2.5, "mortgage.remaining_months: must be an integer"),
+        ("estate_charge", "index_type", "other", "index_type: must be rpi, cpi, or fixed_pct"),
     ],
 )
-def test_invalid_value_raises(tmp_path: Path, key: str, value: object, message: str) -> None:
-    """Check that a value of the wrong type raises an error naming its key."""
-    raw = _example_raw()
-    raw["jobs"]["offer_b"][key] = value
-    path = _write(tmp_path / "household.yaml", raw)
-
-    with pytest.raises(ConfigError, match=f"jobs.offer_b.{key} must be .*{message}"):
-        load_household(path)
-
-
-def test_non_mapping_section_raises(tmp_path: Path) -> None:
-    """Check that a section that is not a mapping raises an error naming it."""
-    raw = _example_raw()
-    raw["jobs"]["partner"] = None
-    path = _write(tmp_path / "household.yaml", raw)
-
-    with pytest.raises(ConfigError, match="jobs.partner must be a mapping"):
-        load_household(path)
-
-
-@pytest.mark.parametrize(
-    ("keys", "key", "value", "message"),
-    [
-        ((), "goal_pots", None, "goal_pots must be a list"),
-        ((), "goal_pots", [{"name": "Trip"}], "goal_pots\\[0\\]: missing required key"),
-        (("estate_charge",), "index_type", "other", "index_type must be rpi, cpi, or fixed_pct"),
-        (("housing", "goal"), "budget_report_months", [60, 72], "must have three months"),
-        (("housing", "goal"), "budget_report_months", [60, 72, 84.5], "must be an integer"),
-    ],
-)
-def test_invalid_household_input_raises(
-    tmp_path: Path, keys: tuple[str, ...], key: str, value: object, message: str
+def test_invalid_value_raises(
+    tmp_path: Path, section: str, key: str, value: object, message: str
 ) -> None:
-    """Check that invalid lists and estate charge settings raise clear errors."""
+    """Check that an invalid value raises an error naming its key."""
     raw = _example_raw()
-    _section(raw, keys)[key] = value
+    raw[section][key] = value
     path = _write(tmp_path / "household.yaml", raw)
 
     with pytest.raises(ConfigError, match=message):
-        load_household(path)
+        load_event_household(path, SCHEMA)
+
+
+def test_members_must_be_present_and_unique(tmp_path: Path) -> None:
+    """Check that a household needs members with unique ids."""
+    raw = _example_raw()
+    path = _write(tmp_path / "household.yaml", raw | {"members": []})
+    with pytest.raises(ConfigError, match="at least one member"):
+        load_event_household(path, SCHEMA)
+
+    raw["members"][1]["id"] = "primary"
+    path = _write(tmp_path / "household.yaml", raw)
+    with pytest.raises(ConfigError, match="member ids must be unique"):
+        load_event_household(path, SCHEMA)

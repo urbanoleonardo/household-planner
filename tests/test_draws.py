@@ -8,9 +8,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from household_planner.config import load_config_set
+from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.draws import DrawSource
 from household_planner.engine import run_10y_sim
+from household_planner.events.scenario import load_scenarios
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "household_planner"
 METHODS = ("normal", "uniform", "random", "standard_t")
@@ -65,12 +66,12 @@ def test_draw_needs_a_source_name(source: Any) -> None:
 def test_engine_draw_sequence_is_unchanged(monkeypatch: pytest.MonkeyPatch, index: int) -> None:
     """Check that the engine requests the same named draws in the same order as before."""
     calls = _record_draws(monkeypatch)
-    config = load_config_set()
+    scenarios = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
     run_10y_sim(
-        config.household,
-        config.household.scenarios[index],
-        config.market,
+        scenarios[index],
+        market,
         n_paths=N_PATHS,
         seed=SEED,
     )

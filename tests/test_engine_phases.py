@@ -1,13 +1,13 @@
 """Tests for the phased core loop."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
 import pytest
 
 from household_planner import engine
-from household_planner.config import load_config_set
+from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.draws import DrawSource
 from household_planner.events import PrimitiveRegistry
 from household_planner.events.base import (
@@ -20,7 +20,7 @@ from household_planner.events.base import (
     ScenarioView,
     Timing,
 )
-from household_planner.events.legacy import built_events, legacy_events
+from household_planner.events.scenario import load_scenarios
 from household_planner.macro import Macro
 from household_planner.spending import Spending
 
@@ -71,12 +71,11 @@ def _log_call(monkeypatch: pytest.MonkeyPatch, owner: Any, name: str, log: list[
     monkeypatch.setattr(owner, name, recording)
 
 
-def _run(n_paths: int = 2) -> None:
-    """Run the first example scenario."""
-    config = load_config_set()
-    engine.run_10y_sim(
-        config.household, config.household.scenarios[0], config.market, n_paths=n_paths
-    )
+def _run(*extra: EventConfig) -> None:
+    """Run the first example scenario with any extra events."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    engine.run_10y_sim(replace(scenario, events=(*scenario.events, *extra)), market, n_paths=2)
 
 
 def test_core_loop_runs_phases_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -87,17 +86,12 @@ def test_core_loop_runs_phases_in_order(monkeypatch: pytest.MonkeyPatch) -> None
         [engine.REGISTRY.get(name) for name in engine.REGISTRY.config_types()] + [_Probe(log)]
     )
     monkeypatch.setattr(engine, "REGISTRY", registry)
-    monkeypatch.setattr(
-        engine,
-        "legacy_events",
-        lambda household, scenario: (*legacy_events(household, scenario), probe),
-    )
     _log_call(monkeypatch, Macro, "inflation", log)
     _log_call(monkeypatch, Spending, "bills", log)
     _log_call(monkeypatch, Spending, "shock", log)
     _log_call(monkeypatch, engine, "settle", log)
 
-    _run()
+    _run(probe)
 
     assert log[:14] == [
         "setup",
@@ -155,14 +149,3 @@ def test_draws_stay_in_their_phases(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     for source, phase in expected.items():
         assert seen[source] == {phase}, source
-
-
-def test_legacy_adapter_returns_events() -> None:
-    """Check that the adapter turns the current config into uniquely named events."""
-    config = load_config_set()
-    events = legacy_events(config.household, config.household.scenarios[0])
-
-    assert events
-    assert all(isinstance(event, EventConfig) for event in events)
-    assert len({event.id for event in events}) == len(events)
-    assert built_events(events, PrimitiveRegistry()) == ()
