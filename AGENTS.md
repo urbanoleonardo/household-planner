@@ -3,12 +3,13 @@
 ## Goal
 
 Build and maintain a general simulator of household wealth under specified scenarios and their
-comparison. A scenario describes a household's income, spending, assets, debts, and events, and the
+comparison. A scenario is a household's starting situation plus a series of life events, and the
 simulator shows the range of outcomes that could follow.
 
 The current scenarios cover a UK household, its UK taxes, and its life events, such as childcare
-and a planned house move. Other households, countries, and life events fit in through new
-scenarios and modules. Country rules plug in via `src/household_planner/jurisdictions/`.
+and a planned house move. Other households, countries, and life events fit in by reconfiguring
+life-event primitives or adding new ones. Country rules plug in via
+`src/household_planner/jurisdictions/`.
 
 ## Architecture (two-stage hybrid)
 
@@ -40,8 +41,10 @@ Keep the two stages separate. Do not merge them into one MCMC loop.
 ## Scenario-driven design
 
 - Keep the simulation core general.
-- Put country rules behind the `Jurisdiction` interface and household-specific events and values
-  in config or separate modules.
+- Put country rules behind the `Jurisdiction` interface.
+- Model each kind of life event as a reusable primitive with its own config, and build scenarios
+  by combining configured events. For example, two job scenarios use the same job primitive with
+  different configs.
 - Build only the rules the current scenarios need.
 
 ## Tooling
