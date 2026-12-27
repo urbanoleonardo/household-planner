@@ -15,6 +15,7 @@ from household_planner.config import (
     EventHousehold,
     MarketPriors,
     event_household_from_mapping,
+    is_optional,
     market_priors_from_mapping,
 )
 
@@ -32,7 +33,11 @@ REPOSITORY_ROOT = DEFAULT_CONFIG_FOLDER.parent
 def _to_plain(value: Any) -> Any:
     """Convert a config value to the plain form that YAML loading produces."""
     if is_dataclass(value) and not isinstance(value, type):
-        return {f.name: _to_plain(getattr(value, f.name)) for f in fields(value)}
+        return {
+            f.name: _to_plain(getattr(value, f.name))
+            for f in fields(value)
+            if not (is_optional(f) and getattr(value, f.name) == f.default)
+        }
     if isinstance(value, tuple | list):
         return [_to_plain(item) for item in value]
     if value is None or isinstance(value, str | int | float):

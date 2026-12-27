@@ -182,6 +182,10 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             ),
             "shock_min_gbp": _money("Smallest one-off cost", subgroup=SURPRISES),
             "shock_max_gbp": _money("Largest one-off cost", subgroup=SURPRISES),
+            "living_growth": _section("Living cost growth"),
+            "fixed_bills_growth": _section("Fixed bill growth"),
+            "discretionary_growth": _section("Discretionary spending growth"),
+            "shock_growth": _section("One-off cost growth"),
         }
     },
     config.LoanConfig: {
@@ -294,10 +298,12 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "base_salary_gbp": _money("Base salary", "£ per year"),
             "salary_growth_mean": _rate("Salary growth", visible=_full),
             "salary_growth_std": _spread("Salary growth variation", visible=_full),
+            "growth": _section("Pay growth"),
         },
         "Bonus": {
             "bonus_target_pct": _rate("Target bonus", "% of salary", low=0),
             "bonus_std": _spread("Bonus variation", "% of salary"),
+            "bonus_variation": _switch("Vary the bonus each year"),
             "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0),
             "bonus_month_of_year": _yearly("Bonus paid in"),
             "bonus_net_share": _share(
@@ -327,6 +333,18 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             )
         },
     },
+    config.GrowthSetting: {
+        "": {
+            "mode": _choice("Growth", {"fixed": "Fixed", "linked": "Linked"}),
+            "driver": _choice(
+                "Follows",
+                {name: name.upper() for name in config.GROWTH_DRIVERS},
+                visible=lambda g: g.mode == "linked",
+            ),
+            "rate": _rate("Yearly growth or margin", above=-1),
+            "variation_std": _spread("Personal variation", "%"),
+        }
+    },
     IncomeCap: {
         "": {
             "enabled": _switch("Hold income at a cap with extra pension payments"),
@@ -344,6 +362,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "childcare_early_monthly_gbp": _monthly("Early fee"),
             "childcare_late_monthly_gbp": _monthly("Later fee"),
             "childcare_fee_change_age_months": _age("Later fee from age"),
+            "growth": _section("Childcare cost growth"),
             "childcare_support_monthly_gbp": _monthly(
                 "Childcare support while an income cap applies"
             ),
@@ -369,6 +388,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             ),
             "monthly_gbp": _monthly("Monthly amount"),
             "target_gbp": _money("Target balance", visible=lambda g: g.kind == "reserve"),
+            "growth": _section("Growth"),
         }
     },
     HousingConfig: {
@@ -503,7 +523,11 @@ def field_def(owner: Any, name: str) -> FieldDef:
 
 def field_names(owner: Any) -> tuple[str, ...]:
     """Return a config object's field names, defined ones first in definition order."""
-    names = [f.name for f in fields(owner)]
+    names = [
+        f.name
+        for f in fields(owner)
+        if not (config.is_optional(f) and getattr(owner, f.name) is None)
+    ]
     known = [name for name in FIELDS.get(type(owner), {}) if name in names]
     return (*known, *(name for name in names if name not in known))
 

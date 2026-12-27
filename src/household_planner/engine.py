@@ -170,7 +170,7 @@ def run_10y_sim(
 
         timeline.step(Phase.SPENDING, context)
 
-        ledger.add_outflow(Outflow.SHOCK, spending.shock())
+        ledger.add_outflow(Outflow.SHOCK, spending.shock(inflation))
 
         loan.balance = np.maximum(
             0.0, loan.balance - np.maximum(0.0, loan.payment - loan.balance * (loan.rate / 12.0))
