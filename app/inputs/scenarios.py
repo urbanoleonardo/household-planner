@@ -50,7 +50,6 @@ CSS = """
 _PENDING: WeakKeyDictionary[Any, dict[str, str]] = WeakKeyDictionary()
 _READY: WeakSet[Any] = WeakSet()
 _BASELINES: WeakKeyDictionary[Any, Any] = WeakKeyDictionary()
-_DRAFTS: WeakKeyDictionary[Any, tuple[str, str]] = WeakKeyDictionary()
 
 
 def _scenarios(shell: Shell) -> tuple[EventScenario, ...]:
@@ -138,7 +137,6 @@ def carry_reference(shell: Shell) -> None:
 def _reset(shell: Shell, previous: Any) -> None:
     if previous is not None:
         previous()
-    _DRAFTS.pop(shell, None)
     state = shell.state
     origins = ORIGINS.pop(shell, {})
     excluded = shell.runner.excluded
@@ -153,30 +151,12 @@ def _reset(shell: Shell, previous: Any) -> None:
     _PENDING.pop(shell, None)
 
 
-def flush(shell: Shell) -> bool:
-    """Apply a scenario name that was typed but not yet committed."""
-    draft = _DRAFTS.pop(shell, None)
-    if draft is None:
-        return False
-    old, new = draft
-    state = shell.state
-    selected = state.selected
-    try:
-        rename(shell, old, new, redraw=False)
-    except ValueError:
-        return False
-    state.selected = new.strip() if selected == old else selected
-    return new.strip() != old
-
-
 def prepare(shell: Shell) -> None:
     """Keep the selection on an existing scenario before the inputs are drawn."""
     state = shell.state
     if _BASELINES.get(shell) is not state.baseline:
         _BASELINES[shell] = state.baseline
         ORIGINS.pop(shell, None)
-        _DRAFTS.pop(shell, None)
-    flush(shell)
     names = state.scenario_names
     if state.selected is not None and names and state.selected not in names:
         state.selected = names[0]
@@ -241,6 +221,29 @@ def render_new(shell: Shell) -> None:
     button("+ New scenario", partial(open_new, shell), "hp-new").mark("new-scenario")
 
 
+def _relabel(shell: Shell, old: str, new: str) -> None:
+    """Show a renamed scenario in the scenario list without redrawing it."""
+    for element in shell.inputs.descendants():
+        if "hp-pick" in element.classes:
+            for child in element:
+                if isinstance(child, ui.label) and child.text == old:
+                    child.set_text(new)
+                    element.mark(new)
+        elif "hp-include" in element.classes:
+            if element.props.get("aria-label") == f"Include {old} in the next run":
+                element.props["aria-label"] = f"Include {new} in the next run"
+        elif isinstance(element, ui.label) and element.text.startswith(f"{old} uses "):
+            element.set_text(new + element.text.removeprefix(old))
+        elif "hp-inputs-head" in element.classes:
+            element.set_visibility(shell.state.edited)
+            for child in element:
+                if isinstance(child, ui.label) and child.text == "Reset all edits":
+                    if shell.state.edited:
+                        child.props(remove="disabled")
+                    else:
+                        child.props("disabled")
+
+
 def render(shell: Shell) -> None:
     """Draw the name and actions of the selected scenario."""
     name = shell.state.selected
@@ -251,10 +254,8 @@ def render(shell: Shell) -> None:
         with box("hp-scenario-row"):
             entry = ui.input(value=name).props("outlined dense").mark("scenario-name")
             entry.props["aria-label"] = "Scenario name"
-            copy = button("Duplicate", lambda: act(add)).mark("duplicate-scenario")
+            button("Duplicate", lambda: act(add)).mark("duplicate-scenario")
             remove = button("Delete", lambda: act(_confirm_delete), "hp-danger")
-            for action in (copy, remove):
-                action.on("mousedown", js_handler="(e) => e.preventDefault()")
             remove.mark("delete-scenario")
             if len(shell.state.scenario_names) == 1:
                 remove.props("disabled")
@@ -262,30 +263,23 @@ def render(shell: Shell) -> None:
         problem = text("", "hp-problem").props("role=alert")
 
         def commit() -> str | None:
-            if entry.is_deleted:
-                return shell.state.selected
-            _DRAFTS.pop(shell, None)
+            current = shell.state.selected
+            if entry.is_deleted or current is None:
+                return current
             try:
-                rename(shell, name, entry.value or "")
+                rename(shell, current, entry.value or "", redraw=False)
             except ValueError as error:
                 problem.set_text(str(error))
                 return None
-            return shell.state.selected
+            problem.set_text("")
+            renamed = shell.state.selected or current
+            if renamed != current:
+                _relabel(shell, current, renamed)
+            return renamed
 
         def act(action: Callable[[Shell, str], None]) -> None:
             current = commit()
             if current is not None:
                 action(shell, current)
 
-        def typed() -> None:
-            _DRAFTS[shell] = (name, entry.value or "")
-            problem.set_text("")
-
-        entry.on_value_change(typed)
-        entry.on("blur", lambda: _later(shell, commit))
-        entry.on("keydown.enter", commit)
-
-
-def _later(shell: Shell, action: Callable[[], Any]) -> None:
-    with shell.root:
-        ui.timer(0.2, action, once=True)
+        entry.on_value_change(commit)

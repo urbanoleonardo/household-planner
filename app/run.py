@@ -11,7 +11,7 @@ from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
 from app.adapter import DEFAULT_PATHS, ScenarioResult
-from app.inputs.scenarios import carry_reference, flush
+from app.inputs.scenarios import carry_reference
 from app.inputs.validation import Validation
 from app.style import box, button, text
 
@@ -219,7 +219,9 @@ class RunControls:
         """Create the checkbox that includes one scenario."""
         check = ui.checkbox(
             value=name not in self.excluded,
-            on_change=lambda event: self.include(name, bool(event.value)),
+            on_change=lambda event: self.include(
+                self.state.scenario_names[position - 1], bool(event.value)
+            ),
         )
         check.classes("hp-include").mark(f"include-{position}")
         check.props["aria-label"] = f"Include {name} in the next run"
@@ -325,8 +327,6 @@ class RunControls:
     async def start(self, simulate: Simulate) -> None:
         """Simulate the included scenarios in the background and show the results."""
         state, shell = self.state, self.shell
-        if flush(shell):
-            shell.refresh_inputs()
         names = self.included
         if state.running or state.config is None or not names:
             return

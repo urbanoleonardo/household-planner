@@ -24,7 +24,11 @@ def _pick(shell: Shell, name: str | None) -> None:
     pressed = "true" if state.selected == name else "false"
     label = "Shared setup" if name is None else name
     entry = box("hp-pick", "button").props(f"aria-pressed={pressed}").mark(label)
-    entry.on("click", partial(shell.select, name))
+    if name is None:
+        entry.on("click", partial(shell.select, None))
+    else:
+        index = state.scenario_names.index(name)
+        entry.on("click", lambda: shell.select(state.scenario_names[index]))
     with entry:
         dot(None if name is None else state.color(name))
         text(label, tag="span")

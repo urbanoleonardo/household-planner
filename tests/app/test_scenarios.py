@@ -99,7 +99,6 @@ def test_rename_rejects_a_taken_name() -> None:
         entry = next(iter(user.find(marker="scenario-name").elements))
         with user:
             entry.set_value(SECOND)
-        user.find(marker="scenario-name").trigger("blur")
         await user.should_see("Another scenario is already named")
         assert shell.state.config == CONFIG
 
@@ -115,6 +114,28 @@ def test_typed_name_is_kept_when_switching_scenarios() -> None:
             entry.set_value("Plan")
         user.find(marker=SECOND).click()
         assert shell.state.scenario_names[0] == "Plan" and shell.state.selected == SECOND
+
+    _visit(visit)
+
+
+def test_actions_after_typing_a_name_use_the_new_name() -> None:
+    """Check that opening an event or copying a scenario works right after a rename."""
+
+    async def visit(user: User, shell: Shell) -> None:
+        entry = next(iter(user.find(marker="scenario-name").elements))
+        with user:
+            entry.set_value("Plan")
+        user.find(marker="new-scenario").click()
+        await user.should_see("Copy of Plan")
+        user.find(marker="copy:Plan").click()
+        assert shell.state.selected == "Plan copy"
+
+        entry = next(iter(user.find(marker="scenario-name").elements))
+        with user:
+            entry.set_value("Other")
+        user.find(marker="event:primary_job").click()
+        await user.should_see("Back to timeline")
+        assert shell.state.selected == "Other"
 
     _visit(visit)
 
