@@ -1,0 +1,47 @@
+{
+  "format_version": 1,
+  "driver": "cpi",
+  "model": "synthetic_yearly_ar1",
+  "data": [
+    {
+      "source": "Synthetic example inflation series",
+      "start": "2025-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 5
+    }
+  ],
+  "seed": 2026,
+  "diagnostics": {
+    "max_r_hat": 1.0,
+    "min_effective_sample_size": 1000.0,
+    "divergences": 0
+  },
+  "draws": {
+    "mean": [0.022, 0.025, 0.027, 0.024, 0.026],
+    "persistence": [0.40, 0.45, 0.50, 0.42, 0.48],
+    "shock_scale": [0.014, 0.015, 0.016, 0.015, 0.013],
+    "tail_df": [4.5, 5.0, 6.0, 5.5, 4.8]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {
+      "name": "Sampler quality",
+      "status": "pass",
+      "detail": "Synthetic example check.",
+      "value": 1.0,
+      "threshold": 1.01
+    },
+    {
+      "name": "Backtest",
+      "status": "warn",
+      "detail": "Synthetic example warning.",
+      "value": null,
+      "threshold": null
+    }
+  ],
+  "initial_state": {
+    "cpi": 0.03
+  }
+}
