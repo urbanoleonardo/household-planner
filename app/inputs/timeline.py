@@ -8,13 +8,12 @@ from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
-from app.adapter import HORIZON_MONTHS
 from app.inputs import editor
 from app.inputs import events as event_actions
 from app.inputs.fields import readable
 from app.inputs.form import month_label
 from app.style import box, text
-from household_planner.calendar import Calendar
+from household_planner.calendar import MONTHS_PER_YEAR, Calendar
 from household_planner.config import ConfigError, EventHousehold
 from household_planner.events.base import ResolvedEvent
 
@@ -25,7 +24,8 @@ SHARED = "Shared"
 OWN = "This scenario"
 CHANGED = "Changed here"
 COUNTRY = "country"
-_AXIS_STEP = 24
+_AXIS_YEARS = (1, 2, 5, 10, 20)
+_AXIS_LABELS = 5
 
 ICONS = {
     "job": "work",
@@ -42,6 +42,8 @@ CSS = """
 .hp-timeline { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .hp-axis { position: relative; height: 16px; margin: 0 11px; font-size: 11px; color: var(--muted); }
 .hp-axis > * { position: absolute; white-space: nowrap; }
+.hp-axis > .hp-axis-end { right: 0; }
+.hp-event.hp-late { border-style: dashed; background: var(--soft); }
 .hp-event {
   border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--surface);
   display: flex; flex-direction: column; gap: 4px; min-width: 0;
@@ -85,14 +87,14 @@ class TimelineRow:
 
 
 def timeline_rows(
-    config: EventHousehold, scenario: str | None, horizon: int = HORIZON_MONTHS
+    config: EventHousehold, scenario: str | None, horizon: int | None = None
 ) -> tuple[TimelineRow, ...]:
     """Return the events of Shared setup or a scenario in timeline order.
 
     Args:
         config: The household inputs and events.
         scenario: Name of the scenario, or `None` for Shared setup.
-        horizon: Number of simulated months.
+        horizon: Number of simulated months. Defaults to the configured length.
 
     Returns:
         The scenario's own events, then changed shared events, then shared events, each by
@@ -101,7 +103,8 @@ def timeline_rows(
     Raises:
         ConfigError: If the events or their timing cannot be resolved.
     """
-    resolved = editor.resolve(editor.events_of(config, scenario), scenario, horizon)
+    months = config.simulation_months if horizon is None else horizon
+    resolved = editor.resolve(editor.events_of(config, scenario), scenario, months)
     shared = {event.id for event in config.shared_events}
     own = set()
     if scenario is not None:
@@ -170,7 +173,7 @@ def dates(event: ResolvedEvent[Any], calendar: Calendar) -> str:
     return start if end - 1 == event.timing.start else f"{start} to {last}"
 
 
-def milestones(event: ResolvedEvent[Any], horizon: int = HORIZON_MONTHS) -> dict[str, int]:
+def milestones(event: ResolvedEvent[Any], horizon: int) -> dict[str, int]:
     """Return an event's milestones within the horizon, other than its start and end."""
     return {
         name: month
@@ -179,8 +182,29 @@ def milestones(event: ResolvedEvent[Any], horizon: int = HORIZON_MONTHS) -> dict
     }
 
 
-def _percent(month: int) -> float:
-    return 100.0 * min(max(month, 0), HORIZON_MONTHS) / HORIZON_MONTHS
+def _percent(month: int, horizon: int) -> float:
+    return 100.0 * min(max(month, 0), horizon) / horizon
+
+
+def axis_labels(calendar: Calendar, horizon: int) -> list[tuple[int, str]]:
+    """Return the months and labels of the timeline axis.
+
+    Runs of two years or more label Januaries at a step that fits the length. Shorter runs
+    label their first and last months.
+    """
+    if horizon < 2 * MONTHS_PER_YEAR:
+        labels = [(0, month_label(calendar.start))]
+        if horizon > 1:
+            labels.append((horizon - 1, month_label(calendar.month_at(horizon - 1))))
+        return labels
+    first = (MONTHS_PER_YEAR + 1 - calendar.start.month) % MONTHS_PER_YEAR
+    years = horizon / MONTHS_PER_YEAR
+    step = next((y for y in _AXIS_YEARS if years / y <= _AXIS_LABELS), _AXIS_YEARS[-1])
+    step *= MONTHS_PER_YEAR
+    return [
+        (month, str(calendar.month_at(month).year))
+        for month in range(first, horizon - horizon // 20, step)
+    ]
 
 
 def _opener(shell: Shell, event_id: str, name: str) -> ui.element:
@@ -204,37 +228,49 @@ def _head(event: Any, badge: str | None) -> None:
 
 
 def _row(
-    shell: Shell, row: TimelineRow, calendar: Calendar, members: dict[str, str], badged: bool
+    shell: Shell,
+    row: TimelineRow,
+    calendar: Calendar,
+    members: dict[str, str],
+    badged: bool,
+    horizon: int,
 ) -> None:
     """Draw one event."""
     event = row.event
     kind = _BADGES[row.badge] if badged else ""
-    with _opener(shell, event.id, event.name):
+    timing = event.timing
+    late = timing.start >= horizon
+    with _opener(shell, event.id, event.name) as element:
         _head(event, row.badge if badged else None)
         text(f"{readable(event.type)} · {dates(event, calendar)}", "hp-meta")
         text(summary(event, members, calendar), "hp-meta")
-        timing = event.timing
-        end = HORIZON_MONTHS if timing.end is None else timing.end
-        left = _percent(timing.start)
+        if late:
+            element.classes("hp-late")
+            text("After the simulation · no effect on results", "hp-meta").mark("after-end")
+            return
+        end = horizon if timing.end is None else timing.end
+        left = _percent(timing.start, horizon)
         with box("hp-track"):
-            open_end = "hp-open" if timing.end is None else ""
+            open_end = "hp-open" if timing.end is None or timing.end > horizon else ""
             box(f"hp-span {kind} {open_end}").style(
-                f"left: {left:.2f}%; width: {_percent(end) - left:.2f}%"
+                f"left: {left:.2f}%; width: {_percent(end, horizon) - left:.2f}%"
             )
-            for name, month in milestones(event).items():
-                tick = box("hp-tick").style(f"left: {_percent(month):.2f}%")
+            for name, month in milestones(event, horizon).items():
+                tick = box("hp-tick").style(f"left: {_percent(month, horizon):.2f}%")
                 label = f"{editor.milestone_label(name)}: {month_label(calendar.month_at(month))}"
                 tick.props["title"] = label
                 tick.props["aria-label"] = label
 
 
-def _axis(calendar: Calendar) -> None:
-    """Draw year labels at each January on the axis."""
-    first = (12 - calendar.start.month + 1) % 12
+def _axis(calendar: Calendar, horizon: int) -> None:
+    """Draw the labels of the timeline axis."""
+    labels = axis_labels(calendar, horizon)
     with box("hp-axis").props("aria-hidden=true"):
-        for month in range(first, HORIZON_MONTHS - 6, _AXIS_STEP):
-            year = str(calendar.month_at(month).year)
-            text(year, tag="span").style(f"left: {_percent(month):.2f}%")
+        for index, (month, label) in enumerate(labels):
+            if horizon < 2 * MONTHS_PER_YEAR and index == 1:
+                text(label, "hp-axis-end", "span")
+            else:
+                text(label, tag="span").style(f"left: {_percent(month, horizon):.2f}%")
 
 
 def render(shell: Shell) -> None:
@@ -248,7 +284,8 @@ def render(shell: Shell) -> None:
         return
     current = state.config.household
     source = editor.timing_source(state)
-    calendar = editor.calendar_of(current)
+    period = state.period
+    calendar = Calendar(period.start)
     members = {member.id: member.name for member in current.household.members}
     shared = state.selected is None
     with box("hp-timeline"):
@@ -274,8 +311,11 @@ def render(shell: Shell) -> None:
                 "hp-muted",
             )
             return
-        _axis(calendar)
+        _axis(calendar, period.months)
         for row in rows:
-            _row(shell, row, calendar, members, badged=not shared)
-        if any(milestones(row.event) for row in rows):
+            _row(shell, row, calendar, members, not shared, period.months)
+        if any(
+            row.event.timing.start < period.months and milestones(row.event, period.months)
+            for row in rows
+        ):
             text("Dark ticks mark milestones. Open an event to see their dates.", "hp-muted")

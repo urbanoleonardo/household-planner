@@ -11,7 +11,16 @@ pytest.importorskip("nicegui")
 from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
-from app.inputs.timeline import CHANGED, OWN, SHARED, dates, milestones, summary, timeline_rows
+from app.inputs.timeline import (
+    CHANGED,
+    OWN,
+    SHARED,
+    axis_labels,
+    dates,
+    milestones,
+    summary,
+    timeline_rows,
+)
 from app.layout import Shell
 from app.state import AppState
 from household_planner.calendar import Calendar, CalendarMonth
@@ -81,7 +90,7 @@ def test_dates_and_milestones_come_from_timing_resolution() -> None:
 
     rows = {row.event.id: row.event for row in timeline_rows(config.household, FIRST.name)}
 
-    assert milestones(rows["child_1"])["childcare_end"] == 72
+    assert milestones(rows["child_1"], 120)["childcare_end"] == 72
     assert rows["holiday"].timing.start == 74
     assert dates(rows["holiday"], CALENDAR) == "Mar 2036 onwards"
     assert dates(rows["laptop"], CALENDAR) == "Jan 2030 to Dec 2030"
@@ -114,3 +123,29 @@ def test_invalid_timing_is_reported() -> None:
     broken = replace(_shared("holiday"), timing=Timing(5, 3))
 
     _see(_with_scenario(events=(*FIRST.events, broken)), "The timeline cannot be shown")
+
+
+def test_axis_fits_short_and_long_periods() -> None:
+    """Check the axis labels for periods from one month to fifty years."""
+    assert axis_labels(CALENDAR, 1) == [(0, "Jan 2030")]
+    assert axis_labels(CALENDAR, 12) == [(0, "Jan 2030"), (11, "Dec 2030")]
+    assert [label for _, label in axis_labels(CALENDAR, 120)] == [
+        "2030",
+        "2032",
+        "2034",
+        "2036",
+        "2038",
+    ]
+    assert [label for _, label in axis_labels(CALENDAR, 600)] == [
+        "2030",
+        "2040",
+        "2050",
+        "2060",
+        "2070",
+    ]
+
+
+def test_events_after_the_end_are_marked() -> None:
+    """Check that an event after a short period stays on the timeline with a mark."""
+    short = replace(CONFIG, household=replace(HOUSEHOLD, simulation_months=6))
+    _see(short, "After the simulation")

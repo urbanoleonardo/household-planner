@@ -18,7 +18,8 @@ from app.inputs.editor import replace_event
 from app.inputs.validation import EVENT, HOUSEHOLD, SCENARIO, check
 from app.layout import Shell
 from app.state import AppState
-from household_planner.config import ConfigSet
+from household_planner.calendar import CalendarMonth, SimulationPeriod
+from household_planner.config import CURRENT_MONTH, ConfigSet
 from household_planner.events.base import Timing, TimingReference
 
 CONFIG: ConfigSet = load_inputs()
@@ -215,3 +216,68 @@ def test_link_without_a_field_targets_its_note() -> None:
         assert note.props["tabindex"] == "-1"
 
     _visit(visit, config)
+
+
+def _period(months: int, start: str = "2030-01") -> ConfigSet:
+    household = replace(CONFIG.household, start_month=start, simulation_months=months)
+    return replace(CONFIG, household=household)
+
+
+def test_validation_uses_the_configured_period() -> None:
+    """Check that validation covers the configured length and the given current month."""
+    country = replace(_shared("country"), timing=Timing(0, 12))
+    assert check(_with_event(country, _period(12)), NAMES) == []
+    assert check(_with_event(country, _period(24)), NAMES)
+    broken = replace_at(
+        _with_event(country, _period(24)),
+        ("household", "household", "spending", "shock_max_gbp"),
+        10.0,
+    )
+    assert any(p.area == EVENT for p in check(broken, NAMES, CONFIG))
+
+    holiday = replace(_shared("holiday"), timing=Timing(5, 3))
+    rolling = _with_event(holiday, _period(12, CURRENT_MONTH))
+    (problem,) = check(rolling, NAMES, current_month=CalendarMonth(2031, 1))
+    assert "2031" in problem.message
+
+
+def test_current_month_start_opens_runs_and_saves(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a rolling start is resolved once per loaded set and saved as current."""
+    from app import save_dialog
+    from app.storage import Store
+
+    config = _period(6, CURRENT_MONTH)
+    config = replace(
+        config, household=replace(config.household, scenarios=config.household.scenarios[:1])
+    )
+    state = AppState(config, "Example", n_paths=5, current_month=CalendarMonth(2031, 3))
+    shells: list[Shell] = []
+
+    async def visit() -> None:
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
+            await user.open("/")
+            shell = shells[-1]
+            await user.should_see("Mar 2031 onwards")
+            user.find(marker="Shared setup").click()
+            await user.should_see("Starts in the current month.")
+            await user.should_see("Aug 2031")
+            await user.should_see("6 months")
+            with user:
+                await shell.start_run()
+            assert state.error is None
+            assert state.results[0].period == SimulationPeriod(CalendarMonth(2031, 3), 6)
+            shell.saver.store = Store(tmp_path)
+            monkeypatch.setattr(save_dialog, "local_month", lambda: CalendarMonth(2031, 4))
+            with user:
+                shell.saver.open()
+                shell.saver._save("Rolling", False)
+                assert state.current_month == CalendarMonth(2031, 3)
+                shell.saver.load("Rolling")
+            saved = shell.saver.store.load("Rolling")[0].household
+            assert (saved.start_month, saved.simulation_months) == (CURRENT_MONTH, 6)
+            assert state.current_month == CalendarMonth(2031, 4)
+            await user.should_see("Sep 2031")
+
+    asyncio.run(visit())

@@ -121,11 +121,11 @@ def _links(value: Any) -> Iterator[TimingReference]:
 
 
 def _freezer(
-    template: EventConfig[Any], around: tuple[EventConfig[Any], ...], keep: set[str]
+    template: EventConfig[Any], around: tuple[EventConfig[Any], ...], keep: set[str], months: int
 ) -> Callable[[str, Any], Any]:
     """Return a change that fixes links to absent events at the month they had."""
     try:
-        resolved = editor.resolve(around, None)
+        resolved = editor.resolve(around, None, months)
     except ConfigError:
         resolved = None
 
@@ -193,11 +193,14 @@ def new_event(
         name = f"{label} {count}"
     present = editor.known_events(config, scope)
     event = EventConfig(f"{kind}_{number}", kind, name, template.timing, settings)
-    event = _map(event, _freezer(template, around, {e.id for e in present}))
+    months = config.simulation_months
+    event = _map(event, _freezer(template, around, {e.id for e in present}, months))
     try:
-        editor.resolve((*present, event), scope)
+        editor.resolve((*present, event), scope, months)
     except ConfigError:
-        event = replace(_map(event, _freezer(template, around, set())), timing=Timing(0, None))
+        event = replace(
+            _map(event, _freezer(template, around, set(), months)), timing=Timing(0, None)
+        )
     return event
 
 

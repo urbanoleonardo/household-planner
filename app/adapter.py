@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.outputs import Output, describe_outputs
-from household_planner.calendar import SimulationPeriod
+from household_planner.calendar import CalendarMonth, SimulationPeriod
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
@@ -24,7 +24,6 @@ from household_planner.result import SimulationResult
 
 DEFAULT_PATHS = 50_000
 DEFAULT_SEED = 2026
-HORIZON_MONTHS = 120
 
 
 @dataclass(frozen=True)
@@ -64,11 +63,13 @@ def load_inputs(folder: str | Path | None = None) -> ConfigSet:
     return load_config_set(schema, DEFAULT_CONFIG_FOLDER if folder is None else folder)
 
 
-def _choose(config: ConfigSet, names: Iterable[str] | None) -> tuple[ResolvedScenario, ...]:
+def _choose(
+    config: ConfigSet, names: Iterable[str] | None, current_month: CalendarMonth | None
+) -> tuple[ResolvedScenario, ...]:
     """Resolve the chosen scenarios in the given order."""
     household = config.household
     if names is None:
-        return resolve_scenarios(household)
+        return resolve_scenarios(household, current_month=current_month)
     by_name = {scenario.name: scenario for scenario in household.scenarios}
     chosen = list(names)
     unknown = [name for name in chosen if name not in by_name]
@@ -76,7 +77,8 @@ def _choose(config: ConfigSet, names: Iterable[str] | None) -> tuple[ResolvedSce
         raise ConfigError(f"Unknown scenario '{unknown[0]}'.", unknown[0])
     if len(set(chosen)) != len(chosen):
         raise ConfigError("Each scenario can be chosen only once.")
-    return resolve_scenarios(replace(household, scenarios=tuple(by_name[n] for n in chosen)))
+    chosen_only = replace(household, scenarios=tuple(by_name[n] for n in chosen))
+    return resolve_scenarios(chosen_only, current_month=current_month)
 
 
 def _run(
@@ -84,13 +86,14 @@ def _run(
     market: MarketPriors,
     n_paths: int,
     seed: int,
-    months: int,
+    months: int | None,
 ) -> Iterator[ScenarioResult]:
     """Simulate the scenarios one at a time."""
     for scenario in scenarios:
-        result = run_10y_sim(scenario, market, n_paths=n_paths, months=months, seed=seed)
-        period = SimulationPeriod(scenario.calendar.start, months)
-        yield ScenarioResult(result, describe_outputs(result, scenario, market, months), period)
+        length = scenario.simulation_months if months is None else months
+        result = run_10y_sim(scenario, market, n_paths=n_paths, months=length, seed=seed)
+        period = SimulationPeriod(scenario.calendar.start, length)
+        yield ScenarioResult(result, describe_outputs(result, scenario, market, length), period)
 
 
 def run_scenarios(
@@ -99,7 +102,8 @@ def run_scenarios(
     *,
     n_paths: int = DEFAULT_PATHS,
     seed: int = DEFAULT_SEED,
-    months: int = HORIZON_MONTHS,
+    months: int | None = None,
+    current_month: CalendarMonth | None = None,
 ) -> Iterator[ScenarioResult]:
     """Simulate chosen scenarios with one seed and path count.
 
@@ -110,7 +114,8 @@ def run_scenarios(
         scenario_names: Names of the scenarios to run, in order, or `None` for all of them.
         n_paths: Number of simulated paths per scenario.
         seed: Seed for the random draws of every scenario.
-        months: Number of simulated months.
+        months: Number of simulated months. Defaults to the configured length.
+        current_month: The month a current-month start resolves to.
 
     Returns:
         An iterator that yields each scenario's result as it finishes.
@@ -119,4 +124,5 @@ def run_scenarios(
         ConfigError: If a name is unknown or repeated, or a scenario is invalid. Errors found
             during a run are raised when its result is requested.
     """
-    return _run(_choose(config, scenario_names), config.market, n_paths, seed, months)
+    scenarios = _choose(config, scenario_names, current_month)
+    return _run(scenarios, config.market, n_paths, seed, months)

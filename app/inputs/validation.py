@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
-from app.adapter import HORIZON_MONTHS
 from app.edits import Path, value_at
 from app.inputs import editor
 from app.inputs.fields import (
@@ -25,7 +24,7 @@ from app.inputs.fields import (
 from app.inputs.form import month_label
 from app.inputs.household import FORMS, ON_RESET_ALL, EditableForm
 from app.style import box, text
-from household_planner.calendar import Calendar
+from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
     ConfigError,
     ConfigSet,
@@ -265,10 +264,10 @@ def _path(root: Any, key: str | None) -> Path | None:
 class _Checker:
     """Gathers the problems of one config set."""
 
-    def __init__(self, config: ConfigSet) -> None:
+    def __init__(self, config: ConfigSet, current_month: CalendarMonth | None = None) -> None:
         self.config = config
         self.household = config.household
-        self.calendar = editor.calendar_of(self.household)
+        self.calendar = editor.calendar_of(self.household, current_month)
         self.found: dict[tuple[Any, ...], Problem] = {}
 
     def add(self, problem: Problem) -> None:
@@ -320,7 +319,10 @@ def _scope_of(household: EventHousehold, scenario: str, event_id: str) -> str | 
 
 
 def check(
-    config: ConfigSet, names: Iterable[str], baseline: ConfigSet | None = None
+    config: ConfigSet,
+    names: Iterable[str],
+    baseline: ConfigSet | None = None,
+    current_month: CalendarMonth | None = None,
 ) -> list[Problem]:
     """Return the problems that stop the named scenarios from running.
 
@@ -328,9 +330,10 @@ def check(
         config: The inputs to check.
         names: Names of the scenarios to check.
         baseline: Loaded inputs used to merge events while the household is invalid.
+        current_month: The month a current-month start resolves to.
     """
     names = set(names)
-    checker = _Checker(config)
+    checker = _Checker(config, current_month)
     fallback = (baseline or config).household.household
     household = config.household
     checker.limits(None, HOUSEHOLD, household.household)
@@ -352,11 +355,17 @@ def check(
             continue
         try:
             if shared_ok:
-                (resolved,) = resolve_scenarios(replace(household, scenarios=(scenario,)))
+                (resolved,) = resolve_scenarios(
+                    replace(household, scenarios=(scenario,)), current_month=checker.calendar.start
+                )
             else:
                 events = editor.events_of(replace(household, household=fallback), scenario.name)
                 resolved = ResolvedScenario(
-                    scenario.name, household.household, events, checker.calendar
+                    scenario.name,
+                    household.household,
+                    events,
+                    checker.calendar,
+                    household.simulation_months,
                 )
         except ConfigError as error:
             key = (error.key or "").split("[")[0].split(".")[0]
@@ -373,7 +382,7 @@ def check(
                 scenario.name, "Country", "A country event is required for every scenario."
             )
         try:
-            resolved.view(HORIZON_MONTHS)
+            resolved.view(resolved.simulation_months)
         except ConfigError as caught:
             error = _located(caught)
             event = next((e for e in resolved.events if e.id == error.event_id), None)
@@ -426,7 +435,7 @@ class Validation:
     def _entry_problems(self, names: tuple[str, ...]) -> list[Problem]:
         config = self.shell.state.config
         assert config is not None
-        checker = _Checker(config)
+        checker = _Checker(config, self.shell.state.current_month)
         for (key, path), (_, message) in self._entries.items():
             scope, area, event_id = self._owner(key)
             if scope is not None and scope not in names:
@@ -468,9 +477,9 @@ class Validation:
         if state.config is None:
             return []
         self._remember_entries()
-        marker = (state.config, names)
+        marker = (state.config, names, state.current_month)
         if self._checked != marker:
-            self._cached = check(state.config, names, state.baseline)
+            self._cached = check(state.config, names, state.baseline, state.current_month)
             self._checked = marker
         found = {problem.location: problem for problem in self._entry_problems(names)}
         for problem in self._cached:

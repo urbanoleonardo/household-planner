@@ -10,7 +10,6 @@ from weakref import WeakKeyDictionary
 
 from nicegui import ui
 
-from app.adapter import HORIZON_MONTHS
 from app.edits import Path, replace_at, value_at
 from app.inputs.fields import (
     END_FIELDS,
@@ -25,10 +24,10 @@ from app.inputs.form import month_label
 from app.inputs.household import KEEP_IN_PLACE, ON_RESET_ALL, EditableForm
 from app.style import box, button, text
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
-from household_planner.config import ConfigError, EventHousehold, parse_start_month
+from household_planner.config import ConfigError, EventHousehold
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, TimingReference
-from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+from household_planner.events.scenario import ResolvedScenario, resolve_period, resolve_scenarios
 from household_planner.events.timing import ResolvedEvents, resolve_timing
 
 if TYPE_CHECKING:
@@ -60,9 +59,9 @@ setTimeout(() => {
 """
 
 
-def calendar_of(config: EventHousehold) -> Calendar:
+def calendar_of(config: EventHousehold, current_month: CalendarMonth | None = None) -> Calendar:
     """Return the calendar of a household's inputs."""
-    return Calendar(CalendarMonth(*parse_start_month(config.start_month)))
+    return Calendar(resolve_period(config, current_month=current_month).start)
 
 
 def timing_source(state: AppState) -> EventHousehold:
@@ -89,7 +88,7 @@ def known_events(config: EventHousehold, scenario: str | None) -> tuple[EventCon
 
 
 def resolve(
-    events: tuple[EventConfig[Any], ...], scenario: str | None, horizon: int = HORIZON_MONTHS
+    events: tuple[EventConfig[Any], ...], scenario: str | None, horizon: int
 ) -> ResolvedEvents:
     """Resolve the timing of events with the engine."""
     for event in events:
@@ -321,7 +320,8 @@ class _Editor:
         self.readonly = readonly
         state = shell.state
         assert state.config is not None and state.baseline is not None
-        self.calendar = calendar_of(state.config.household)
+        self.period = state.period
+        self.calendar = Calendar(self.period.start)
         origin = ORIGINS.get(shell, {}).get(state.selected, state.selected)
         loaded = _own_events(state.baseline.household, origin)
         baseline = next((e for e in loaded if e.id == event.id), event)
@@ -342,6 +342,11 @@ class _Editor:
                     "hp-note",
                 )
             self._problem = text("", "hp-timeline-error").props("role=alert")
+            self._late = text(
+                f"This event starts after the simulation ends in {month_label(self.period.end)}, "
+                "so it has no effect on the results.",
+                "hp-note",
+            ).mark("after-end")
             self._milestones = box("hp-card")
             self.form = _EventForm(self, baseline, event)
             self._milestones.move(target_index=-1)
@@ -355,7 +360,7 @@ class _Editor:
 
     def _resolved(self) -> ResolvedEvents | None:
         try:
-            return resolve(self._events(), self.shell.state.selected)
+            return resolve(self._events(), self.shell.state.selected, self.period.months)
         except ConfigError:
             return None
 
@@ -419,9 +424,10 @@ class _Editor:
             source.household,
             events,
             self.calendar,
+            self.period.months,
         )
         try:
-            scenario.view(HORIZON_MONTHS)
+            scenario.view(self.period.months)
         except ConfigError as error:
             if error.event_id in (None, self.event.id):
                 return describe(error, events)
@@ -432,6 +438,8 @@ class _Editor:
         problem = self._check()
         self._problem.set_text(problem)
         self._problem.set_visibility(bool(problem))
+        start = self.start()
+        self._late.set_visibility(start is not None and start >= self.period.months)
         if not self.readonly:
             if self.shell.state.edited:
                 self._reset_all.props(remove="disabled")

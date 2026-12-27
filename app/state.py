@@ -7,7 +7,9 @@ from typing import Any
 
 from app.adapter import DEFAULT_PATHS, DEFAULT_SEED, ScenarioResult
 from app.style import CB_SOFT
+from household_planner.calendar import CalendarMonth, SimulationPeriod, local_month
 from household_planner.config import ConfigSet
+from household_planner.events.scenario import resolve_period
 
 
 @dataclass
@@ -31,6 +33,7 @@ class AppState:
         baseline: The config set as loaded, which Reset all edits restores.
         ran_with: The config set that produced `results`.
         open_sections: Whether each input section was left open.
+        current_month: The month a current-month start resolves to for the loaded set.
     """
 
     config: ConfigSet | None
@@ -49,6 +52,7 @@ class AppState:
     baseline: ConfigSet | None = None
     ran_with: ConfigSet | None = None
     open_sections: dict[str, bool] = field(default_factory=dict)
+    current_month: CalendarMonth = field(default_factory=local_month)
 
     def __post_init__(self) -> None:
         if self.baseline is None:
@@ -65,6 +69,12 @@ class AppState:
         if self.config is None:
             return ()
         return tuple(scenario.name for scenario in self.config.household.scenarios)
+
+    @property
+    def period(self) -> SimulationPeriod:
+        """The simulation period of the current inputs."""
+        assert self.config is not None
+        return resolve_period(self.config.household, current_month=self.current_month)
 
     @property
     def edited(self) -> bool:
