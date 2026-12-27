@@ -1,6 +1,6 @@
 # Linked growth for pay and spending
 
-Status: proposed. This note needs the user's approval before the change merges.
+Status: accepted.
 
 ## Rule
 
@@ -88,7 +88,9 @@ Configs without the setting are unchanged. With it, removing the upward drift in
 raises wealth, and the width of the outcome range changes little.
 
 On the synthetic example configs, with 50,000 paths, 120 months, and seed 2026, every spending
-item follows CPI with no margin and personal variation is off. The partner's salary stays flat.
+item follows CPI with no margin and personal variation is off. The partner's job uses
+`growth: {mode: fixed, rate: 0.0}`, which keeps that salary flat and pays the partner's bonus at
+target. The primary earner's bonus is also paid at target.
 
 | Scenario | Baseline `y10_p50` | Fixed raise at today's mean | CPI plus 1% |
 | --- | --- | --- | --- |
