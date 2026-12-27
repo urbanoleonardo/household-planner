@@ -89,6 +89,15 @@ appear in several scenarios, or more than once in one scenario, with different c
 - **Inputs:** an event's timing and config, and the household's current state.
 - **Outputs:** the event's effects on the household's income, spending, assets, and debts.
 
+C12 introduces the primitives. Afterwards, each primitive file has its own owner:
+
+| File | Later owner |
+| --- | --- |
+| `events/job.py` | C2 Tax and pension |
+| `events/child.py` | C3 Childcare and spending |
+| `events/spending_goal.py` | C3 Childcare and spending |
+| `events/housing.py` | C4 Mortgage and housing |
+
 ## Household-specific inputs
 
 ### `src/household_planner/config.py`
