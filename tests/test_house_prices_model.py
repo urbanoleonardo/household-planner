@@ -22,7 +22,6 @@ from household_planner.house_prices_model import (
     backtest,
     backtest_checks,
     blend_prior,
-    crps,
     evidence_strength,
     fit_house_prices,
     fixed_assumption_paths,
@@ -130,11 +129,6 @@ def test_simulation_matches_its_parameters() -> None:
     assert paths[-1].std() == pytest.approx(0.05 / np.sqrt(0.75), rel=0.03)
 
 
-def test_crps_matches_a_known_value() -> None:
-    """Check the forecast score on a two-point sample."""
-    assert crps(np.array([0.0, 2.0]), 1.0) == pytest.approx(0.5)
-
-
 def test_predictive_checks_flag_a_wrong_model() -> None:
     """Check that a model with far too little spread fails the spread check."""
     rates = _synthetic(30, seed=7)
@@ -148,18 +142,19 @@ def test_predictive_checks_flag_a_wrong_model() -> None:
 def test_backtest_scores_every_benchmark() -> None:
     """Check that the backtest scores the model and each benchmark."""
     fixed = fixed_assumption_paths(PRIORS, 5, 300, seed=10)
-    result = backtest(
+    result, errors = backtest(
         _synthetic(25, seed=11),
         lambda p, s: fit_ar1(p, HOUSE_PRICE_PRIOR, 300, s),
         fixed,
         12,
         300,
     )
-    names = [check.name for check in backtest_checks(result)]
+    names = [check.name for check in backtest_checks(result, errors)]
 
     assert fixed.shape == (5, 300)
-    assert result.ranks.size == 15
-    assert result.decade[1] == 6
+    assert result.forecasts == 15
+    assert result.long_coverage[1] == 6
+    assert set(errors) == set(result.scores)
     assert "Spread across the forecast distribution" in names
     assert "10-year coverage" in names
     with pytest.raises(ValueError):

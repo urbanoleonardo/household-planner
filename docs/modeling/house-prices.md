@@ -50,8 +50,8 @@ start later use their full history.
 The shock prior carries the weight of four years of data. For blended series the persistence
 prior has a spread of 0.20. The priors were set before validation and were not tuned to it.
 
-Before fitting, 95% of prior draws give a mean of -3.44% to 7.22%, persistence of 0.09 to 0.85,
-a shock of 3.13% to 9.90%, and one-year real growth of -12.78% to 16.82%.
+Before fitting, 95% of prior draws give a mean of -3.04% to 7.33%, persistence of 0.11 to 0.84,
+a shock of 3.16% to 10.27%, and one-year real growth of -13.48% to 16.89%.
 
 ## Worked examples
 
@@ -98,8 +98,8 @@ model's one-year error is 14% smaller than the random walk's here.
 
 These checks pass: the prior check, parameter recovery, spread, largest yearly jump,
 persistence, the 1-, 5-, and 10-year medians, the 1- and 5-year widths, the backtest against
-the historical distribution, 80% interval coverage (19 of 20), and 10-year coverage (11 of 11
-overlapping windows).
+the historical distribution, and 80% interval coverage (19 of 20). At 10 years, 11 of 11
+overlapping windows fell inside the 80% interval, which is reported only.
 
 Three checks fail and one warns:
 
