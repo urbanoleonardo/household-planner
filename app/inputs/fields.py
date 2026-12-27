@@ -1,0 +1,443 @@
+"""Labels, units, groups, limits, and visibility rules of the app's input fields."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, fields, replace
+from enum import StrEnum
+from typing import Any
+
+from household_planner import config
+from household_planner.events.base import Timing
+from household_planner.events.child import ChildConfig, ParentalLeave
+from household_planner.events.country import CountryConfig
+from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
+from household_planner.events.job import IncomeCap, JobConfig
+from household_planner.events.spending_goal import SpendingGoalConfig
+from household_planner.jurisdictions import JURISDICTIONS
+
+
+class Kind(StrEnum):
+    """How a field's value is entered."""
+
+    NUMBER = "number"
+    RATE = "rate"
+    MONTH = "month"
+    OFFSET = "offset"
+    AGE = "age"
+    MONTH_OF_YEAR = "month_of_year"
+    SWITCH = "switch"
+    TEXT = "text"
+    CHOICE = "choice"
+    MEMBER = "member"
+    SECTION = "section"
+
+
+@dataclass(frozen=True)
+class FieldDef:
+    """How one config field appears in a form.
+
+    Attributes:
+        label: Label for display.
+        kind: How the value is entered.
+        unit: Unit shown with the field.
+        group: Name of the group holding the field.
+        low: Lowest allowed value, in config units.
+        high: Highest allowed value, in config units.
+        above: Value that the field must exceed, in config units.
+        choices: Allowed values and their labels.
+        visible: Whether the field applies, given the config object that holds it.
+        items: Labels of the entries of a tuple field. `{n}` numbers any further entries.
+        readonly: Whether the field is shown without editing.
+    """
+
+    label: str
+    kind: Kind
+    unit: str
+    group: str = ""
+    low: float | None = None
+    high: float | None = None
+    above: float | None = None
+    choices: tuple[tuple[str, str], ...] = ()
+    visible: Callable[[Any], bool] | None = None
+    items: tuple[str, ...] = ("{n}",)
+    readonly: bool = False
+
+    def item_label(self, index: int) -> str:
+        """Return the label of one entry of a tuple field."""
+        if index < len(self.items) and "{n}" not in self.items[index]:
+            return f"{self.label}, {self.items[index]}"
+        return f"{self.label}, {self.items[-1].format(n=index + 1)}"
+
+
+def _money(label: str, unit: str = "£", **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.NUMBER, unit, **({"low": 0} | kw))
+
+
+def _monthly(label: str, **kw: Any) -> FieldDef:
+    return _money(label, "£ per month", **kw)
+
+
+def _rate(label: str, unit: str = "% per year", **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.RATE, unit, **kw)
+
+
+def _share(label: str, unit: str = "% of salary", **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.RATE, unit, **({"low": 0, "high": 1} | kw))
+
+
+def _spread(label: str, unit: str = "% per year", **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.RATE, unit, low=0, **kw)
+
+
+def _count(label: str, unit: str = "months", **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.NUMBER, unit, **({"low": 0} | kw))
+
+
+def _factor(label: str, unit: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.NUMBER, unit, **kw)
+
+
+def _month(label: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.MONTH, "calendar month", **kw)
+
+
+def _offset(label: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.OFFSET, "calendar month", low=0, **kw)
+
+
+def _age(label: str) -> FieldDef:
+    return FieldDef(label, Kind.AGE, "months old", low=0)
+
+
+def _yearly(label: str) -> FieldDef:
+    return FieldDef(label, Kind.MONTH_OF_YEAR, "month of each year", low=0, high=11)
+
+
+def _switch(label: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.SWITCH, "on or off", **kw)
+
+
+def _choice(label: str, choices: Mapping[str, str], **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.CHOICE, "choice", choices=tuple(choices.items()), **kw)
+
+
+_MEMBER = FieldDef("Member", Kind.MEMBER, "household member")
+
+
+def _section(label: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.SECTION, "", **kw)
+
+
+_BOUNDS = ("low", "high")
+
+
+def _full(job: JobConfig) -> bool:
+    return job.pay_rules == "full"
+
+
+_DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
+    config.StartingHousehold: {
+        "Members": {"members": _section("Members", items=("Member {n}",))},
+        "Starting balances": {"starting_balances": _section("Starting balances")},
+        "Monthly spending": {"spending": _section("Monthly spending")},
+        "Mortgage": {"mortgage": _section("Mortgage")},
+        "Emergency fund": {"emergency_fund": _section("Emergency fund")},
+        "Estate charge": {"estate_charge": _section("Estate charge")},
+    },
+    config.MemberConfig: {
+        "": {
+            "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
+            "name": FieldDef("Name", Kind.TEXT, "text"),
+            "pension_gbp": _money("Pension balance"),
+        }
+    },
+    config.LiquidBalances: {"": {"cash_gbp": _money("Cash"), "isa_gbp": _money("ISA")}},
+    config.SpendingConfig: {
+        "": {
+            "living_monthly_gbp": _monthly("Living costs"),
+            "fixed_bills_monthly_gbp": _monthly("Fixed bills"),
+            "discretionary_monthly_gbp": _monthly("Discretionary spending"),
+            "living_floor_monthly_gbp": _monthly("Lowest living costs"),
+            "living_noise_std_gbp": _monthly("Living cost spread"),
+            "shock_annual_probability": _spread("Chance of a one-off cost"),
+            "shock_min_gbp": _money("Smallest one-off cost"),
+            "shock_max_gbp": _money("Largest one-off cost"),
+        }
+    },
+    config.LoanConfig: {
+        "": {
+            "purchase_price_gbp": _money("Purchase price", above=0),
+            "current_balance_gbp": _money("Outstanding balance"),
+            "initial_rate": _rate("Interest rate", low=0),
+            "remaining_months": _count("Remaining term", above=0),
+            "monthly_payment_gbp": _monthly("Monthly payment"),
+        }
+    },
+    config.EmergencyFundConfig: {
+        "": {
+            "initial_target_gbp": _money("Initial target"),
+            "later_target_gbp": _money("Later target"),
+            "switch_month": _month("Later target from", low=0),
+            "cash_stress_threshold_gbp": _money("Cash stress below"),
+        }
+    },
+    config.EstateChargeSettings: {
+        "": {
+            "initial_monthly_gbp": _monthly("Monthly charge"),
+            "index_type": _choice(
+                "Rises with", {"rpi": "RPI", "cpi": "CPI", "fixed_pct": "A fixed rate"}
+            ),
+            "fixed_annual_pct": _rate(
+                "Fixed annual rise", visible=lambda c: c.index_type == "fixed_pct"
+            ),
+            "annual_reset_month": _yearly("Resets in"),
+        }
+    },
+    config.MarketPriors: {
+        "Inflation": {
+            "cpi_path": _rate("CPI inflation", items=("year {n}",)),
+            "cpi_std": _spread("CPI spread"),
+            "cpi_bounds": _rate("CPI limit", items=_BOUNDS),
+            "rpi_wedge_pre_reform": _rate("RPI above CPI before reform"),
+            "rpi_wedge_post_reform": _rate("RPI above CPI after reform"),
+            "rpi_reform_month_offset": _month("RPI reform"),
+        },
+        "Housing and mortgage": {
+            "remortgage_valuation_mean": _factor("Home value at remortgage", "× purchase price"),
+            "remortgage_valuation_std": _factor("Home value spread", "× purchase price", low=0),
+            "remortgage_valuation_bounds": _factor(
+                "Home value limit", "× purchase price", items=_BOUNDS
+            ),
+            "home_value_growth_mean": _factor("Yearly home value growth", "× previous year"),
+            "home_value_growth_std": _factor("Home value growth spread", "× previous year", low=0),
+            "home_value_growth_bounds": _factor(
+                "Home value growth limit", "× previous year", items=_BOUNDS
+            ),
+            "mortgage_rate_triangle": _rate(
+                "Remortgage rate", items=("low", "most likely", "high")
+            ),
+            "mortgage_rate_mapping_slope": _factor("Remortgage rate sensitivity", "slope"),
+            "mortgage_rate_mapping_bounds": _factor(
+                "Remortgage rate position", "0 to 1", low=0, high=1, items=_BOUNDS
+            ),
+            "mortgage_rate_bounds": _rate("Remortgage rate limit", items=_BOUNDS),
+            "min_remaining_term_months": _count("Shortest remaining term", above=0),
+            "ltv_report_threshold": _rate("Reported LTV threshold", "% LTV"),
+        },
+        "Cash savings": {
+            "central_bank_rate_initial": _rate("Central bank rate"),
+            "cash_isa_tracker_spread": _rate("Cash ISA spread"),
+            "cash_isa_rate_floor": _rate("Lowest cash ISA rate"),
+        },
+        "Investments": {
+            "isa_return_mean": _rate("ISA return"),
+            "isa_return_std": _spread("ISA return spread"),
+            "isa_tail_df": _count("ISA return tail thickness", "degrees of freedom", above=2),
+            "isa_macro_loading": _factor("ISA response to the macro shock", "factor"),
+            "pension_return_mean": _rate("Pension return"),
+            "pension_return_std": _spread("Pension return spread"),
+            "macro_correlation": _factor("Macro correlation", "correlation", low=-1, high=1),
+        },
+        "Pay and bills": {
+            "spillover_tax_rate": _share("Tax on bonus and RSUs", "%"),
+            "rsu_value_multiplier_mean": _factor("RSU value at vesting", "× grant"),
+            "rsu_value_multiplier_std": _factor("RSU value spread", "× grant", low=0),
+            "rsu_value_multiplier_bounds": _factor("RSU value limit", "× grant", items=_BOUNDS),
+            "fixed_bills_cpi_multiplier": _factor("Bill growth", "× CPI"),
+            "weeks_per_month": _factor("Weeks in a month", "weeks", above=0),
+        },
+    },
+    Timing: {"Timing": {"start": _month("Starts"), "end": _month("Ends")}},
+    CountryConfig: {
+        "Country rules": {
+            "jurisdiction": _choice("Country", {key: key.upper() for key in JURISDICTIONS})
+        }
+    },
+    JobConfig: {
+        "Pay": {
+            "member": _MEMBER,
+            "base_salary_gbp": _money("Base salary", "£ per year"),
+            "salary_growth_mean": _rate("Salary growth", visible=_full),
+            "salary_growth_std": _spread("Salary growth spread", visible=_full),
+        },
+        "Bonus": {
+            "bonus_target_pct": _rate("Target bonus", "% of salary", low=0),
+            "bonus_std": _spread("Bonus spread", "% of salary"),
+            "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0),
+            "bonus_month_of_year": _yearly("Bonus paid in"),
+            "bonus_net_share": _share(
+                "Bonus kept after tax", "% of bonus", visible=lambda j: not _full(j)
+            ),
+        },
+        "Pension": {
+            "employee_pension_pct": _share("Employee contribution"),
+            "employer_pension_pct": _share("Employer contribution"),
+            "salary_sacrifice": _switch("Salary sacrifice"),
+        },
+        "Income cap": {"income_cap": _section("Income cap", visible=_full)},
+        "Parental leave": {"paid_parental_leave_weeks": _count("Fully paid leave", "weeks")},
+        "RSUs": {
+            "rsu_total_usd": _money("Total grant", "US$", visible=_full),
+            "rsu_vest_years": _count("Vesting period", "years", visible=_full),
+            "rsu_cliff_months": _count("Cliff", visible=_full),
+            "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0, visible=_full),
+        },
+        "Advanced": {
+            "pay_rules": _choice(
+                "Pay rules", {"full": "Full", "flat_salary": "Flat salary (no growth or RSUs)"}
+            )
+        },
+    },
+    IncomeCap: {
+        "": {
+            "enabled": _switch("Hold income at a cap with extra pension payments"),
+            "cap_gbp": _money("Annual income cap", "£ per year", visible=lambda cap: cap.enabled),
+            "end": _month("Cap stops", visible=lambda cap: cap.enabled),
+        }
+    },
+    ChildConfig: {
+        "Parental leave": {"parental_leave": _section("Parental leave", items=("Leave {n}",))},
+        "Childcare": {
+            "childcare_start_age_months": _age("Starts at age"),
+            "childcare_end_age_months": _age("Ends at age"),
+            "childcare_early_monthly_gbp": _monthly("Early fee"),
+            "childcare_late_monthly_gbp": _monthly("Later fee"),
+            "childcare_fee_change_age_months": _age("Later fee from age"),
+            "childcare_support_monthly_gbp": _monthly("Support while an income cap is on"),
+        },
+        "Later costs and savings": {
+            "after_childcare_monthly_gbp": _monthly("Costs after childcare"),
+            "savings_start_age_months": _age("Savings start at age"),
+            "savings_monthly_gbp": _monthly("Child savings"),
+        },
+    },
+    ParentalLeave: {
+        "": {
+            "member": _MEMBER,
+            "months": _count("Length"),
+            "unpaid_monthly_pay_gbp": _monthly("Pay after paid leave"),
+        }
+    },
+    SpendingGoalConfig: {
+        "Spending goal": {
+            "kind": _choice(
+                "How the money is used",
+                {"outflow": "Spent each month", "reserve": "Saved toward a target"},
+            ),
+            "monthly_gbp": _monthly("Monthly amount"),
+            "target_gbp": _money("Target balance", visible=lambda g: g.kind == "reserve"),
+        }
+    },
+    HousingConfig: {
+        "Remortgage": {"remortgage": _section("Remortgage")},
+        "Future home budget": {"goal": _section("Future home budget")},
+    },
+    RemortgageConfig: {
+        "": {
+            "offset_months": _offset("First remortgage"),
+            "ltv_pot_monthly_gbp": _monthly("Saving before remortgage"),
+            "target_ltv": _share("Target loan-to-value", "% LTV"),
+            "interval_months": _count("Refinance every", above=0),
+            "ltv_mode": _choice(
+                "Lump-sum paydown",
+                {
+                    "lump_always": "Always pay down to the target",
+                    "lump_if_under_trigger": "Only if the paydown is small",
+                },
+            ),
+            "lump_trigger_gbp": _money(
+                "Largest paydown", visible=lambda r: r.ltv_mode == "lump_if_under_trigger"
+            ),
+        }
+    },
+    HousingGoalConfig: {
+        "": {
+            "max_monthly_mortgage_gbp": _monthly("Largest monthly payment"),
+            "mortgage_term_months": _count("New mortgage term", above=0),
+            "contingency_gbp": _money("Cash held back"),
+            "move_fees_gbp": _money("Moving fees"),
+            "report_offsets_months": _offset("Budget check", items=("check {n}",)),
+        }
+    },
+}
+
+FIELDS: Mapping[type, Mapping[str, FieldDef]] = {
+    cls: {
+        name: replace(definition, group=group)
+        for group, entries in groups.items()
+        for name, definition in entries.items()
+    }
+    for cls, groups in _DEFINITIONS.items()
+}
+"""The definition of each known field, by config dataclass and field name."""
+
+COLLAPSED_GROUPS = frozenset({"Estate charge", "RSUs", "Advanced"})
+"""Groups that start collapsed."""
+
+OTHER_GROUP = "Other settings"
+
+_WORDS = {"cpi": "CPI", "rpi": "RPI", "isa": "ISA", "ltv": "LTV", "rsu": "RSU", "id": "Id"}
+_SUFFIXES: tuple[tuple[str, Kind, str], ...] = (
+    ("_monthly_gbp", Kind.NUMBER, "£ per month"),
+    ("_gbp", Kind.NUMBER, "£"),
+    ("_usd", Kind.NUMBER, "US$"),
+    ("_pct", Kind.RATE, "%"),
+    ("_rate", Kind.RATE, "%"),
+    ("_months", Kind.NUMBER, "months"),
+    ("_years", Kind.NUMBER, "years"),
+    ("_weeks", Kind.NUMBER, "weeks"),
+)
+
+
+def readable(name: str) -> str:
+    """Turn a config key into a readable label."""
+    words = [_WORDS.get(word, word) for word in name.split("_") if word]
+    if not words:
+        return name
+    first = words[0]
+    return " ".join([first[:1].upper() + first[1:], *words[1:]])
+
+
+def _fallback(name: str, value: Any) -> FieldDef:
+    """Describe a field that has no definition."""
+    sample = value[0] if isinstance(value, tuple) and value else value
+    if isinstance(sample, bool):
+        return FieldDef(readable(name), Kind.SWITCH, "on or off")
+    if isinstance(sample, str):
+        return FieldDef(readable(name), Kind.TEXT, "text")
+    for suffix, kind, unit in _SUFFIXES:
+        if name.endswith(suffix):
+            return FieldDef(readable(name.removesuffix(suffix)), kind, unit)
+    if isinstance(sample, int | float):
+        return FieldDef(readable(name), Kind.NUMBER, "number")
+    return FieldDef(readable(name), Kind.SECTION, "")
+
+
+def field_def(owner: Any, name: str) -> FieldDef:
+    """Return the definition of a field of a config object, or a readable fallback."""
+    known = FIELDS.get(type(owner), {}).get(name)
+    return known if known is not None else _fallback(name, getattr(owner, name))
+
+
+def field_names(owner: Any) -> tuple[str, ...]:
+    """Return a config object's field names, defined ones first in definition order."""
+    names = [f.name for f in fields(owner)]
+    known = [name for name in FIELDS.get(type(owner), {}) if name in names]
+    return (*known, *(name for name in names if name not in known))
+
+
+def is_visible(definition: FieldDef, owner: Any) -> bool:
+    """Return whether a field applies to its config object."""
+    return definition.visible is None or definition.visible(owner)
+
+
+def limit_problem(definition: FieldDef, value: float) -> tuple[str, float] | None:
+    """Return the broken limit of a value as a phrase and the limit, or `None`."""
+    if definition.above is not None and value <= definition.above:
+        return "Must be above", definition.above
+    if definition.low is not None and value < definition.low:
+        return "Must be at least", definition.low
+    if definition.high is not None and value > definition.high:
+        return "Must be at most", definition.high
+    return None
