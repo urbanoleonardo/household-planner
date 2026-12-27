@@ -18,7 +18,7 @@ from typing import Any
 import yaml
 
 from app.adapter import ScenarioResult, load_inputs
-from app.outputs import BASIS_HEADINGS, Basis
+from app.outputs import BASIS_HEADINGS, Basis, group_heading
 from household_planner.config import ConfigError, ConfigSet
 from household_planner.config_io import (
     REPOSITORY_ROOT,
@@ -202,12 +202,13 @@ def results_csv(results: Iterable[ScenarioResult]) -> str:
     """Return results as CSV with one row per scenario and output."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(["scenario", "output", "label", "basis", "value", "unit"])
+    writer.writerow(["scenario", "output", "group", "label", "basis", "value", "unit"])
     for run in results:
         for output in run.outputs:
             unit = "%" if output.basis is Basis.PERCENTAGE else "GBP"
             value = "" if output.value is None else output.value
-            writer.writerow(
-                [run.name, output.key, output.label, BASIS_HEADINGS[output.basis], value, unit]
-            )
+            heading, note = group_heading(output)
+            group = f"{heading} ({note})"
+            basis = BASIS_HEADINGS[output.basis]
+            writer.writerow([run.name, output.key, group, output.label, basis, value, unit])
     return out.getvalue()

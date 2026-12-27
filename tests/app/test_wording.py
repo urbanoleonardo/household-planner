@@ -1,6 +1,8 @@
 """Tests for the plainer wording of results and inputs."""
 
 import asyncio
+import csv
+import io
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -23,6 +25,7 @@ from app.results.charts import Series
 from app.results.table import row_label
 from app.run import SIZES
 from app.state import AppState
+from app.storage import results_csv
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import ConfigSet, Override
 
@@ -306,3 +309,13 @@ def test_home_value_growth_is_a_percentage(config: ConfigSet) -> None:
         assert form.value.home_value_growth_mean == 0.99
 
     _form(config.market, check)
+
+
+def test_csv_keeps_the_group_context(runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that each exported result names its group."""
+    rows = {row["output"]: row for row in csv.DictReader(io.StringIO(results_csv(runs[:1])))}
+
+    assert rows["y10_p50"]["group"] == "Typical outcome in Dec 2039 (median, today's money)"
+    assert rows["y10_p10"]["group"] == "How far total wealth could swing (today's money)"
+    assert rows["pmt_p50"]["group"] == "Typical housing costs and budget (median)"
+    assert rows["crunch_pct"]["group"] == "Risks and chances (share of simulated futures)"
