@@ -84,12 +84,15 @@ def test_bills_add_estate_charge_only_when_on(priors: MarketPriors) -> None:
 
 def test_living_adds_cpi_and_noise(priors: MarketPriors) -> None:
     """Check that living costs carry forward with CPI and noise."""
-    spending = _spending(priors)
+    draws = DrawSource(SEED, N_PATHS)
+    spending = Spending(CONFIG, ESTATE, priors, draws, N_PATHS, False)
     reference = DrawSource(SEED, N_PATHS)
     first = 1000.0 * 1.01 + reference.normal("spending.living", 0.0, 50.0)
+    reference.set_month(1)
     second = first * 1.01 + reference.normal("spending.living", 0.0, 50.0)
 
     np.testing.assert_allclose(spending.living(_inflation()), first)
+    draws.set_month(1)
     np.testing.assert_allclose(spending.living(_inflation()), second)
 
 

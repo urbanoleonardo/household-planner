@@ -125,6 +125,7 @@ class JobInstance:
         self._config = event.config
         self._start = event.timing.start
         self._run = run
+        self._draws = run.draws.for_member(event.config.member)
         self._n_paths = n_paths
         self._cap_end = cap_end
         self._gross = np.full(n_paths, event.config.base_salary_gbp)
@@ -141,7 +142,7 @@ class JobInstance:
         elapsed = month.month - self._start
         if phase is Phase.PAY_GROWTH:
             if config.pay_rules == "full" and elapsed > 0 and elapsed % 12 == 0:
-                self._gross *= 1.0 + self._run.draws.normal(
+                self._gross *= 1.0 + self._draws.normal(
                     "job.salary_growth", config.salary_growth_mean, config.salary_growth_std
                 )
         elif phase is Phase.PLANS:
@@ -157,7 +158,7 @@ class JobInstance:
         """Draw the bonus as a share of salary."""
         config = self._config
         return np.clip(
-            self._run.draws.normal("job.bonus", config.bonus_target_pct, config.bonus_std),
+            self._draws.normal("job.bonus", config.bonus_target_pct, config.bonus_std),
             0.0,
             config.bonus_max_pct,
         )
@@ -179,7 +180,7 @@ class JobInstance:
             and elapsed % 12 == 0
         ):
             multiplier = np.clip(
-                self._run.draws.normal(
+                self._draws.normal(
                     "job.rsu", priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std
                 ),
                 *priors.rsu_value_multiplier_bounds,
