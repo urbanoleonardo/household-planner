@@ -10,6 +10,7 @@ from nicegui import ui
 
 from app.adapter import HORIZON_MONTHS
 from app.inputs import editor
+from app.inputs import events as event_actions
 from app.inputs.fields import readable
 from app.inputs.form import month_label
 from app.style import box, text
@@ -243,6 +244,7 @@ def render(shell: Shell) -> None:
         return
     ui.html(CSS, sanitize=False, tag="style")
     if editor.render_open(shell):
+        event_actions.decorate_editor(shell)
         return
     current = state.config.household
     source = editor.timing_source(state)
@@ -250,7 +252,9 @@ def render(shell: Shell) -> None:
     members = {member.id: member.name for member in current.household.members}
     shared = state.selected is None
     with box("hp-timeline"):
-        text("Shared life events" if shared else "Life events", tag="h3")
+        with box("hp-timeline-head"):
+            text("Shared life events" if shared else "Life events", tag="h3")
+            event_actions.render_add(shell, ICONS)
         try:
             rows = timeline_rows(source, state.selected)
         except ConfigError as error:
@@ -266,8 +270,7 @@ def render(shell: Shell) -> None:
             return
         if not rows:
             text(
-                "No life events yet. Add events such as a country and a job to the household "
-                "config file and restart the app.",
+                "No life events yet. Use Add event to add a country and a job.",
                 "hp-muted",
             )
             return
