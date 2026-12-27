@@ -509,8 +509,11 @@ def evidence_strength(years: int, weight: float | None, checks: list[ValidationR
     """Label how much direct evidence supports a fit."""
     if years < 15 or (weight is not None and weight < 0.5):
         return "limited"
-    failed = any(check.status == "fail" for check in checks)
-    return "strong" if years >= 30 and weight is None and not failed else "moderate"
+    missed = any(
+        check.status == "fail" or (check.name in ACCEPTED_LIMITS and check.status != "pass")
+        for check in checks
+    )
+    return "strong" if years >= 30 and weight is None and not missed else "moderate"
 
 
 def _month(text: str) -> CalendarMonth:

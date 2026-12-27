@@ -124,7 +124,7 @@ Across the 12 possible starting months, with 2,000 backtest paths, the model bea
 historical distribution every time (0.59 to 0.68) and trails the fixed assumptions every time
 (1.05 to 1.14). The 50% coverage result appears in three of those months.
 
-Evidence strength is strong, with 30 years of direct data and no failed checks.
+Evidence strength is moderate. A fit with an accepted limit is capped at moderate.
 
 Of the 69 blended series, 62 keep the autoregression and 7 property-type series that start in
 2004 or 2005 fall back to independent draws. 35 of them fail at least one check, most often the

@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
-from household_planner.fits import read_fit, write_fit
+from household_planner.fits import ValidationResult, read_fit, write_fit
 from household_planner.house_prices_model import (
     AR1_NORMAL,
     DATA_FOLDER,
@@ -179,6 +179,8 @@ def test_range_checks_cover_each_horizon() -> None:
 def test_evidence_strength() -> None:
     """Check the evidence labels."""
     assert evidence_strength(30, None, []) == "strong"
+    accepted = ValidationResult("50% interval coverage", "warn", "Accepted.", 16, None)
+    assert evidence_strength(30, None, [accepted]) == "moderate"
     assert evidence_strength(30, 0.6, []) == "moderate"
     assert evidence_strength(20, None, []) == "moderate"
     assert evidence_strength(10, None, []) == "limited"
