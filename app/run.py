@@ -11,6 +11,7 @@ from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
 from app.adapter import DEFAULT_PATHS, ScenarioResult
+from app.inputs.scenarios import carry_reference, flush
 from app.inputs.validation import Validation
 from app.style import box, button, text
 
@@ -324,6 +325,8 @@ class RunControls:
     async def start(self, simulate: Simulate) -> None:
         """Simulate the included scenarios in the background and show the results."""
         state, shell = self.state, self.shell
+        if flush(shell):
+            shell.refresh_inputs()
         names = self.included
         if state.running or state.config is None or not names:
             return
@@ -356,6 +359,7 @@ class RunControls:
                     return
                 finished.append(task.result())
             state.results, state.ran_with = tuple(finished), config
+            carry_reference(shell)
             self.ran_paths, self.ran_names = n_paths, names
         except Exception as error:  # noqa: BLE001 - the banner reports any failed run
             _LOG.exception("The simulation run failed.")
