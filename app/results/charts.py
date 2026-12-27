@@ -336,6 +336,26 @@ def rate_chart(
     return figure
 
 
+def _label_months(axes: Axes, dates: dict[int, str]) -> None:
+    """Label the check months whose dates fit side by side, keeping the first and last."""
+    months = sorted(dates)
+    axes.set_xticks(months, [dates[m] for m in months])
+    if len(months) < 3:
+        return
+    figure = axes.figure
+    figure.draw_without_rendering()
+    boxes = [label.get_window_extent() for label in axes.get_xticklabels()]
+    space = 4 * figure.dpi / 72
+    shown = [0]
+    for index in range(1, len(months) - 1):
+        extent = boxes[index]
+        if extent.x0 >= boxes[shown[-1]].x1 + space and extent.x1 + space <= boxes[-1].x0:
+            shown.append(index)
+    shown.append(len(months) - 1)
+    kept = [months[i] for i in shown]
+    axes.set_xticks(kept, [dates[m] for m in kept])
+
+
 def house_chart(rows: Sequence[Series], target: tuple[float, float], width: float) -> Figure:
     """Draw each scenario's house budget at its check months against the target range."""
     figure, axes = _figure(width, 3.0 if _narrow(width) else 3.4)
@@ -358,16 +378,13 @@ def house_chart(rows: Sequence[Series], target: tuple[float, float], width: floa
             legend=False,
             ax=axes,
         )
-    ordered = sorted(dates)
-    limit = 3 if _narrow(width) else 5
-    shown = ordered if len(ordered) <= limit else [ordered[0], ordered[-1]]
-    axes.set_xticks(shown, [dates[m] for m in shown])
     axes.margins(x=0.12, y=0.1)
     axes.grid(axis="y", color=LINE, linewidth=0.6)
     axes.set_axisbelow(True)
     _money_axis(axes.yaxis, 4)
     axes.set_xlabel("Check date (month and year)")
     axes.set_ylabel("House budget (£, mixed basis)")
+    _label_months(axes, dates)
     return figure
 
 

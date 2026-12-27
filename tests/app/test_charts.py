@@ -8,6 +8,8 @@ import pytest
 
 pytest.importorskip("nicegui")
 
+import itertools
+
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from nicegui import ui
@@ -158,6 +160,30 @@ def test_house_chart_shows_months_and_target(
     assert band.get_y() == 700_000 and band.get_height() == 100_000
     assert "mixed basis" in axes.get_ylabel()
     assert axes.get_legend() is None
+
+
+@pytest.mark.parametrize("width", [3.4, 5.0])
+@pytest.mark.parametrize("months", [(36, 48, 108), (24, 36, 120), (72, 84, 108)])
+def test_house_chart_dates_do_not_overlap(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], width: float, months: tuple[int, ...]
+) -> None:
+    """Check that only check dates with room are labeled."""
+    rows = []
+    for shift, row in enumerate(charts.series_of(_state(config, runs))[:2]):
+        outputs = dict(row.outputs)
+        for output, month in zip(row.budgets, months, strict=True):
+            moved = month + 3 * shift
+            outputs[output.key] = replace(output, check_month=moved, check_date="Jan 2036")
+        rows.append(replace(row, outputs=outputs))
+
+    figure = charts.house_chart(rows, (700_000, 800_000), width)
+    figure.draw_without_rendering()
+    axes = figure.axes[0]
+    ticks = list(axes.get_xticks())
+    extents = [label.get_window_extent() for label in axes.get_xticklabels()]
+
+    assert ticks[0] == months[0] and ticks[-1] == months[-1] + 3
+    assert all(left.x1 < right.x0 for left, right in itertools.pairwise(extents))
 
 
 def test_rate_chart_uses_two_decimals(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
