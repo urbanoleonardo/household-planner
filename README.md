@@ -28,12 +28,28 @@ uv run pytest
 repository:
 
 1. Create a private folder outside the repository, for example `~/household-planner-data`.
-2. Copy the YAML files from `configs/` into that folder and replace the example values with your
-   own, keeping the same format.
-3. Pass the paths of the files in that folder to the loader in `household_planner.config`.
+2. Copy `configs/example_household.yaml` and `configs/example_market.yaml` into that folder as
+   `household.yaml` and `market.yaml`, and replace the example values with your own, keeping the
+   same format.
+3. Load the folder with `load_config_set`, resolve its scenarios, and run each one:
 
-The loader reads whichever path it is given, so the same code runs on the examples or on your
-private data. Never commit personal data.
+```python
+from household_planner.config import EventSchema, load_config_set
+from household_planner.engine import run_10y_sim
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, Timing
+from household_planner.events.scenario import resolve_scenarios
+
+schema = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+config = load_config_set(schema, "~/household-planner-data")
+
+for scenario in resolve_scenarios(config.household):
+    result = run_10y_sim(scenario, config.market)
+    print(result.name, result.y10_p50)
+```
+
+Without a folder, `load_config_set(schema)` reads the examples in `configs/`. The folder may also
+keep the `example_` file names. Never commit personal data.
 
 ## Documentation
 
