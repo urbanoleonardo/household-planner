@@ -1,6 +1,7 @@
 """Tests for the Models area on synthetic saved fits."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -10,18 +11,23 @@ import pytest
 
 pytest.importorskip("nicegui")
 
+from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
-from app import adapter
+from app import adapter, inputs
 from app.fits import FITS_FOLDER, load_fits
-from app.models import catalog, charts, page
+from app.inputs.editor import open_event
+from app.inputs.household import FORMS
+from app.layout import Shell
+from app.models import catalog, charts, links, page
 from app.models.driver import Futures, FuturesRequest, InputLink, rate
 from app.models.inflation import CPI_DRIVER, RPI_DRIVER, EngineFutures, read_inflation
 from app.models.licences import SYNTHETIC, UNKNOWN, Licence, licence_of, read_licences
 from app.models.saved import example_fits, shown_fits
+from app.state import AppState
 from household_planner import macro
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
-from household_planner.config import ConfigSet
+from household_planner.config import ConfigSet, GrowthSetting
 from household_planner.fits import DataSource, FitError, SavedFit, write_fit
 from household_planner.inflation_model import Series
 from household_planner.macro import CPI
@@ -266,3 +272,158 @@ def test_driver_page_sections() -> None:
             assert opened == [user_link]
 
     asyncio.run(visit())
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the app at an empty folder of saved fits."""
+    monkeypatch.setenv(adapter.FITS_VARIABLE, str(tmp_path))
+    return tmp_path
+
+
+def _visit(config: ConfigSet, check: Callable[[User, Shell], Awaitable[None]]) -> None:
+    shells: list[Shell] = []
+
+    async def visit() -> None:
+        state = AppState(config, "Baseline example", n_paths=200)
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
+            await user.open("/")
+            await check(user, shells[-1])
+
+    asyncio.run(visit())
+
+
+def test_users_of_inflation(config: ConfigSet) -> None:
+    """Check which inputs follow CPI and RPI."""
+    cpi = [user.label for user in links.users_of(config, "cpi")]
+    assert "Living costs" in cpi and "Emergency fund target" in cpi
+    assert any(label.endswith("Early childcare fee") for label in cpi)
+    assert [user.path for user in links.users_of(config, "rpi")] == [
+        ("estate_charge", "index_type")
+    ]
+
+
+def test_no_saved_fits_shows_fixed_values(config: ConfigSet, folder: Path) -> None:
+    """Check the empty state and the Overview cards."""
+
+    async def check(user: User, shell: Shell) -> None:
+        user.find(marker="area:models").click()
+        await user.should_see("No saved models yet", retries=100)
+        for driver in catalog.drivers():
+            user.find(marker=f"card:{driver.id}")
+        await user.should_see("Uses fixed values")
+        user.find(marker="card:cpi").click()
+        await user.should_see("This driver still uses the fixed values.", retries=100)
+        for section in SECTIONS:
+            user.find(marker=f"section:{section}")
+        user.find("View synthetic example").click()
+        await user.should_see("These are synthetic example models", retries=100)
+        await user.should_see("Long-run average")
+        user.find("Back to saved models").click()
+        await user.should_see("No saved models yet", retries=100)
+        user.find(marker="area:inputs").click()
+        assert shell.root.props["data-pane"] == "inputs"
+
+    _visit(config, check)
+
+
+def test_inflation_tab(config: ConfigSet, folder: Path) -> None:
+    """Check the fitted Overview and both inflation pages."""
+    _save(folder)
+
+    async def check(user: User, shell: Shell) -> None:
+        user.find(marker="pane:models").click()
+        await user.should_see("2 of 9 drivers are fitted to data.", retries=100)
+        assert shell.models.period() == shell.state.period
+        user.find(marker="tab:inflation").click()
+        await user.should_see("Long-run average")
+        await user.should_see("Pessimistic")
+        await user.should_see("Based on 200 simulated futures.")
+        for section in SECTIONS:
+            user.find(marker=f"section:{section}")
+        user.find(marker="driver:rpi").click()
+        await user.should_see("Gap above CPI before Feb 2030")
+        await user.should_see("Limited evidence")
+
+    _visit(config, check)
+
+
+def test_unreadable_fit_can_be_retried(config: ConfigSet, folder: Path) -> None:
+    """Check the error state and Try again."""
+    (folder / "cpi.json").write_text("{", encoding="utf-8")
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.show("models")
+        assert shell.models.state == "loading"
+        await user.should_see("Could not read the saved models.", retries=100)
+        _save(folder)
+        user.find("Try again").click()
+        await user.should_see("2 of 9 drivers are fitted to data.", retries=100)
+
+    _visit(config, check)
+
+
+def test_how_this_is_modeled(config: ConfigSet, folder: Path) -> None:
+    """Check the link from an input to its driver and back."""
+    _save(folder)
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.select(None)
+        user.find(marker="model:spending.living_monthly_gbp").click()
+        await user.should_see("Long-run average", retries=100)
+        user.find("Back to Living costs").click()
+        assert shell.root.props["data-pane"] == "inputs"
+        assert shell.state.selected is None and shell.models.back is None
+
+        child = next(e for e in config.household.shared_events if e.type == "child")
+        open_event(shell, child.id)
+        user.find(marker="model:config.childcare_early_monthly_gbp").click()
+        await user.should_see(f"Back to {child.name}: Early childcare fee", retries=100)
+
+    _visit(config, check)
+
+
+def test_estate_charge_link_follows_its_index(config: ConfigSet, folder: Path) -> None:
+    """Check that the estate charge link follows the chosen index."""
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.select(None)
+        form = next(f for f in FORMS[shell] if f.key == "household")
+        path = ("estate_charge", "index_type")
+        link = next(iter(user.find(marker="model:estate_charge.index_type").elements))
+        widget = list(form._controls[path].element)[1]
+        widget.set_value("fixed_pct")
+        assert not link.visible
+        widget.set_value("cpi")
+        assert link.visible
+        user.find(marker="model:estate_charge.index_type").click()
+        assert shell.models.chosen["inflation"] == "cpi"
+
+    _visit(config, check)
+
+
+def test_links_follow_growth_settings(config: ConfigSet) -> None:
+    """Check that growth settings decide which inputs follow CPI."""
+    household = config.household.household
+    spending = replace(
+        household.spending,
+        living_growth=GrowthSetting("fixed", 0.02),
+        shock_growth=GrowthSetting("linked", 0.0),
+    )
+    changed = replace(
+        config, household=replace(config.household, household=replace(household, spending=spending))
+    )
+    labels = [user.label for user in links.users_of(changed, "cpi")]
+    assert "Living costs" not in labels and "One-off costs" in labels
+
+
+def test_links_survive_a_redraw(config: ConfigSet, folder: Path) -> None:
+    """Check that redrawn input sections keep their links."""
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.select(None)
+        inputs.redraw_around(shell, inputs._period)
+        shell.refresh_banner()
+        assert len(user.find(marker="model:spending.living_monthly_gbp").elements) == 1
+
+    _visit(config, check)

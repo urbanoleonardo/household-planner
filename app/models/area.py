@@ -1,0 +1,290 @@
+"""The Models area: its tabs, Overview, and loading states."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from functools import partial
+from typing import TYPE_CHECKING
+
+from nicegui import background_tasks, run, ui
+
+from app import adapter
+from app.models import catalog, links, page
+from app.models.driver import (
+    Driver,
+    DriverTab,
+    Fitted,
+    FuturesRequest,
+    FuturesSource,
+    InputLink,
+    rate,
+)
+from app.models.inflation import EngineFutures
+from app.outputs import month_label
+from app.style import box, button, text
+from household_planner.calendar import SimulationPeriod
+from household_planner.fits import SavedFit
+
+if TYPE_CHECKING:
+    from app.layout import Shell
+
+_LOG = logging.getLogger(__name__)
+OVERVIEW = "overview"
+_TOP = "window.scrollTo(0, 0)"
+
+
+def _read(
+    request: FuturesRequest, futures: FuturesSource, example: bool
+) -> tuple[Mapping[str, SavedFit], dict[str, Fitted]]:
+    fits = adapter.load_fits(adapter.EXAMPLE_FITS if example else None)
+    request = FuturesRequest(fits, request.period, request.n_paths, request.seed)
+    pages: dict[str, Fitted] = {}
+    for tab in catalog.TABS:
+        pages.update(tab.read(request, futures))
+    return fits, pages
+
+
+class ModelsArea:
+    """The read-only Models area of one app session."""
+
+    def __init__(self, shell: Shell, futures: FuturesSource | None = None) -> None:
+        self.shell = shell
+        self.futures = EngineFutures() if futures is None else futures
+        self.tab = OVERVIEW
+        self.chosen = {tab.id: tab.drivers[0].id for tab in catalog.TABS}
+        self.back: InputLink | None = None
+        self.state = "idle"
+        self.error = ""
+        self.example = False
+        self.fits: Mapping[str, SavedFit] = {}
+        self.pages: dict[str, Fitted] = {}
+        self._request: FuturesRequest | None = None
+        self._tabs: dict[str, ui.element] = {}
+        self._chips: dict[str, ui.element] = {}
+        self.root = box("hp-models", "section").props('aria-label="Models"')
+
+    def period(self) -> SimulationPeriod:
+        """Return the simulation period the Models area covers."""
+        state = self.shell.state
+        assert state.config is not None
+        if state.results and not state.stale:
+            return state.results[0].period
+        return state.period
+
+    def open(self) -> None:
+        """Draw the area, reading the saved fits when needed."""
+        state = self.shell.state
+        if state.config is None:
+            self._draw()
+            return
+        request = FuturesRequest({}, self.period(), state.n_paths, state.seed)
+        if self.state == "idle" or (self.state == "ready" and request != self._request):
+            self.load()
+        elif self.state != "loading":
+            self._draw()
+
+    def refresh(self) -> None:
+        """Read the models again if the simulation period or size changed."""
+        state = self.shell.state
+        if state.config is None or self.state != "ready":
+            return
+        if FuturesRequest({}, self.period(), state.n_paths, state.seed) != self._request:
+            self.load()
+
+    def show_example(self, example: bool) -> None:
+        """Switch between the saved fits and the synthetic example fits."""
+        self.example = example
+        self.load()
+
+    def load(self) -> None:
+        """Read the saved fits in the background."""
+        state = self.shell.state
+        self._request = FuturesRequest({}, self.period(), state.n_paths, state.seed)
+        self.state = "loading"
+        self._draw()
+        background_tasks.create(self._load(self._request), name="models")
+
+    async def _load(self, request: FuturesRequest) -> None:
+        try:
+            self.fits, self.pages = await run.io_bound(_read, request, self.futures, self.example)
+            self.state = "ready"
+        except Exception as error:  # noqa: BLE001 - the area reports any unreadable fit
+            _LOG.exception("The saved models could not be read.")
+            self.error = str(error) or type(error).__name__
+            self.state = "error"
+        if not self.root.is_deleted:
+            with self.root.client:
+                self._draw()
+                self.refresh()
+
+    def open_driver(self, driver_id: str, back: InputLink | None = None) -> None:
+        """Open a driver's page, remembering the input it was opened from."""
+        tab = catalog.tab_of(driver_id)
+        if tab is None:
+            raise ValueError(f"No Models tab holds '{driver_id}'.")
+        self.tab = tab.id
+        self.chosen[tab.id] = driver_id
+        self.back = back
+        self.shell.show("models")
+        self.shell.root.client.run_javascript(_TOP)
+
+    def leave(self) -> None:
+        """Forget the input the area was opened from."""
+        self.back = None
+
+    def _draw(self) -> None:
+        self.root.clear()
+        self._tabs, self._chips = {}, {}
+        with self.root:
+            with box("hp-mhead"):
+                with box():
+                    text("Models", tag="h2")
+                    text(
+                        "How the economy is simulated. This area is read-only, and models are "
+                        "fitted outside the app.",
+                        "hp-muted",
+                    )
+                if self.back is not None:
+                    button(
+                        f"Back to {self.back.label}",
+                        partial(links.return_to, self.shell, self.back),
+                    )
+            if self.shell.state.config is None:
+                text("No inputs are loaded, so there are no models to show.", "hp-muted")
+            elif self.state == "loading":
+                self._loading()
+            elif self.state == "error":
+                with box("hp-card"):
+                    text(f"Could not read the saved models. {self.error}", "hp-mnote hp-fail")
+                    with box():
+                        button("Try again", self.load, "hp-primary")
+            elif self.state == "ready":
+                self._ready()
+
+    def _loading(self) -> None:
+        text("Loading saved models…", "hp-muted").props("role=status")
+        with box("hp-mcards"):
+            for _ in range(6):
+                with box("hp-card"):
+                    for width in (100, 60, 100):
+                        box("hp-mskeleton").style(f"width: {width}%")
+
+    def _ready(self) -> None:
+        if not self.fits:
+            with box("hp-card"):
+                text("No saved models yet", tag="h3")
+                text(
+                    "Every driver uses fixed values. Fit the models outside the app and save "
+                    f"them in {adapter.fits_folder()} to see them here.",
+                    "hp-muted",
+                ).style("overflow-wrap: anywhere")
+                with box():
+                    button("View synthetic example", partial(self.show_example, True))
+        if self.example:
+            with box("hp-mnote hp-warn hp-mhead"):
+                text("These are synthetic example models, not saved fits.")
+                button("Back to saved models", partial(self.show_example, False))
+        with box("hp-mtabs", "nav").props('role=tablist aria-label="Models"'):
+            for tab_id, label in ((OVERVIEW, "Overview"), *((t.id, t.label) for t in catalog.TABS)):
+                element = text(label, "hp-tab", "button").props("role=tab")
+                element.on("click", partial(self._choose_tab, tab_id)).mark(f"tab:{tab_id}")
+                self._tabs[tab_id] = element
+        self._body = box("hp-mbody").props("role=tabpanel")
+        self._fill()
+
+    def _choose_tab(self, tab_id: str) -> None:
+        self.tab = tab_id
+        self._fill()
+
+    def _choose_driver(self, tab: DriverTab, driver_id: str) -> None:
+        self.chosen[tab.id] = driver_id
+        self._page(tab)
+
+    def _fill(self) -> None:
+        for tab_id, element in self._tabs.items():
+            element.props(f"aria-selected={'true' if tab_id == self.tab else 'false'}")
+        self._body.clear()
+        self._chips = {}
+        with self._body:
+            tab = next((t for t in catalog.TABS if t.id == self.tab), None)
+            if tab is None:
+                self._overview()
+                return
+            with box("hp-mchips").props('role=group aria-label="Driver"'):
+                for driver in tab.drivers:
+                    chip = text(driver.name, "hp-tab", "button")
+                    chip.on("click", partial(self._choose_driver, tab, driver.id))
+                    self._chips[driver.id] = chip.mark(f"driver:{driver.id}")
+            self._holder = box("hp-mbody")
+            self._page(tab)
+
+    def _page(self, tab: DriverTab) -> None:
+        config = self.shell.state.config
+        assert config is not None and self._request is not None
+        chosen = self.chosen[tab.id]
+        for driver_id, chip in self._chips.items():
+            chip.props(f"aria-pressed={'true' if driver_id == chosen else 'false'}")
+        driver = next(d for d in tab.drivers if d.id == chosen)
+        self._holder.clear()
+        with self._holder:
+            page.render(
+                driver,
+                self.pages.get(driver.id),
+                driver.fixed(config),
+                self._request.period,
+                links.users_of(config, driver.id),
+                partial(links.return_to, self.shell),
+            )
+
+    def _overview(self) -> None:
+        assert self._request is not None
+        drivers = catalog.drivers()
+        period = self._request.period
+        text(
+            f"{len(self.pages)} of {len(drivers)} drivers are fitted to data. Fitted values "
+            f"are the average yearly rate from {month_label(period.start)} to "
+            f"{month_label(period.end)}. Typical is the median, and the range runs from the "
+            "10th to the 90th percentile. Other drivers show their fixed assumptions.",
+            "hp-muted",
+        )
+        with box("hp-mcards"):
+            for driver in drivers:
+                self._card(driver)
+
+    def _card(self, driver: Driver) -> None:
+        config = self.shell.state.config
+        assert config is not None
+        fitted = self.pages.get(driver.id)
+        opens = catalog.tab_of(driver.id) is not None
+        classes = "hp-card hp-mcard" + ("" if fitted else " hp-mfixed")
+        card = box(classes, "button" if opens else "div").mark(f"card:{driver.id}")
+        if opens:
+            card.on("click", partial(self.open_driver, driver.id))
+        with card:
+            with box("hp-mhead"):
+                text(driver.name, tag="h3")
+                page.status(fitted)
+            if fitted is not None:
+                if fitted.futures is not None:
+                    overall = fitted.futures.overall
+                    with box():
+                        text(rate(overall.typical), "hp-mvalue")
+                        text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
+                page.evidence(fitted.evidence)
+                text(", ".join(source.source for source in fitted.data), "hp-muted")
+            else:
+                fixed = driver.fixed(config)
+                with box():
+                    if fixed is None:
+                        text("No separate assumption", "hp-muted")
+                    else:
+                        text(rate(fixed.typical), "hp-mvalue")
+                        limits = "" if fixed.low is None else f" · {page.range_text(fixed)}"
+                        text(f"Fixed assumption{limits}", "hp-muted hp-mnum")
+                text("Evidence not assessed yet", "hp-muted")
+                text(f"Planned source: {driver.source}", "hp-muted")
+            if opens:
+                text("View driver ›", "hp-mopen")
+            else:
+                text("Its page comes in a later phase.", "hp-muted")

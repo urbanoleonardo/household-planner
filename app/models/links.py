@@ -1,0 +1,129 @@
+"""Links between inputs and the driver pages that model them."""
+
+from __future__ import annotations
+
+from dataclasses import fields, is_dataclass
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from app.edits import Path, value_at
+from app.inputs.fields import FIELDS, MODEL_LABELS, FieldDef, model_of
+from app.inputs.household import FORMS, EditableForm
+from app.models.driver import InputLink
+from app.style import text
+from household_planner.config import ConfigSet
+
+if TYPE_CHECKING:
+    from app.layout import Shell
+
+LINK = "How this is modeled"
+
+_FOCUS = """
+(() => {
+  let tries = 0;
+  const focus = () => {
+    const field = document.getElementById('ng-%d');
+    if (!field || !field.closest('.hp-inputs')?.offsetParent) {
+      if (++tries < 40) setTimeout(focus, 50);
+      return;
+    }
+    for (let d = field.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+    field.scrollIntoView({block: 'center'});
+    field.querySelector('.hp-model-link')?.focus({preventScroll: true});
+  };
+  setTimeout(focus, 150);
+})()
+"""
+
+
+def forms(shell: Shell) -> list[EditableForm]:
+    """Return the input forms currently drawn."""
+    return [
+        form
+        for form in FORMS.get(shell, [])
+        if form._controls and not next(iter(form._controls.values())).element.is_deleted
+    ]
+
+
+def _name(definition: FieldDef, owner: Any) -> str:
+    return MODEL_LABELS.get((type(owner), definition.label), definition.label)
+
+
+def _label(form: EditableForm, path: Path) -> str:
+    label = _name(form._controls[path].definition, value_at(form.value, path[:-1]))
+    name = getattr(form.value, "name", None)
+    return f"{name}: {label}" if isinstance(name, str) else label
+
+
+def add_links(shell: Shell) -> None:
+    """Add or update How this is modeled on each drawn input that follows a driver."""
+    for form in forms(shell):
+        for path, control in form._controls.items():
+            if not control.definition.model:
+                continue
+            driver = _driver(form, path)
+            link = next((e for e in control.element if "hp-model-link" in e.classes), None)
+            if link is None:
+                if not driver:
+                    continue
+                with control.element:
+                    link = text(LINK, "hp-model-link", "button")
+                link.props["aria-label"] = f"{LINK}: {_label(form, path)}"
+                link.mark(f"model:{'.'.join(map(str, path))}")
+                link.on("click", partial(_open, shell, form, path))
+            link.set_visibility(bool(driver))
+
+
+def _driver(form: EditableForm, path: Path) -> str:
+    return model_of(form._controls[path].definition, value_at(form.value, path[:-1]))
+
+
+def _open(shell: Shell, form: EditableForm, path: Path) -> None:
+    driver = _driver(form, path)
+    if not driver:
+        return
+    event_id = getattr(form.value, "id", None) if form.key.startswith("event.") else None
+    target = InputLink(_label(form, path), driver, shell.state.selected, event_id, form.key, path)
+    shell.models.open_driver(driver, target)
+
+
+def return_to(shell: Shell, target: InputLink) -> None:
+    """Show an input again and focus its link."""
+    from app.inputs.editor import open_event
+
+    shell.show("inputs")
+    shell.state.selected = target.scope
+    open_event(shell, target.event_id)
+    for form in forms(shell):
+        control = form._controls.get(target.path) if form.key == target.form else None
+        if control is not None:
+            shell.root.client.run_javascript(_FOCUS % control.element.id)
+            return
+
+
+def _walk(owner: Any, path: Path, scope: str | None, event: Any, form: str) -> list[InputLink]:
+    found: list[InputLink] = []
+    for entry in fields(owner):
+        value = getattr(owner, entry.name)
+        here = (*path, entry.name)
+        definition = FIELDS.get(type(owner), {}).get(entry.name)
+        driver = model_of(definition, owner) if definition is not None else ""
+        if definition is not None and driver:
+            label = _name(definition, owner)
+            label = label if event is None else f"{event.name}: {label}"
+            event_id = None if event is None else event.id
+            found.append(InputLink(label, driver, scope, event_id, form, here))
+        elif is_dataclass(value):
+            found += _walk(value, here, scope, event, form)
+    return found
+
+
+def users_of(config: ConfigSet, driver: str) -> list[InputLink]:
+    """Return the inputs of a config set that follow a driver."""
+    household = config.household
+    found = _walk(household.household, (), None, None, "household")
+    scopes = [(None, household.shared_events), *((s.name, s.events) for s in household.scenarios)]
+    for scope, events in scopes:
+        for event in events:
+            found += _walk(event, (), scope, event, f"event.{scope}.{event.id}")
+    return [link for link in found if link.driver == driver]

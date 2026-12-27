@@ -8,6 +8,10 @@ from nicegui import ui
 
 from app import inputs, results
 from app.adapter import run_scenarios
+from app.models import ModelsArea
+from app.models.links import add_links
+from app.models.style import CSS as MODELS_CSS
+from app.results.charts import CSS as CHARTS_CSS
 from app.run import RunControls
 from app.save_dialog import SaveDialog
 from app.state import AppState
@@ -24,7 +28,7 @@ class Shell:
     def __init__(self, state: AppState) -> None:
         self.state = state
         ui.colors(primary=ACCENT)
-        ui.add_css(CSS)
+        ui.add_css(CSS + CHARTS_CSS + MODELS_CSS)
         self._run_buttons: list[ui.element] = []
         self.runner = RunControls(self)
         self.root = box("hp")
@@ -34,6 +38,13 @@ class Shell:
                     with box("hp-brand"):
                         text("Household Planner", tag="h1")
                         self.set_name = text(state.set_name, "hp-muted")
+                    with box("hp-areas hp-desktop", "nav").props('aria-label="Area"'):
+                        self._areas = {
+                            area: text(label, "hp-tab", "button")
+                            .on("click", partial(self.show, area))
+                            .mark(f"area:{area}")
+                            for area, label in (("inputs", "Planner"), ("models", "Models"))
+                        }
                     self.save_export = box("hp-slot")
                     self.saver = SaveDialog(self)
                     self.run_controls = box("hp-slot")
@@ -43,10 +54,15 @@ class Shell:
             with box("hp-layout", "main"):
                 self.inputs = box("hp-pane hp-inputs", "aside")
                 self.results = box("hp-pane hp-results", "section")
+            self.models = ModelsArea(self)
             with box("hp-mobile", "nav"):
                 self._tabs = {
-                    pane: button(label, partial(self.show, pane))
-                    for pane, label in (("inputs", "Inputs"), ("results", "Results"))
+                    pane: button(label, partial(self.show, pane)).mark(f"pane:{pane}")
+                    for pane, label in (
+                        ("inputs", "Inputs"),
+                        ("results", "Results"),
+                        ("models", "Models"),
+                    )
                 }
                 self._run_buttons.append(self.run_button(label="Run"))
         self.show("inputs")
@@ -59,10 +75,20 @@ class Shell:
         return element
 
     def show(self, pane: str) -> None:
-        """Show the inputs or results column on mobile."""
+        """Show the Models area, or the planner with one column on mobile."""
+        before = self.root.props.get("data-pane")
         self.root.props(f"data-pane={pane}")
         for name, tab in self._tabs.items():
             tab.props(f"aria-current={'page' if name == pane else 'false'}")
+        area = "models" if pane == "models" else "inputs"
+        for name, tab in self._areas.items():
+            tab.props(f"aria-current={'page' if name == area else 'false'}")
+        if pane == "models":
+            self.models.open()
+        else:
+            self.models.leave()
+        if before is not None and (before == "models") != (pane == "models"):
+            self.root.client.run_javascript("window.scrollTo(0, 0)")
 
     def select(self, name: str | None) -> None:
         """Select a scenario, or Shared setup for `None`."""
@@ -80,6 +106,9 @@ class Shell:
         for element in self._run_buttons:
             self.runner.enable(element)
         self.runner.render_banner()
+        add_links(self)
+        if self.root.props.get("data-pane") == "models":
+            self.models.refresh()
 
     def refresh_inputs(self) -> None:
         """Redraw the inputs column."""
@@ -87,6 +116,7 @@ class Shell:
         with self.inputs:
             inputs.render(self)
             self.runner.add_checkboxes()
+            add_links(self)
 
     def refresh_results(self) -> None:
         """Redraw the results column."""
