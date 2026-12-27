@@ -238,27 +238,45 @@ def load_market_priors(path: str | Path) -> MarketPriors:
             the wrong type, shape, or range.
     """
     path = Path(path).expanduser()
-    raw = _read_yaml_mapping(path)
+    return market_priors_from_mapping(_read_yaml_mapping(path), str(path))
+
+
+def market_priors_from_mapping(raw: object, where: str = "market") -> MarketPriors:
+    """Build market assumptions from a plain mapping with the layout of a market file.
+
+    Args:
+        raw: The mapping of market keys to values.
+        where: Name of the input used in error messages.
+
+    Returns:
+        The market assumptions in the mapping.
+
+    Raises:
+        ConfigError: If the input is not a mapping, a key is missing or unknown, or a value has
+            the wrong type, shape, or range.
+    """
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: expected a mapping of config keys.")
     keys = [f.name for f in fields(MarketPriors)]
-    _check_keys(raw, keys, str(path))
+    _check_keys(raw, keys, where)
 
     hints = get_type_hints(MarketPriors)
     values: dict[str, Any] = {}
     for key in keys:
-        where = f"{path}: '{key}'"
+        label = f"{where}: '{key}'"
         if hints[key] is int:
-            values[key] = _integer(raw[key], where)
+            values[key] = _integer(raw[key], label)
         elif get_origin(hints[key]) is tuple:
-            values[key] = _numbers(raw[key], where)
+            values[key] = _numbers(raw[key], label)
             shape = get_args(hints[key])
             if shape[-1] is not Ellipsis and len(values[key]) != len(shape):
                 count = {2: "two", 3: "three"}[len(shape)]
-                raise ConfigError(f"{where} must have {count} values.")
+                raise ConfigError(f"{label} must have {count} values.")
         else:
-            values[key] = _number(raw[key], where)
+            values[key] = _number(raw[key], label)
 
     priors = MarketPriors(**values)
-    check_market_priors(priors, str(path))
+    check_market_priors(priors, where)
     return priors
 
 
@@ -609,10 +627,30 @@ def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehol
         ConfigError: If the file is invalid. The error records its scenario, event, and key.
     """
     path = Path(path).expanduser()
-    where = str(path)
+    return event_household_from_mapping(_read_yaml_mapping(path), schema, str(path))
+
+
+def event_household_from_mapping(
+    raw: object, schema: EventSchema, where: str = "household"
+) -> EventHousehold:
+    """Build household inputs from a plain mapping with the layout of a household file.
+
+    Args:
+        raw: The mapping of household keys to values.
+        schema: The event envelope, timing, and config dataclasses.
+        where: Name of the input used in error messages.
+
+    Returns:
+        The start month, the starting household, the shared events, and the scenarios.
+
+    Raises:
+        ConfigError: If the mapping is invalid. The error records its scenario, event, and key.
+    """
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: expected a mapping of config keys.")
     sections = [f.name for f in fields(StartingHousehold)]
     raw = _located_mapping(
-        _read_yaml_mapping(path),
+        raw,
         ("start_month", *sections, "shared_events", "scenarios"),
         "",
         where,
