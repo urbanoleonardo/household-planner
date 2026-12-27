@@ -1,0 +1,52 @@
+# Market assumptions for the household planner.
+#
+# These values are invented examples. To use your own, copy this file to a folder outside the
+# repository and replace the values. Every key is required.
+#
+# Rates are annual decimals (0.03 means 3% a year). Standard deviations use the same units as
+# their means. Ratios and multipliers are plain factors (1.0 means no change).
+
+# Inflation
+# Expected CPI inflation for each simulation year, starting with year 1. The last value
+# continues for all later years.
+cpi_path: [0.030, 0.028, 0.024, 0.022]
+# Spread of CPI inflation around that path.
+cpi_std: 0.012
+# How far RPI runs above CPI before and after the RPI reform.
+rpi_wedge_pre_reform: 0.010
+rpi_wedge_post_reform: 0.003
+# Months from the start of the simulation until the RPI reform.
+rpi_reform_month_offset: 24
+
+# Housing and mortgage
+# Home value at the remortgage month as a ratio of the purchase price (1.02 means 2% higher).
+remortgage_valuation_mean: 1.02
+remortgage_valuation_std: 0.06
+# Remortgage interest rate at the reference LTV of 85%, as [low, most likely, high].
+mortgage_rate_triangle: [0.040, 0.048, 0.060]
+
+# Cash savings
+# Central bank policy rate at the start of the simulation.
+central_bank_rate_initial: 0.035
+# Cash ISA tracker rate minus the central bank rate. Negative means the account pays less.
+cash_isa_tracker_spread: -0.002
+
+# Investments
+# Nominal annual return on invested ISA savings.
+isa_return_mean: 0.070
+isa_return_std: 0.160
+# Nominal annual return on pension savings.
+pension_return_mean: 0.060
+pension_return_std: 0.120
+# Strength of the shared macro shock behind inflation, home values, and rates, from -1 to 1.
+macro_correlation: 0.30
+
+# Pay and bills
+# Flat tax rate on bonus and RSU income taken as cash and on pension contributions above the
+# annual allowance.
+spillover_tax_rate: 0.42
+# Value of RSUs when they vest as a ratio of their grant value.
+rsu_value_multiplier_mean: 0.95
+rsu_value_multiplier_std: 0.20
+# Growth of fixed household bills relative to CPI (1.10 means 10% faster than CPI).
+fixed_bills_cpi_multiplier: 1.10
