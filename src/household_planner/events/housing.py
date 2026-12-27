@@ -1,0 +1,272 @@
+"""The `housing` life-event primitive."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, ClassVar
+
+import numpy as np
+
+from household_planner.config import NON_NEGATIVE, POSITIVE, SHARE, check_event_values
+from household_planner.events.base import (
+    Claim,
+    EventConfig,
+    MonthContext,
+    Phase,
+    ResolvedEvent,
+    RunContext,
+    ScenarioView,
+)
+from household_planner.ledger import ISA, Growth, Ledger, Outflow
+from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
+
+if TYPE_CHECKING:
+    from household_planner.engine import MonthState, RunState
+
+HOUSE_REPORTS = ("age6_house", "age7_house", "age9_house")
+"""Result fields for the house budgets, in report order."""
+LTV_MODES = ("lump_always", "lump_if_under_trigger")
+LTV_POT = "ltv_pot"
+
+
+@dataclass(frozen=True)
+class RemortgageConfig:
+    """How the existing mortgage is refinanced."""
+
+    offset_months: int
+    ltv_pot_monthly_gbp: float
+    target_ltv: float
+    interval_months: int
+    ltv_mode: str
+    lump_trigger_gbp: float
+
+
+@dataclass(frozen=True)
+class HousingGoalConfig:
+    """Inputs for the budget of a future home purchase."""
+
+    contingency_gbp: float
+    max_monthly_mortgage_gbp: float
+    mortgage_term_months: int
+    move_fees_gbp: float
+    report_offsets_months: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class HousingConfig:
+    """Settings of a `housing` event."""
+
+    remortgage: RemortgageConfig
+    goal: HousingGoalConfig
+
+
+def _median(values: np.ndarray) -> float:
+    """Return the median across paths."""
+    return float(np.percentile(values, 50))
+
+
+class HousingInstance:
+    """A `housing` event bound to a run."""
+
+    def __init__(self, event: ResolvedEvent[HousingConfig], run: RunState) -> None:
+        self._run = run
+        self._state = run.household
+        self._remortgage = event.config.remortgage
+        self._goal = event.config.goal
+        start = event.timing.start
+        self._first = start + self._remortgage.offset_months
+        self._report_months = tuple(start + offset for offset in self._goal.report_offsets_months)
+        self._reserve = run.emergency.later_target_gbp + self._goal.contingency_gbp
+        self._pot = self._state.declare_account(
+            LTV_POT, Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE, before=ISA
+        )
+
+    def step(self, phase: Phase, month: MonthContext) -> None:
+        """Update the home value, refinance, save into the LTV pot, or report the budget."""
+        state: MonthState = month.state
+        m = month.month
+        if phase is Phase.HOME_VALUE:
+            self._update_home_value(m)
+        elif phase is Phase.FINANCING:
+            if m >= self._first and (m - self._first) % self._remortgage.interval_months == 0:
+                self._refinance(m, state.ledger)
+        elif phase is Phase.SAVING:
+            if m < self._first:
+                state.ledger.add_transfer(LTV_POT, self._remortgage.ltv_pot_monthly_gbp)
+        elif phase is Phase.REPORT and m in self._report_months:
+            budget = self._budget(state.inflation.cumulative)
+            for name, report_month in zip(HOUSE_REPORTS, self._report_months, strict=True):
+                if report_month == m:
+                    state.ledger.reports[name] = budget
+
+    def _update_home_value(self, month: int) -> None:
+        """Value the home at the first remortgage and grow it each year after."""
+        priors = self._run.priors
+        draws = self._run.draws
+        state = self._state
+        if month == self._first:
+            corr = priors.macro_correlation
+            z_val = -corr * self._run.macro.shared_shock + np.sqrt(1.0 - corr**2) * draws.normal(
+                "housing.valuation", 0.0, 1.0
+            )
+            state.home_value = state.home_value * np.clip(
+                priors.remortgage_valuation_mean + priors.remortgage_valuation_std * z_val,
+                *priors.remortgage_valuation_bounds,
+            )
+        elif month > self._first and (month - self._first) % 12 == 0:
+            state.home_value *= np.clip(
+                draws.normal(
+                    "housing.home_value_growth",
+                    priors.home_value_growth_mean,
+                    priors.home_value_growth_std,
+                ),
+                *priors.home_value_growth_bounds,
+            )
+
+    def _pay_down(self) -> None:
+        """Pay down the mortgage toward the target LTV at the first remortgage."""
+        config = self._remortgage
+        state = self._state
+        needed = np.maximum(0.0, state.mortgage.balance - config.target_ltv * state.home_value)
+        pot = self._pot.balance
+        if config.ltv_mode == "lump_always":
+            lump = np.minimum(needed, pot + np.maximum(0.0, state.account(ISA).balance))
+        else:
+            lump = np.where(needed <= config.lump_trigger_gbp, np.minimum(needed, pot), 0.0)
+        state.pay_down_mortgage(lump, LTV_POT)
+
+    def _refinance(self, month: int, ledger: Ledger) -> None:
+        """Draw a new mortgage rate and recompute the payment."""
+        priors = self._run.priors
+        loan = self._state.mortgage
+        if month == self._first:
+            self._pay_down()
+
+        ltv = loan.balance / self._state.home_value
+        corr = priors.macro_correlation
+        z_rate = corr * self._run.macro.shared_shock + np.sqrt(1.0 - corr**2) * (
+            self._run.draws.normal("housing.mortgage_rate", 0.0, 1.0)
+        )
+        u_rate = np.clip(
+            1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate)),
+            *priors.mortgage_rate_mapping_bounds,
+        )
+        lo, md, hi = priors.mortgage_rate_triangle
+        fc = (md - lo) / (hi - lo)
+        r_base = np.where(
+            u_rate < fc,
+            lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
+            hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
+        )
+        loan.rate = np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
+        loan.payment = monthly_pmt(
+            loan.balance,
+            loan.rate,
+            np.maximum(loan.remaining_months, priors.min_remaining_term_months),
+        )
+        if month == self._first:
+            ledger.reports["p_under_85"] = float(
+                np.mean(ltv <= priors.ltv_report_threshold) * 100.0
+            )
+            ledger.reports["pmt_p50"] = _median(loan.payment)
+
+    def _budget(self, cpi_cum: np.ndarray) -> float:
+        """Return the median budget for a future home."""
+        goal = self._goal
+        state = self._state
+        loan = state.mortgage
+        r_m = loan.rate / 12.0
+        term = goal.mortgage_term_months
+        max_loan = (
+            goal.max_monthly_mortgage_gbp
+            * ((1.0 + r_m) ** term - 1.0)
+            / (r_m * (1.0 + r_m) ** term)
+        )
+        equity = np.maximum(0.0, state.home_value - loan.balance) / cpi_cum
+        usable = (
+            max(0.0, _median(equity)) + _median(state.liquid_wealth() / cpi_cum) - self._reserve
+        )
+        return solve_max_house(
+            _median(max_loan), usable, goal.move_fees_gbp, self._run.jurisdiction
+        )
+
+
+class HousingPrimitive:
+    """Remortgaging of the existing loan and the budget for a future home."""
+
+    type: ClassVar[str] = "housing"
+    config_type: ClassVar[type] = HousingConfig
+    phases: ClassVar[tuple[Phase, ...]] = (
+        Phase.HOME_VALUE,
+        Phase.FINANCING,
+        Phase.SAVING,
+        Phase.REPORT,
+    )
+
+    def milestones(self, event: EventConfig[HousingConfig]) -> Mapping[str, int]:
+        """Return the first remortgage milestone."""
+        return {"remortgage": event.config.remortgage.offset_months}
+
+    def claims(self, event: EventConfig[HousingConfig]) -> tuple[Claim, ...]:
+        """Hold the household's housing."""
+        return (Claim("housing"),)
+
+    def validate(self, event: ResolvedEvent[HousingConfig], scenario: ScenarioView) -> None:
+        """Check that there is one housing event and that its months fall within it."""
+        others = [e.id for e in scenario.events if e.type == self.type and e.id != event.id]
+        if others:
+            raise scenario.error(
+                event.id, "type", f"only one housing event is allowed; '{others[0]}' also exists."
+            )
+        remortgage, goal = event.config.remortgage, event.config.goal
+        check_event_values(
+            remortgage,
+            {
+                "offset_months": NON_NEGATIVE,
+                "ltv_pot_monthly_gbp": NON_NEGATIVE,
+                "target_ltv": SHARE,
+                "interval_months": POSITIVE,
+                "lump_trigger_gbp": NON_NEGATIVE,
+            },
+            scenario.name,
+            event.id,
+            "config.remortgage",
+        )
+        check_event_values(
+            goal,
+            {
+                "contingency_gbp": NON_NEGATIVE,
+                "max_monthly_mortgage_gbp": NON_NEGATIVE,
+                "mortgage_term_months": POSITIVE,
+                "move_fees_gbp": NON_NEGATIVE,
+            },
+            scenario.name,
+            event.id,
+            "config.goal",
+        )
+        if remortgage.ltv_mode not in LTV_MODES:
+            raise scenario.error(
+                event.id,
+                "config.remortgage.ltv_mode",
+                "must be lump_always or lump_if_under_trigger.",
+            )
+        if len(goal.report_offsets_months) != len(HOUSE_REPORTS):
+            raise scenario.error(
+                event.id, "config.goal.report_offsets_months", "must have three months."
+            )
+        checks = [("config.remortgage.offset_months", remortgage.offset_months, "the remortgage")]
+        checks += [
+            ("config.goal.report_offsets_months", offset, "house budget report months")
+            for offset in goal.report_offsets_months
+        ]
+        for key, offset, what in checks:
+            month = event.timing.start + offset
+            if not (event.timing.is_active(month) and month < scenario.horizon):
+                raise scenario.error(
+                    event.id, key, f"{what} must fall within the event and the horizon."
+                )
+
+    def bind(self, event: ResolvedEvent[HousingConfig], run: RunContext) -> HousingInstance:
+        """Declare the LTV pot."""
+        return HousingInstance(event, run.state)

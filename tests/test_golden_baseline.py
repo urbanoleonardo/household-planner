@@ -1,0 +1,82 @@
+"""Regression tests against the synthetic golden baseline."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from household_planner.config import load_market_priors
+from household_planner.engine import run_10y_sim
+from household_planner.events.scenario import load_scenarios
+
+ROOT = Path(__file__).resolve().parents[1]
+BASELINE_PATH = ROOT / "tests" / "golden_baseline.json"
+GOLDEN_FIELDS = (
+    "y10_liq",
+    "y10_pen",
+    "y10_jisa",
+    "y10_p10",
+    "y10_p50",
+    "y10_p90",
+    "age6_house",
+    "age7_house",
+    "age9_house",
+    "p_under_85",
+    "pmt_p50",
+    "crunch_pct",
+)
+
+
+def _load_baseline() -> dict[str, Any]:
+    """Read the recorded golden baseline."""
+    return json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+
+
+def _check_numpy_version(recorded: str, installed: str) -> None:
+    """Fail if the installed NumPy differs from the version that produced the baseline."""
+    if installed != recorded:
+        pytest.fail(
+            f"NumPy {installed} is installed, but tests/golden_baseline.json was recorded with "
+            f"NumPy {recorded}. Install NumPy {recorded} with `uv sync --locked --extra dev`, "
+            "or record a new baseline for the new version.",
+            pytrace=False,
+        )
+
+
+def test_golden_baseline_matches_exactly() -> None:
+    """Check that every example scenario reproduces its recorded outputs exactly."""
+    baseline = _load_baseline()
+    _check_numpy_version(baseline["numpy_version"], np.__version__)
+
+    scenarios = load_scenarios(ROOT / "configs" / "example_household.yaml")
+    market = load_market_priors(ROOT / "configs" / "example_market.yaml")
+    expected_rows = baseline["scenarios"]
+    assert [row["name"] for row in expected_rows] == [scenario.name for scenario in scenarios]
+
+    mismatches = []
+    for scenario, expected in zip(scenarios, expected_rows, strict=True):
+        assert set(expected) == {"name", *GOLDEN_FIELDS}, scenario.name
+        result = run_10y_sim(
+            scenario,
+            market,
+            use_rpi_estate_charge=False,
+            n_paths=baseline["n_paths"],
+            months=baseline["months"],
+            seed=baseline["seed"],
+        )
+        for field in GOLDEN_FIELDS:
+            value = getattr(result, field)
+            if value != expected[field]:
+                mismatches.append(
+                    f"{scenario.name} {field}: expected {expected[field]}, got {value}"
+                )
+
+    assert not mismatches, "Golden baseline mismatch:\n" + "\n".join(mismatches)
+
+
+def test_numpy_version_mismatch_fails_clearly() -> None:
+    """Check that a different NumPy version fails and names both versions."""
+    with pytest.raises(pytest.fail.Exception, match=r"NumPy 2\.0\.0 is installed.*NumPy 1\.0\.0"):
+        _check_numpy_version("1.0.0", "2.0.0")

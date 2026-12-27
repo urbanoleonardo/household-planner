@@ -32,7 +32,14 @@ Keep the two stages separate. Do not merge them into one MCMC loop.
   - `jurisdictions/base.py` (country-agnostic `Jurisdiction` protocol)
   - `jurisdictions/uk.py` (UK tax, NI, pension, and SDLT rules)
   - `tax_and_mortgage.py` (generic mortgage amortization, LTV spreads, house-budget solver)
-  - `engine.py` (vectorized forward Monte Carlo)
+  - `engine.py` (vectorized forward Monte Carlo core loop)
+  - `draws.py` (named random draws)
+  - `macro.py` (inflation and investment returns)
+  - `spending.py` (baseline household spending)
+  - `ledger.py` (household balances and the monthly ledger)
+  - `settlement.py` (monthly settlement of the ledger)
+  - `result.py` (typed simulation result)
+  - `events/` (life-event primitives, their registry, timing, timeline, and scenarios)
   - `calibration_pymc.py` (Stage 1 Bayesian calibration)
 - All parameters live in YAML and load into frozen dataclasses. No magic numbers inside
   `engine.py`. `configs/*.yaml` holds synthetic examples only.
