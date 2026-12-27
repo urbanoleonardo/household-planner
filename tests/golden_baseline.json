@@ -1,0 +1,68 @@
+{
+  "n_paths": 50000,
+  "months": 120,
+  "seed": 2026,
+  "numpy_version": "2.5.5",
+  "scenarios": [
+    {
+      "name": "Offer A with income cap",
+      "y10_liq": 427807,
+      "y10_pen": 437564,
+      "y10_jisa": 11292,
+      "y10_p10": 619518,
+      "y10_p50": 891951,
+      "y10_p90": 1384476,
+      "age6_house": 709617,
+      "age7_house": 769811,
+      "age9_house": 897744,
+      "p_under_85": 97.9,
+      "pmt_p50": 1835,
+      "crunch_pct": 0.02
+    },
+    {
+      "name": "Offer A without income cap",
+      "y10_liq": 529269,
+      "y10_pen": 247547,
+      "y10_jisa": 11292,
+      "y10_p10": 509139,
+      "y10_p50": 790525,
+      "y10_p90": 1406155,
+      "age6_house": 793131,
+      "age7_house": 856818,
+      "age9_house": 987611,
+      "p_under_85": 97.9,
+      "pmt_p50": 1835,
+      "crunch_pct": 0.0
+    },
+    {
+      "name": "Offer B with income cap",
+      "y10_liq": 423728,
+      "y10_pen": 358648,
+      "y10_jisa": 11292,
+      "y10_p10": 548283,
+      "y10_p50": 804047,
+      "y10_p90": 1301221,
+      "age6_house": 721236,
+      "age7_house": 777658,
+      "age9_house": 898254,
+      "p_under_85": 97.9,
+      "pmt_p50": 1836,
+      "crunch_pct": 0.03
+    },
+    {
+      "name": "Offer B without income cap",
+      "y10_liq": 470447,
+      "y10_pen": 268911,
+      "y10_jisa": 11292,
+      "y10_p10": 496711,
+      "y10_p50": 755286,
+      "y10_p90": 1307918,
+      "age6_house": 759878,
+      "age7_house": 817405,
+      "age9_house": 940611,
+      "p_under_85": 97.9,
+      "pmt_p50": 1836,
+      "crunch_pct": 0.0
+    }
+  ]
+}
