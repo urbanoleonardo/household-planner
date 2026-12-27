@@ -1,0 +1,222 @@
+"""Tests for results of any simulation period."""
+
+import asyncio
+import csv
+import io
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from typing import Any
+
+import pytest
+
+pytest.importorskip("nicegui")
+
+from nicegui import ui
+from nicegui.testing.user import User
+from nicegui.testing.user_simulation import user_simulation
+
+from app.adapter import ScenarioResult, load_inputs, run_scenarios
+from app.layout import Shell
+from app.outputs import AFTER_END, describe_outputs
+from app.results import charts
+from app.state import AppState
+from app.storage import results_csv
+from household_planner.calendar import CalendarMonth, SimulationPeriod
+from household_planner.config import ConfigSet
+from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+
+
+@pytest.fixture(scope="module")
+def config() -> ConfigSet:
+    """Return the synthetic example inputs."""
+    return load_inputs()
+
+
+@pytest.fixture(scope="module")
+def runs(config: ConfigSet) -> tuple[ScenarioResult, ...]:
+    """Return a small run of two synthetic scenarios."""
+    names = [s.name for s in config.household.scenarios[:2]]
+    return tuple(run_scenarios(config, names, n_paths=5))
+
+
+def _shortened(
+    config: ConfigSet, run: ScenarioResult, months: int, monkeypatch: pytest.MonkeyPatch
+) -> ScenarioResult:
+    """Return a run as if it had stopped after `months`, emptying later housing outputs."""
+    scenario = next(s for s in resolve_scenarios(config.household) if s.name == run.name)
+    view = ResolvedScenario.view
+    housing = next(e for e in view(scenario, 120).events if e.type == "housing")
+    start = housing.timing.start
+    remortgage = start + housing.config.remortgage.offset_months
+    offsets = housing.config.goal.report_offsets_months
+    when = {"p_under_85": remortgage, "pmt_p50": remortgage}
+    checks = (start + offset for offset in offsets)
+    when |= dict(zip(("age6_house", "age7_house", "age9_house"), checks, strict=True))
+    result = replace(run.result, **{key: None for key, month in when.items() if month >= months})
+    with monkeypatch.context() as patch:
+        patch.setattr(ResolvedScenario, "view", lambda self, horizon: view(self, 120))
+        outputs = describe_outputs(result, scenario, config.market, months)
+    return ScenarioResult(result, outputs, SimulationPeriod(scenario.calendar.start, months))
+
+
+def _visit(state: AppState, check: Callable[[User, Shell], Awaitable[None]]) -> None:
+    shells: list[Shell] = []
+
+    async def visit() -> None:
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
+            await user.open("/")
+            await check(user, shells[-1])
+
+    asyncio.run(visit())
+
+
+def _state(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> AppState:
+    return AppState(config, "Baseline example", results=runs, ran_with=config, n_paths=5)
+
+
+def _texts(user: User, marker: str) -> list[str]:
+    element = next(iter(user.find(marker=marker).elements))
+    return [child.text for child in element.descendants() if isinstance(child, ui.label)]
+
+
+def test_results_record_their_period(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that a result records the start and last month of its run."""
+    assert runs[0].period == SimulationPeriod(CalendarMonth(2030, 1), 120)
+    (longer,) = run_scenarios(config, [runs[0].name], n_paths=2, months=150)
+    assert longer.period.end == CalendarMonth(2042, 6)
+
+
+def test_header_keeps_the_period_of_out_of_date_results(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that editing the period leaves the header on the run's period."""
+    state = _state(config, runs)
+    state.config = replace(
+        config, household=replace(config.household, start_month="2035-01", simulation_months=240)
+    )
+    assert state.stale
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Comparing 2 scenarios from Jan 2030 to Dec 2039")
+        await user.should_see("Wealth in Dec 2039")
+
+    _visit(state, check)
+
+
+def test_csv_identifies_the_period(runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that every exported row names the run's period."""
+    rows = list(csv.DictReader(io.StringIO(results_csv(runs))))
+    assert {(row["start_month"], row["end_month"]) for row in rows} == {("2030-01", "2039-12")}
+
+
+def test_outputs_after_the_end_are_marked(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that only housing outputs after the end are marked."""
+    short = _shortened(config, runs[0], 80, monkeypatch)
+    late = {o.key for o in short.outputs if o.after_end}
+    assert late == {"age7_house", "age9_house"}
+    assert not any(o.after_end for o in runs[0].outputs)
+
+
+def test_remortgage_without_budget_checks(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check a run whose remortgage happens and whose budget checks fall after the end."""
+    short = tuple(_shortened(config, run, 60, monkeypatch) for run in runs)
+
+    async def check(user: User, shell: Shell) -> None:
+        house = _texts(user, "chart:house")
+        assert "No next-home budget to show" in house
+        assert any("after the simulation ends" in t for t in house)
+        assert not any("housing event" in t for t in house)
+        remortgage = _texts(user, "chart:remortgage")
+        assert "No remortgage results to show" not in remortgage
+        assert AFTER_END in _texts(user, f"card:{runs[0].name}")
+
+    _visit(_state(config, short), check)
+
+
+def test_budget_checks_without_remortgage(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check a run with budget checks and a remortgage after the end."""
+    household = config.household
+    events = tuple(
+        replace(
+            e,
+            config=replace(
+                e.config,
+                remortgage=replace(e.config.remortgage, offset_months=110),
+                goal=replace(e.config.goal, report_offsets_months=(12, 24, 36)),
+            ),
+        )
+        if e.type == "housing"
+        else e
+        for e in household.shared_events
+    )
+    moved = replace(config, household=replace(household, shared_events=events))
+    short = tuple(_shortened(moved, run, 30, monkeypatch) for run in runs)
+
+    async def check(user: User, shell: Shell) -> None:
+        remortgage = _texts(user, "chart:remortgage")
+        assert "No remortgage results to show" in remortgage
+        assert any("first remortgage falls after the simulation ends" in t for t in remortgage)
+        house = _texts(user, "chart:house")
+        assert any("Jan 2033 for every scenario" in t for t in house)
+
+    _visit(_state(moved, short), check)
+
+
+@pytest.mark.parametrize(("months", "checks"), [(80, 1), (90, 2)])
+def test_house_chart_with_fewer_checks(
+    config: ConfigSet,
+    runs: tuple[ScenarioResult, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    months: int,
+    checks: int,
+) -> None:
+    """Check that one or two budget checks render."""
+    short = tuple(_shortened(config, run, months, monkeypatch) for run in runs)
+    rows = charts.series_of(_state(config, short))
+    figure = charts.house_chart(rows, (700_000, 800_000), 5.0)
+    figure.draw_without_rendering()
+    axes = figure.axes[0]
+
+    assert len(axes.get_xticks()) == checks
+    assert all(len(line.get_xdata()) == checks for line in axes.lines)
+
+
+def test_missing_housing_keeps_its_message(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a scenario without housing is told apart from one after the end."""
+    household = config.household
+    bare = replace(household.scenarios[1], remove_events=("home",))
+    mixed = replace(config, household=replace(household, scenarios=(bare,)))
+    (without,) = run_scenarios(mixed, n_paths=5)
+    short = _shortened(config, runs[0], 12, monkeypatch)
+
+    async def check(user: User, shell: Shell) -> None:
+        house = " ".join(_texts(user, "chart:house"))
+        assert f"No housing event in {without.name}." in house
+        assert f"Jan 2036, Jan 2037, Jan 2039 for {short.name}" in house
+
+    _visit(_state(config, (short, without)), check)
+
+
+def test_title_without_a_shared_check(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that the budget title copes when scenarios share no check."""
+    a, b = charts.series_of(_state(config, runs))
+
+    def only(row: charts.Series, keep: str) -> charts.Series:
+        outputs: dict[str, Any] = dict(row.outputs)
+        for o in row.budgets:
+            if o.key != keep:
+                outputs[o.key] = replace(o, value=None, after_end=True)
+        return replace(row, outputs=outputs)
+
+    title = charts.house_title([only(a, "age6_house"), only(b, "age7_house")], a.name, None)
+    assert title.startswith(f"{a.name} typically has")

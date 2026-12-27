@@ -202,13 +202,28 @@ def results_csv(results: Iterable[ScenarioResult]) -> str:
     """Return results as CSV with one row per scenario and output."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(["scenario", "output", "group", "label", "basis", "value", "unit"])
+    writer.writerow(
+        [
+            "scenario",
+            "start_month",
+            "end_month",
+            "output",
+            "group",
+            "label",
+            "basis",
+            "value",
+            "unit",
+        ]
+    )
     for run in results:
+        start, end = str(run.period.start), str(run.period.end)
         for output in run.outputs:
             unit = "%" if output.basis is Basis.PERCENTAGE else "GBP"
             value = "" if output.value is None else output.value
             heading, note = group_heading(output)
             group = f"{heading} ({note})"
             basis = BASIS_HEADINGS[output.basis]
-            writer.writerow([run.name, output.key, group, output.label, basis, value, unit])
+            writer.writerow(
+                [run.name, start, end, output.key, group, output.label, basis, value, unit]
+            )
     return out.getvalue()

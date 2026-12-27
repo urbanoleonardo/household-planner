@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.outputs import Output, describe_outputs
+from household_planner.calendar import SimulationPeriod
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
@@ -33,10 +34,12 @@ class ScenarioResult:
     Attributes:
         result: The engine's result.
         outputs: The same outputs with their labels and bases.
+        period: The months of the run that produced the result.
     """
 
     result: SimulationResult
     outputs: tuple[Output, ...]
+    period: SimulationPeriod
 
     @property
     def name(self) -> str:
@@ -77,12 +80,17 @@ def _choose(config: ConfigSet, names: Iterable[str] | None) -> tuple[ResolvedSce
 
 
 def _run(
-    scenarios: tuple[ResolvedScenario, ...], market: MarketPriors, n_paths: int, seed: int
+    scenarios: tuple[ResolvedScenario, ...],
+    market: MarketPriors,
+    n_paths: int,
+    seed: int,
+    months: int,
 ) -> Iterator[ScenarioResult]:
     """Simulate the scenarios one at a time."""
     for scenario in scenarios:
-        result = run_10y_sim(scenario, market, n_paths=n_paths, months=HORIZON_MONTHS, seed=seed)
-        yield ScenarioResult(result, describe_outputs(result, scenario, market, HORIZON_MONTHS))
+        result = run_10y_sim(scenario, market, n_paths=n_paths, months=months, seed=seed)
+        period = SimulationPeriod(scenario.calendar.start, months)
+        yield ScenarioResult(result, describe_outputs(result, scenario, market, months), period)
 
 
 def run_scenarios(
@@ -91,6 +99,7 @@ def run_scenarios(
     *,
     n_paths: int = DEFAULT_PATHS,
     seed: int = DEFAULT_SEED,
+    months: int = HORIZON_MONTHS,
 ) -> Iterator[ScenarioResult]:
     """Simulate chosen scenarios with one seed and path count.
 
@@ -101,6 +110,7 @@ def run_scenarios(
         scenario_names: Names of the scenarios to run, in order, or `None` for all of them.
         n_paths: Number of simulated paths per scenario.
         seed: Seed for the random draws of every scenario.
+        months: Number of simulated months.
 
     Returns:
         An iterator that yields each scenario's result as it finishes.
@@ -109,4 +119,4 @@ def run_scenarios(
         ConfigError: If a name is unknown or repeated, or a scenario is invalid. Errors found
             during a run are raised when its result is requested.
     """
-    return _run(_choose(config, scenario_names), config.market, n_paths, seed)
+    return _run(_choose(config, scenario_names), config.market, n_paths, seed, months)

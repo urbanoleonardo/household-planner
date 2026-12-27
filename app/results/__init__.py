@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from app.outputs import month_label
 from app.results import charts, table
 from app.style import box, text
 
@@ -39,7 +40,8 @@ def render(shell: Shell) -> None:
                 text(f"Run the simulation to compare {count} {noun}.", "hp-muted")
                 shell.run_button()
         return
-    start, end = state.results[0].outputs[0].period
+    period = state.results[0].period
+    start, end = month_label(period.start), month_label(period.end)
     count = len(state.results)
     heading = (
         f"Results for 1 scenario from {start} to {end}"

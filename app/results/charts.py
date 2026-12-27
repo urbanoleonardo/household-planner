@@ -8,7 +8,7 @@ import math
 import statistics
 import textwrap
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -21,7 +21,7 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nicegui import ui
 
 from app.adapter import ScenarioResult
-from app.outputs import BUDGET_NOTE, Basis, Output
+from app.outputs import BUDGET_NOTE, Basis, Group, Output, month_label
 from app.results import compare
 from app.style import box, button, dot, text
 
@@ -104,8 +104,22 @@ class Series:
 
     @property
     def budgets(self) -> list[Output]:
-        """The house budgets in check order, empty without housing."""
+        """The house budgets present in check order."""
         return [o for o in self.outputs.values() if o.basis is Basis.MIXED and o.value is not None]
+
+    @property
+    def has_remortgage(self) -> bool:
+        """Whether the remortgage outputs are present."""
+        return all(self.outputs[key].value is not None for key in ("p_under_85", "pmt_p50"))
+
+    @property
+    def has_housing(self) -> bool:
+        """Whether the scenario has a housing event, even if its months fall after the end."""
+        return any(
+            o.value is not None or o.after_end
+            for o in self.outputs.values()
+            if o.group is Group.HOUSING
+        )
 
 
 def series_of(state: AppState) -> list[Series]:
@@ -114,7 +128,8 @@ def series_of(state: AppState) -> list[Series]:
 
 
 def _series(run: ScenarioResult, color: str) -> Series:
-    return Series(run.name, color, {output.key: output for output in run.outputs})
+    period = (month_label(run.period.start), month_label(run.period.end))
+    return Series(run.name, color, {o.key: replace(o, period=period) for o in run.outputs})
 
 
 def short_money(value: float) -> str:
@@ -186,10 +201,16 @@ def _reached(row: Series, target: float) -> Output | None:
 
 def house_title(rows: Sequence[Series], reference: str, target: tuple[float, float] | None) -> str:
     """Compare next-home budgets with the reference, and say when a set target is reached."""
-    first = rows[0].budgets[0].key
+    shared = [
+        o.key for o in rows[0].budgets if all(r.outputs[o.key].value is not None for r in rows)
+    ]
+    if not shared:
+        base = next((row for row in rows if row.name == reference), rows[0])
+        return house_title([base], base.name, target)
+    first = shared[0]
     base, other = _pair(rows, reference, first)
     if target is None:
-        budget = base.budgets[0]
+        budget = base.outputs[first]
         amount, date = short_money(float(budget.value or 0)), budget.check_date
         if other is None:
             title = f"{base.name} typically has a {amount} next-home budget in {date}"
@@ -568,24 +589,67 @@ def _legend(items: Sequence[tuple[str, str]]) -> None:
                 text(label, tag="span")
 
 
-def _missing_housing(rows: Sequence[Series]) -> None:
-    missing = [row.name for row in rows if not row.budgets]
+def _missing_housing(rows: Sequence[Series], late: str | None) -> None:
+    """Name the scenarios without housing and those whose housing months fall after the end."""
+    missing = [row.name for row in rows if not row.has_housing]
     if missing:
         text(
             f"No housing event in {', '.join(missing)}. Add a housing event to see these results.",
             "hp-no-housing",
         )
+    if late:
+        text(late, "hp-no-housing")
 
 
-def _empty_housing(topic: str, title: str, marker: str) -> None:
-    _card(topic, title, "Add a housing event to a scenario to see this.", marker)
+def _who(names: Sequence[str], rows: Sequence[Series]) -> str:
+    return "every scenario" if len(rows) > 1 and len(names) == len(rows) else ", ".join(names)
 
 
-def _housed_title(rows: Sequence[Series], reference: str, title: Callable[[str], str]) -> str:
-    """Return a housing title, saying so when the reference has no housing event."""
+def _late_budgets(rows: Sequence[Series]) -> str | None:
+    late: dict[str, list[str]] = {}
+    for row in rows:
+        dates = [
+            o.check_date or ""
+            for o in row.outputs.values()
+            if o.basis is Basis.MIXED and o.after_end
+        ]
+        if dates:
+            late.setdefault(", ".join(dates), []).append(row.name)
+    if not late:
+        return None
+    notes = "; ".join(f"{dates} for {_who(names, rows)}" for dates, names in late.items())
+    return f"Next-home budget checks after the simulation ends: {notes}."
+
+
+def _late_remortgages(rows: Sequence[Series]) -> str | None:
+    names = [row.name for row in rows if row.outputs["p_under_85"].after_end]
+    if not names:
+        return None
+    return f"The first remortgage falls after the simulation ends in {_who(names, rows)}."
+
+
+def _empty_housing(
+    topic: str, title: str, marker: str, rows: Sequence[Series], late: str | None
+) -> None:
+    if late is None:
+        _card(topic, title, "Add a housing event to a scenario to see this.", marker)
+        return
+    with _card(topic, title, "These results fall after the simulation ends.", marker):
+        _missing_housing(rows, late)
+
+
+def _housed_title(
+    rows: Sequence[Series], everyone: Sequence[Series], reference: str, title: Callable[[str], str]
+) -> str:
+    """Return a housing title, saying so when the reference has no such result."""
     if any(row.name == reference for row in rows):
         return title(reference)
-    return f"{reference} has no housing event. {title(rows[0].name)}"
+    chosen = next(row for row in everyone if row.name == reference)
+    if chosen.has_housing:
+        reason = f"This falls after the simulation ends for {reference}."
+    else:
+        reason = f"{reference} has no housing event."
+    return f"{reason} {title(rows[0].name)}"
 
 
 def render_wealth(shell: Shell) -> None:
@@ -613,7 +677,9 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
     topic = "Affording the next home"
     housed = [row for row in rows if row.budgets]
     if not housed:
-        _empty_housing(topic, "No next-home budget to show", "chart:house")
+        _empty_housing(
+            topic, "No next-home budget to show", "chart:house", rows, _late_budgets(rows)
+        )
         return
     target = target_range(state, housed)
     card = box("hp-card").mark("chart:house")
@@ -636,11 +702,13 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
             button("Update range", lambda: update()).mark("target-apply")
         error = text("", "hp-target-error").props("role=alert")
         text(BUDGET_NOTE, "hp-muted")
-        _missing_housing(rows)
+        _missing_housing(rows, _late_budgets(rows))
 
     def draw(current: tuple[float, float]) -> None:
         chosen = stored_target(state)
-        heading = _housed_title(housed, reference, lambda name: house_title(housed, name, chosen))
+        heading = _housed_title(
+            housed, rows, reference, lambda name: house_title(housed, name, chosen)
+        )
         title.set_text(heading)
         chart.clear()
         band.clear()
@@ -665,11 +733,12 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
 
 def _remortgage(rows: Sequence[Series], reference: str) -> None:
     topic = "First remortgage"
-    housed = [row for row in rows if row.budgets]
+    housed = [row for row in rows if row.has_remortgage]
     if not housed:
-        _empty_housing(topic, "No remortgage results to show", "chart:remortgage")
+        late = _late_remortgages(rows)
+        _empty_housing(topic, "No remortgage results to show", "chart:remortgage", rows, late)
         return
-    title = _housed_title(housed, reference, partial(remortgage_title, housed))
+    title = _housed_title(housed, rows, reference, partial(remortgage_title, housed))
     threshold = percent(housed[0].outputs["p_under_85"].threshold or 0.0)
     caption = (
         "Chance that the mortgage is within that share of the home's value, with the typical "
@@ -683,7 +752,7 @@ def _remortgage(rows: Sequence[Series], reference: str) -> None:
     with _card(topic, title, caption, "chart:remortgage"):
         draw = partial(rate_chart, housed, "p_under_85", label, extra=payment)
         _image(draw, title, housed, "ltv")
-        _missing_housing(rows)
+        _missing_housing(rows, _late_remortgages(rows))
 
 
 def _stress(rows: Sequence[Series], reference: str) -> None:

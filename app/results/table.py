@@ -10,7 +10,7 @@ from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
 from app.adapter import ScenarioResult
-from app.outputs import GROUP_NOTES, Basis, Group, Output, group_heading
+from app.outputs import AFTER_END, GROUP_NOTES, Basis, Group, Output, group_heading
 from app.results import compare
 from app.style import box, button, dot, text
 
@@ -35,7 +35,7 @@ def format_value(output: Output) -> str:
 
 def row_label(outputs: Sequence[Output], check: int) -> str:
     """Return one label for a row across scenarios."""
-    present = [output for output in outputs if output.value is not None] or list(outputs)
+    present = [o for o in outputs if o.value is not None or o.after_end] or list(outputs)
     labels = {output.label for output in present}
     if len(labels) == 1:
         return labels.pop()
@@ -65,6 +65,7 @@ CSS = """
 .hp-delta { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .hp-delta.hp-better { color: #1d6b4f; }
 .hp-delta.hp-worse { color: var(--err); }
+.hp-delta.hp-late { white-space: normal; max-width: 110px; margin-left: auto; }
 .hp-cards { display: none; }
 @media (max-width: 860px) {
   .hp-ref-pick { flex-direction: column; align-items: stretch; gap: 4px; width: 100%; }
@@ -164,9 +165,13 @@ def _table(state: AppState, base: ScenarioResult) -> None:
                     for run, output in zip(runs, outputs, strict=True):
                         classes = "hp-ref" if run is base else ""
                         with text(format_value(output), classes, "td"):
-                            if output.value is not None and output.label != label:
+                            if (output.value is not None or output.after_end) and (
+                                output.label != label
+                            ):
                                 text(_detail(output), "hp-muted")
-                            if run is not base:
+                            if output.after_end:
+                                text(AFTER_END, "hp-delta hp-late")
+                            elif run is not base:
                                 _delta(output, base_output)
 
 
@@ -184,7 +189,9 @@ def _measures(run: ScenarioResult, base: ScenarioResult, expanded: bool, explain
         with measures:
             text(output.label, tag="dt")
             with text(format_value(output), tag="dd"):
-                if run is not base:
+                if output.after_end:
+                    text(AFTER_END, "hp-delta hp-late")
+                elif run is not base:
                     _delta(output, base_output)
                     if output.check_month is not None and base_output.check_month not in (
                         None,

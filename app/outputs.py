@@ -48,6 +48,9 @@ BUDGET_NOTE = (
     "Typical budget for a next home. The loan is in future pounds and the deposit is in "
     "today's money."
 )
+AFTER_END = "After the simulation ends"
+"""The note shown for a housing output whose month falls after the simulation ends."""
+
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
     {
         Group.TYPICAL: (
@@ -121,6 +124,8 @@ class Output:
         threshold: The threshold of a chance: pounds for running low on cash and percent for
             loan-to-value, or `None` otherwise.
         period: The first and last calendar months of the simulation.
+        after_end: Whether the output is empty because its month falls after the simulation
+            ends.
     """
 
     key: str
@@ -131,6 +136,7 @@ class Output:
     check_date: str | None = None
     threshold: float | None = None
     period: tuple[str, str] = ("", "")
+    after_end: bool = False
 
     @property
     def group(self) -> Group:
@@ -149,15 +155,17 @@ def month_label(month: CalendarMonth) -> str:
     return f"{month_names.month_abbr[month.month]} {month.year}"
 
 
-def _check_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
-    """Return the absolute month of each house budget check."""
+def _housing_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
+    """Return the absolute month of each housing output."""
     for event in scenario.view(horizon).events:
         if event.type == HousingPrimitive.type:
+            start = event.timing.start
+            remortgage = start + event.config.remortgage.offset_months
             offsets = event.config.goal.report_offsets_months
-            return {
-                key: event.timing.start + offset
-                for key, offset in zip(HOUSE_REPORTS, offsets, strict=True)
+            months = {
+                key: start + offset for key, offset in zip(HOUSE_REPORTS, offsets, strict=True)
             }
+            return months | {"p_under_85": remortgage, "pmt_p50": remortgage}
     return {}
 
 
@@ -175,7 +183,7 @@ def describe_outputs(
     Returns:
         The outputs in display order, grouped by the question they answer.
     """
-    months = _check_months(scenario, horizon)
+    months = _housing_months(scenario, horizon)
     calendar = scenario.calendar
     period = (month_label(calendar.start), month_label(calendar.month_at(horizon - 1)))
     ltv = market.ltv_report_threshold * 100.0
@@ -184,10 +192,12 @@ def describe_outputs(
     checks = {key: f"(check {i})" for i, key in enumerate(HOUSE_REPORTS, start=1)}
     outputs = []
     for key, label, basis, _ in _OUTPUTS:
-        month = months.get(key)
+        month = months.get(key) if key in checks else None
         date = None if month is None else month_label(calendar.month_at(month))
         when = checks.get(key, "") if date is None else f"in {date}"
         text = label.format(ltv=ltv, cash=cash, when=when)
         value = getattr(result, key)
-        outputs.append(Output(key, text, basis, value, month, date, thresholds.get(key), period))
+        late = value is None and key in months and months[key] >= horizon
+        threshold = thresholds.get(key)
+        outputs.append(Output(key, text, basis, value, month, date, threshold, period, late))
     return tuple(outputs)
