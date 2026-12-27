@@ -22,28 +22,44 @@ class MarketPriors:
     """Market and macro assumptions for the forward simulation.
 
     Rates are annual decimals, so 0.03 means 3%. Valuations and multipliers are ratios, so 1.0
-    means no change. Every field is required. `configs/example_market.yaml` describes each one.
+    means no change. Fields ending in `_bounds` are (low, high) clipping limits. Every field is
+    required. `configs/example_market.yaml` describes each one.
     """
 
     cpi_path: tuple[float, ...]
     cpi_std: float
+    cpi_bounds: tuple[float, float]
     rpi_wedge_pre_reform: float
     rpi_wedge_post_reform: float
     rpi_reform_month_offset: int
     remortgage_valuation_mean: float
     remortgage_valuation_std: float
+    remortgage_valuation_bounds: tuple[float, float]
+    home_value_growth_mean: float
+    home_value_growth_std: float
+    home_value_growth_bounds: tuple[float, float]
     mortgage_rate_triangle: tuple[float, float, float]
+    mortgage_rate_mapping_slope: float
+    mortgage_rate_mapping_bounds: tuple[float, float]
+    mortgage_rate_bounds: tuple[float, float]
+    min_remaining_term_months: int
+    ltv_report_threshold: float
     central_bank_rate_initial: float
     cash_isa_tracker_spread: float
+    cash_isa_rate_floor: float
     isa_return_mean: float
     isa_return_std: float
+    isa_tail_df: int
+    isa_macro_loading: float
     pension_return_mean: float
     pension_return_std: float
     macro_correlation: float
     spillover_tax_rate: float
     rsu_value_multiplier_mean: float
     rsu_value_multiplier_std: float
+    rsu_value_multiplier_bounds: tuple[float, float]
     fixed_bills_cpi_multiplier: float
+    weeks_per_month: float
 
 
 @dataclass(frozen=True)
@@ -298,18 +314,21 @@ def load_market_priors(path: str | Path) -> MarketPriors:
     keys = [f.name for f in fields(MarketPriors)]
     _check_keys(raw, keys, str(path))
 
+    hints = get_type_hints(MarketPriors)
     values: dict[str, Any] = {}
     for key in keys:
         where = f"{path}: '{key}'"
-        if key == "rpi_reform_month_offset":
+        if hints[key] is int:
             values[key] = _integer(raw[key], where)
-        elif key in ("cpi_path", "mortgage_rate_triangle"):
+        elif get_origin(hints[key]) is tuple:
             values[key] = _numbers(raw[key], where)
+            shape = get_args(hints[key])
+            if shape[-1] is not Ellipsis and len(values[key]) != len(shape):
+                count = {2: "two", 3: "three"}[len(shape)]
+                raise ConfigError(f"{where} must have {count} values.")
         else:
             values[key] = _number(raw[key], where)
 
-    if len(values["mortgage_rate_triangle"]) != 3:
-        raise ConfigError(f"{path}: 'mortgage_rate_triangle' must have three values.")
     return MarketPriors(**values)
 
 

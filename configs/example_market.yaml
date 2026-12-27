@@ -5,6 +5,7 @@
 #
 # Rates are annual decimals (0.03 means 3% a year). Standard deviations use the same units as
 # their means. Ratios and multipliers are plain factors (1.0 means no change).
+# Keys ending in _bounds are [low, high] limits that clip a simulated value.
 
 # Inflation
 # Expected CPI inflation for each simulation year, starting with year 1. The last value
@@ -12,6 +13,8 @@
 cpi_path: [0.030, 0.028, 0.024, 0.022]
 # Spread of CPI inflation around that path.
 cpi_std: 0.012
+# Lowest and highest CPI inflation the simulation allows.
+cpi_bounds: [0.005, 0.075]
 # How far RPI runs above CPI before and after the RPI reform.
 rpi_wedge_pre_reform: 0.010
 rpi_wedge_post_reform: 0.003
@@ -22,19 +25,41 @@ rpi_reform_month_offset: 24
 # Home value at the remortgage month as a ratio of the purchase price (1.02 means 2% higher).
 remortgage_valuation_mean: 1.02
 remortgage_valuation_std: 0.06
+remortgage_valuation_bounds: [0.78, 1.22]
+# Home value each year after the remortgage as a ratio of the previous year's value.
+home_value_growth_mean: 1.015
+home_value_growth_std: 0.038
+home_value_growth_bounds: [0.90, 1.15]
 # Remortgage interest rate at the reference LTV of 85%, as [low, most likely, high].
 mortgage_rate_triangle: [0.040, 0.048, 0.060]
+# Slope of the logistic curve that turns the rate shock into a position between 0 and 1 on
+# that triangle, and the limits on that position.
+mortgage_rate_mapping_slope: 1.7
+mortgage_rate_mapping_bounds: [0.01, 0.99]
+# Lowest and highest remortgage interest rate after the LTV adjustment.
+mortgage_rate_bounds: [0.030, 0.088]
+# Shortest remaining term, in months, used to compute a remortgage payment.
+min_remaining_term_months: 12
+# LTV at or below which a path counts toward the p_under_85 output at the first remortgage.
+ltv_report_threshold: 0.8501
 
 # Cash savings
 # Central bank policy rate at the start of the simulation.
 central_bank_rate_initial: 0.035
 # Cash ISA tracker rate minus the central bank rate. Negative means the account pays less.
 cash_isa_tracker_spread: -0.002
+# Lowest cash ISA rate.
+cash_isa_rate_floor: 0.015
 
 # Investments
 # Nominal annual return on invested ISA savings.
 isa_return_mean: 0.070
 isa_return_std: 0.160
+# Degrees of freedom of the Student-t shock behind ISA returns. Lower values give fatter tails.
+# Must be above 2.
+isa_tail_df: 5
+# Share of macro_correlation that moves ISA returns against the shared macro shock.
+isa_macro_loading: 0.5
 # Nominal annual return on pension savings.
 pension_return_mean: 0.060
 pension_return_std: 0.120
@@ -48,5 +73,10 @@ spillover_tax_rate: 0.42
 # Value of RSUs when they vest as a ratio of their grant value.
 rsu_value_multiplier_mean: 0.95
 rsu_value_multiplier_std: 0.20
+rsu_value_multiplier_bounds: [0.30, 1.50]
 # Growth of fixed household bills relative to CPI (1.10 means 10% faster than CPI).
 fixed_bills_cpi_multiplier: 1.10
+
+# Conversions
+# Weeks in one month, used to turn paid parental leave weeks into months.
+weeks_per_month: 4.33
