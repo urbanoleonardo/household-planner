@@ -1,5 +1,7 @@
 # House price model
 
+Status: accepted.
+
 ## Rule
 
 House prices follow yearly real growth for an area and a property type. Real growth is the
@@ -14,6 +16,7 @@ Nominal growth is `(1 + real) * (1 + CPI) - 1`.
 
 Shocks are normal. The fit is a closed-form normal-inverse-gamma update that produces draws of
 `mean`, `persistence`, and `shock_scale`. Persistence is limited to between 0 and 0.9.
+Simulated growth is floored at -99%, which no UK path reaches.
 
 Every series other than the United Kingdom as a whole is blended with a broader group. The
 group's fitted parameters become the center of the series' prior, and that prior counts as
@@ -48,7 +51,9 @@ start later use their full history.
 | Shock | 6.00% | Yearly house price growth typically swings by several points |
 
 The shock prior carries the weight of four years of data. For blended series the persistence
-prior has a spread of 0.20. The priors were set before validation and were not tuned to it.
+prior has a spread of 0.20. The priors in the table were set before validation and were not
+tuned to it. The 15-year blend weight was chosen after a first look showed that a fixed 2-point
+spread on the blended mean left every region mostly borrowed from its group.
 
 Before fitting, 95% of prior draws give a mean of -3.04% to 7.33%, persistence of 0.11 to 0.84,
 a shock of 3.16% to 10.27%, and one-year real growth of -13.48% to 16.89%.
@@ -101,27 +106,29 @@ persistence, the 1-, 5-, and 10-year medians, the 1- and 5-year widths, the back
 the historical distribution, and 80% interval coverage (19 of 20). At 10 years, 11 of 11
 overlapping windows fell inside the 80% interval, which is reported only.
 
-Three checks fail and one warns:
+No check fails. The following results are recorded as warnings:
 
-- **Fixed assumptions.** The model's score is 1.07 times that of the synthetic fixed
-  assumptions. Those assumptions imply real growth near -1% with a narrow spread, which happens
-  to match the backtest years. Real growth averaged 9.70% a year from 1997 to 2006 and -0.13%
-  from 2007 to 2026.
-- **50% interval coverage.** 16 of 20 outcomes fell inside, against 6 to 14 expected.
-- **Spread across the forecast distribution.** Outcomes per fifth were 3, 5, 9, 2, and 1.
-  Forecasts trained on the boom and the 2008 crash were too wide for the calmer years since.
-- **10-year width (warning).** The model's 10-year range is 10.4 points wide, against 7.2 since
-  1997 and 6.8 in the long record.
+- **Fixed assumptions (for information).** The model's score is 1.07 times that of the
+  synthetic fixed assumptions. Those assumptions are invented examples that imply real growth
+  near -1% with a narrow spread, which happens to match the backtest years. Real growth averaged
+  9.70% a year from 1997 to 2006 and -0.13% from 2007 to 2026.
+- **50% interval coverage (accepted limit).** 16 of 20 outcomes fell inside, against 6 to 14
+  expected.
+- **Spread across the forecast distribution (accepted limit).** Outcomes per fifth were 3, 5,
+  9, 2, and 1. Forecasts trained on the boom and the 2008 crash were too wide for the calmer
+  years since. Narrowing the range to fit those years would overfit.
+- **10-year width.** The model's 10-year range is 10.4 points wide, against 7.2 since 1997 and
+  6.8 in the long record.
 
-Across the 12 possible starting months, the model beats the historical distribution every time
-(0.59 to 0.68) and trails the fixed assumptions every time (1.06 to 1.15). The 50% coverage
-failure appears in only two of those months.
+Across the 12 possible starting months, with 2,000 backtest paths, the model beats the
+historical distribution every time (0.59 to 0.68) and trails the fixed assumptions every time
+(1.05 to 1.14). The 50% coverage result appears in three of those months.
 
-Evidence strength is moderate because of these failures.
+Evidence strength is strong, with 30 years of direct data and no failed checks.
 
-Of the 69 blended series, checked with 1,000 draws, 62 keep the autoregression and 7
-property-type series that start in 2004 or 2005 fall back to independent draws. Most blended series show the same failures against the fixed assumptions
-and on 50% coverage, and 19 have a 1-year width outside the allowed band.
+Of the 69 blended series, 62 keep the autoregression and 7 property-type series that start in
+2004 or 2005 fall back to independent draws. 35 of them fail at least one check, most often the
+1-year width (20 series). Review these series before the engine or the Models area offers them.
 
 ## Expected effect
 

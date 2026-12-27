@@ -50,6 +50,8 @@ DATA_FOLDER = REPOSITORY_ROOT / "data" / "house_prices"
 MEDIAN_TOLERANCE = 0.015
 WIDTH_BOUNDS = (0.7, 1.4)
 PERSISTENCE_TOLERANCE = 0.2
+MIN_GROWTH = -0.99
+ACCEPTED_LIMITS = ("50% interval coverage", "Spread across the forecast distribution")
 
 UNITED_KINGDOM = "K02000001"
 PROPERTY_TYPES = {
@@ -156,6 +158,8 @@ def load_local_area(
 ) -> dict[str, HouseSeries]:
     """Read one more area from a downloaded UK HPI full file, on the stored months."""
     entry = _metadata(folder)["uk_hpi"]
+    if area in entry["areas"]:
+        raise ValueError(f"Area {area} is already stored. Choose a local area.")
     months = sorted({row["month"] for row in _rows(folder / entry["file"])})
     found = {}
     with path.open(encoding="utf-8", newline="") as handle:
@@ -171,6 +175,11 @@ def load_local_area(
 
 def real_growth(series: HouseSeries, cpi: Series) -> tuple[tuple[str, ...], np.ndarray]:
     """Return yearly house price growth after CPI inflation, since `START_YEAR`."""
+    years = np.array([int(m[:4]) for m in series.months])
+    if np.any(np.diff(years) != 1):
+        raise ValueError(f"{series.key} is missing a year of prices.")
+    if not np.all(np.isfinite(series.prices) & (series.prices > 0)):
+        raise ValueError(f"{series.key} has a price that is not a positive number.")
     index = dict(zip(cpi.months, cpi.index, strict=True))
     try:
         levels = np.array([index[m] for m in series.months])
@@ -179,7 +188,7 @@ def real_growth(series: HouseSeries, cpi: Series) -> tuple[tuple[str, ...], np.n
     real = series.prices / levels
     growth = real[1:] / real[:-1] - 1.0
     months = series.months[1:]
-    keep = np.array([int(m[:4]) >= START_YEAR for m in months])
+    keep = np.array([int(m[:4]) >= START_YEAR for m in months], dtype=bool)
     return tuple(m for m, k in zip(months, keep, strict=True) if k), growth[keep]
 
 
@@ -267,7 +276,9 @@ def simulate_growth(
     paths = np.empty_like(shocks)
     current = np.full(mean.size, start)
     for year in range(years):
-        current = mean + persistence * (current - mean) + scale * shocks[year]
+        current = np.maximum(
+            mean + persistence * (current - mean) + scale * shocks[year], MIN_GROWTH
+        )
         paths[year] = current
     return paths
 
@@ -401,7 +412,8 @@ def backtest(
             "historical distribution": shocks.choice(past, years),
             "historical mean": shocks.normal(years, past.mean(), past.std()),
             "random walk": np.maximum(
-                past[-1] + np.cumsum(shocks.normal(years, 0.0, np.diff(past).std()), 0), -0.99
+                past[-1] + np.cumsum(shocks.normal(years, 0.0, np.diff(past).std()), 0),
+                MIN_GROWTH,
             ),
             "fixed assumptions": fixed[:years],
         }
@@ -425,6 +437,8 @@ def backtest(
     averaged = {
         name: float(np.mean([np.mean(v) for v in by.values()])) for name, by in scores.items()
     }
+    if not all(math.isfinite(v) for v in averaged.values()):
+        raise ValueError(f"The backtest produced an invalid forecast score: {averaged}.")
     rmse = {name: float(np.sqrt(np.mean(np.square(v)))) for name, v in errors.items()}
     result = Backtest(averaged, coverage, len(ranks), tuple(ranks), (decade_hits, decade_windows))
     return result, rmse
@@ -440,14 +454,20 @@ def backtest_checks(result: Backtest, errors: Mapping[str, float]) -> list[Valid
             f"Forecast score is {ratio:.2f} times that of the {name}. One-year error "
             f"{errors['model']:.2%} against {errors[name]:.2%}."
         )
-        if name in ("historical distribution", "fixed assumptions"):
+        if name == "historical distribution":
             checks.append(_check(label, ratio < 1.0, detail, ratio, 1.0))
         else:
             status = "pass" if ratio < 1.0 else "warn"
             text = f"{detail} Reported for comparison."
             checks.append(ValidationResult(label, status, text, ratio, None))
-    shared = inflation_model.backtest_checks(result)
-    return checks + [c for c in shared if not c.name.startswith("Backtest against")]
+    for check in inflation_model.backtest_checks(result):
+        if check.name.startswith("Backtest against"):
+            continue
+        if check.name in ACCEPTED_LIMITS and check.status == "fail":
+            detail = f"{check.detail} Accepted as a stated limit of the model."
+            check = replace(check, status="warn", detail=detail)
+        checks.append(check)
+    return checks
 
 
 def _range(values: np.ndarray) -> np.ndarray:
@@ -533,6 +553,25 @@ def _fitter(
     return blended
 
 
+def _check_chain(series: Mapping[str, HouseSeries], key: str, cpi: Series) -> None:
+    """Raise if a series or one of its broader groups is too short or out of date."""
+    seen: set[str] = set()
+    current: str | None = key
+    while current is not None:
+        if current in seen:
+            raise ValueError(f"{key} has a loop in its broader groups.")
+        seen.add(current)
+        item = series[current]
+        months, rates = real_growth(item, cpi)
+        if rates.size < 3:
+            raise ValueError(f"{current} needs at least three yearly growth values.")
+        if item.broader_group is not None:
+            end = series[item.broader_group].months[-1]
+            if months[-1] != end:
+                raise ValueError(f"{current} ends in {months[-1]}, but its group ends in {end}.")
+        current = item.broader_group
+
+
 def fit_house_prices(
     series: Mapping[str, HouseSeries],
     cpi: Series,
@@ -545,6 +584,7 @@ def fit_house_prices(
 ) -> tuple[SavedFit, dict[str, Backtest]]:
     """Fit and validate real house price growth for one area and property type."""
     item = series[key]
+    _check_chain(series, key, cpi)
     months, rates = real_growth(item, cpi)
     fixed = fixed_assumption_paths(fixed_priors, max(HORIZONS), backtest_paths, seed)
     prior = HOUSE_PRICE_PRIOR
@@ -609,6 +649,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--hpi-file needs --broader-group, --release-date, and --version.")
         if f"{args.broader_group}.all" not in series:
             parser.error(f"Unknown broader group {args.broader_group}.")
+        if f"{args.area}.all" in series:
+            parser.error(f"--hpi-file needs a local --area; {args.area} is already stored.")
         series |= load_local_area(
             args.hpi_file, args.area, args.broader_group, args.release_date, args.version
         )

@@ -29,6 +29,7 @@ from household_planner.house_prices_model import (
     load_local_area,
     load_long_record,
     local_weight,
+    main,
     nominal_growth,
     predictive_checks,
     prior_check,
@@ -157,6 +158,11 @@ def test_backtest_scores_every_benchmark() -> None:
     assert set(errors) == set(result.scores)
     assert "Spread across the forecast distribution" in names
     assert "10-year coverage" in names
+    centered = replace(result, coverage={0.5: 15, 0.8: 0}, positions=(0.5,) * 15)
+    statuses = {c.name: c.status for c in backtest_checks(centered, errors)}
+    assert statuses["50% interval coverage"] == "warn"
+    assert statuses["Spread across the forecast distribution"] == "warn"
+    assert statuses["80% interval coverage"] == "fail"
     with pytest.raises(ValueError):
         backtest(np.zeros(12), lambda p, s: {}, fixed, 1)
 
@@ -226,6 +232,43 @@ def test_local_area_is_read_from_a_full_file(tmp_path: Path) -> None:
     assert local["X1.all"].months == months
     with pytest.raises(ValueError):
         load_local_area(path, "X2", UNITED_KINGDOM, date(2100, 1, 1), "v1")
+
+
+def test_volatile_series_keeps_a_finite_score() -> None:
+    """Check that growth below -100% is floored and the backtest score stays finite."""
+    fixed = fixed_assumption_paths(PRIORS, 5, 200, seed=19)
+    volatile = _fixed(0.0, 0.5, 0.8, 200)
+    result, _ = backtest(_synthetic(20, seed=20), lambda p, s: volatile, fixed, 21, 200)
+
+    assert simulate_growth(volatile, 0.0, 5, 22).min() == pytest.approx(-0.99)
+    assert np.isfinite(result.scores["model"])
+
+
+def test_hpi_file_refuses_a_stored_area(tmp_path: Path) -> None:
+    """Check that a downloaded file cannot replace a stored area."""
+    options = ["--hpi-file", "hpi.csv", "--broader-group", "E12000007"]
+    options += ["--release-date", "2100-01-01", "--version", "v1"]
+    for area in ([], ["--area", "E12000007"]):
+        with pytest.raises(SystemExit):
+            main([str(tmp_path), *options, *area])
+    with pytest.raises(ValueError, match="already stored"):
+        load_local_area(tmp_path / "x.csv", UNITED_KINGDOM, UNITED_KINGDOM, date(2100, 1, 1), "v")
+
+
+def test_invalid_local_series_are_refused() -> None:
+    """Check that stale, gappy, and one-price local series fail clearly."""
+    rates = _synthetic(30, seed=23)
+    full = _series(rates, "X1", ROOT)
+    cases = {
+        "ends in": (slice(0, -2), "group ends"),
+        "gap": (np.r_[0:10, 11:31], "missing a year"),
+        "one price": (slice(-1, None), "at least three"),
+    }
+    for index, message in cases.values():
+        local = replace(full, months=tuple(np.array(full.months)[index]), prices=full.prices[index])
+        series = {ROOT: _series(rates), local.key: local}
+        with pytest.raises(ValueError, match=message):
+            fit_house_prices(series, _cpi(30), _synthetic(70), PRIORS, local.key, 100, 24, 100)
 
 
 def test_stored_data_matches_its_metadata() -> None:
