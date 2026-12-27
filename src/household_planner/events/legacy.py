@@ -2,31 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
-
 from household_planner.config import ChildConfig as LegacyChild
 from household_planner.config import HouseholdConfig, JobOffer, ScenarioConfig
 from household_planner.events import PrimitiveRegistry
 from household_planner.events.base import EventConfig, Timing, TimingReference
 from household_planner.events.child import ChildConfig, ParentalLeave
 from household_planner.events.country import CountryConfig
+from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
 from household_planner.events.job import IncomeCap, JobConfig
 from household_planner.events.spending_goal import SpendingGoalConfig
-
-
-@dataclass(frozen=True)
-class LegacyConfig:
-    """Inputs of an event whose primitive has not been built yet."""
-
-    source: Any
-
-
-def _event(
-    event_id: str, type_name: str, name: str, source: Any, start: int = 0, end: int | None = None
-) -> EventConfig[Any]:
-    """Build a placeholder event for a legacy config section."""
-    return EventConfig(event_id, type_name, name, Timing(start, end), LegacyConfig(source))
 
 
 def _job(
@@ -84,12 +68,32 @@ def _child(child: LegacyChild) -> EventConfig[ChildConfig]:
     return EventConfig("child_1", "child", "Child", Timing(birth, None), config)
 
 
-def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple[EventConfig, ...]:
-    """Translate one scenario of the current household config into events.
+def _housing(household: HouseholdConfig, scenario: ScenarioConfig) -> EventConfig[HousingConfig]:
+    """Build the housing event for one scenario."""
+    housing = household.housing
+    goal = housing.goal
+    config = HousingConfig(
+        remortgage=RemortgageConfig(
+            offset_months=housing.mortgage.remortgage_month_offset,
+            ltv_pot_monthly_gbp=housing.mortgage.ltv_pot_monthly_gbp,
+            target_ltv=housing.remortgage.target_ltv,
+            interval_months=housing.remortgage.interval_months,
+            ltv_mode=scenario.ltv_mode,
+            lump_trigger_gbp=scenario.lump_trigger_gbp,
+        ),
+        goal=HousingGoalConfig(
+            contingency_gbp=goal.contingency_gbp,
+            max_monthly_mortgage_gbp=goal.max_monthly_mortgage_gbp,
+            mortgage_term_months=goal.mortgage_term_months,
+            move_fees_gbp=goal.move_fees_gbp,
+            report_offsets_months=goal.budget_report_months,
+        ),
+    )
+    return EventConfig("home", "housing", "Home", Timing(0, None), config)
 
-    Events whose primitive is not built yet carry a `LegacyConfig`, and their behavior stays
-    in the core loop.
-    """
+
+def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple[EventConfig, ...]:
+    """Translate one scenario of the current household config into events."""
     jobs = household.jobs
     offer = {"offer_a": jobs.offer_a, "offer_b": jobs.offer_b}[scenario.offer_key]
     goals = tuple(
@@ -123,7 +127,7 @@ def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple
             Timing(0, None),
             SpendingGoalConfig("reserve", savings.max_monthly_gbp, savings.target_gbp),
         ),
-        _event("home", "housing", "Home", (household.housing, scenario)),
+        _housing(household, scenario),
         _job(
             "primary_job",
             "primary",

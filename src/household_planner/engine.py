@@ -24,10 +24,6 @@ from household_planner.macro import Inflation, Macro, cash_isa_monthly_rate
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
 from household_planner.spending import Spending
-from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
-
-HOUSE_REPORTS = ("age6_house", "age7_house", "age9_house")
-"""Result fields for the house budgets, in report order."""
 
 
 @dataclass
@@ -61,6 +57,14 @@ class MonthState:
     inflation: Inflation
 
 
+def _housing_outputs(reports: dict[str, float]) -> dict[str, float]:
+    """Round the recorded housing reports. Missing reports stay empty."""
+    return {
+        name: round(value, 1) if name == "p_under_85" else round(value)
+        for name, value in reports.items()
+    }
+
+
 def run_10y_sim(
     household: HouseholdConfig,
     scenario: ScenarioConfig,
@@ -87,15 +91,13 @@ def run_10y_sim(
         The scenario name and its 12 summary outputs.
 
     Raises:
-        ValueError: If a house budget report month falls outside the simulated months.
+        ValueError: If the scenario's events are invalid, such as a house budget report month
+            outside the simulated months.
     """
     balances = household.starting_balances
     emergency = household.emergency_fund
     mortgage = household.housing.mortgage
-    remortgage = household.housing.remortgage
-    goal = household.housing.goal
-    report_months = goal.budget_report_months
-    if any(not 0 <= month < months for month in report_months):
+    if any(not 0 <= month < months for month in household.housing.goal.budget_report_months):
         raise ValueError("House budget report months must fall within the simulated months.")
 
     draws = DrawSource(seed, n_paths)
@@ -108,28 +110,20 @@ def run_10y_sim(
         home_value=mortgage.purchase_price_gbp,
     )
     loan = state.mortgage
-    ltv_pot = state.declare_account(
-        "ltv_pot", Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE
-    )
-    isa = state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
+    state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
 
     spending = Spending(
         household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
     )
 
-    corr = priors.macro_correlation
     macro = Macro(priors, draws, n_paths)
-    z_macro = macro.shared_shock
     r_cash_isa_m = cash_isa_monthly_rate(priors)
-    reserve = emergency.later_target_gbp + goal.contingency_gbp
-    remort_m = mortgage.remortgage_month_offset
 
     events = built_events(legacy_events(household, scenario), REGISTRY)
     view = resolve_scenario(events, months, scenario.name, state.members, REGISTRY)
     if not any(event.type == "country" for event in view.events):
         raise event_error(scenario.name, "country", "type", "a country event is required.")
     run = RunState(state, draws, priors, macro, None, emergency)
-    run.reports.update(p_under_85=0.0, pmt_p50=mortgage.monthly_payment_gbp)
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
 
     for m in range(months):
@@ -141,68 +135,9 @@ def run_10y_sim(
         timeline.step(Phase.HOME_VALUE, context)
         if jurisdiction is not None:
             run.jurisdiction = jurisdiction
-        jur = run.jurisdiction
-
-        if m == remort_m:
-            z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
-                "housing.valuation", 0.0, 1.0
-            )
-            state.home_value = mortgage.purchase_price_gbp * np.clip(
-                priors.remortgage_valuation_mean + priors.remortgage_valuation_std * z_val,
-                *priors.remortgage_valuation_bounds,
-            )
-        elif m > remort_m and (m - remort_m) % 12 == 0:
-            state.home_value *= np.clip(
-                draws.normal(
-                    "housing.home_value_growth",
-                    priors.home_value_growth_mean,
-                    priors.home_value_growth_std,
-                ),
-                *priors.home_value_growth_bounds,
-            )
 
         timeline.step(Phase.PAY_GROWTH, context)
         timeline.step(Phase.FINANCING, context)
-        if m >= remort_m and (m - remort_m) % remortgage.interval_months == 0:
-            if m == remort_m:
-                needed = np.maximum(0.0, loan.balance - remortgage.target_ltv * state.home_value)
-                if scenario.ltv_mode == "lump_always":
-                    lump = np.minimum(needed, ltv_pot.balance + np.maximum(0.0, isa.balance))
-                else:
-                    lump = np.where(
-                        needed <= scenario.lump_trigger_gbp,
-                        np.minimum(needed, ltv_pot.balance),
-                        0.0,
-                    )
-                state.pay_down_mortgage(lump, "ltv_pot")
-
-            ltv = loan.balance / state.home_value
-            z_rate = corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
-                "housing.mortgage_rate", 0.0, 1.0
-            )
-            u_rate = np.clip(
-                1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate)),
-                *priors.mortgage_rate_mapping_bounds,
-            )
-            lo, md, hi = priors.mortgage_rate_triangle
-            fc = (md - lo) / (hi - lo)
-            r_base = np.where(
-                u_rate < fc,
-                lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
-                hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
-            )
-            loan.rate = np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
-            loan.payment = monthly_pmt(
-                loan.balance,
-                loan.rate,
-                np.maximum(loan.remaining_months, priors.min_remaining_term_months),
-            )
-            if m == remort_m:
-                ledger.reports["p_under_85"] = float(
-                    np.mean(ltv <= priors.ltv_report_threshold) * 100.0
-                )
-                ledger.reports["pmt_p50"] = float(np.percentile(loan.payment, 50))
-
         timeline.step(Phase.PLANS, context)
         timeline.step(Phase.INCOME, context)
 
@@ -222,37 +157,9 @@ def run_10y_sim(
 
         timeline.step(Phase.SAVING, context)
 
-        ledger.add_transfer("ltv_pot", mortgage.ltv_pot_monthly_gbp if m < remort_m else 0.0)
-
         settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m)
 
         timeline.step(Phase.REPORT, context)
-        if m in report_months:
-            r_m = loan.rate / 12.0
-            term = goal.mortgage_term_months
-            max_loan = (
-                goal.max_monthly_mortgage_gbp
-                * ((1.0 + r_m) ** term - 1.0)
-                / (r_m * (1.0 + r_m) ** term)
-            )
-            usable = (
-                max(
-                    0.0,
-                    float(
-                        np.percentile(
-                            np.maximum(0.0, state.home_value - loan.balance) / cpi_cum, 50
-                        )
-                    ),
-                )
-                + float(np.percentile(state.liquid_wealth() / cpi_cum, 50))
-                - reserve
-            )
-            budget = solve_max_house(
-                float(np.percentile(max_loan, 50)), usable, goal.move_fees_gbp, jur
-            )
-            for name, month in zip(HOUSE_REPORTS, report_months, strict=True):
-                if month == m:
-                    ledger.reports[name] = budget
         run.reports.update(ledger.reports)
 
     liq_real = state.liquid_wealth() / cpi_cum
@@ -260,8 +167,6 @@ def run_10y_sim(
     tot_real = liq_real + pen_real
     return SimulationResult(
         name=scenario.name,
-        p_under_85=round(run.reports["p_under_85"], 1),
-        pmt_p50=round(run.reports["pmt_p50"]),
         y10_liq=round(float(np.percentile(liq_real, 50))),
         y10_pen=round(float(np.percentile(pen_real, 50))),
         y10_jisa=round(float(np.percentile(child_savings(state) / cpi_cum, 50))),
@@ -269,7 +174,5 @@ def run_10y_sim(
         y10_p50=round(float(np.percentile(tot_real, 50))),
         y10_p90=round(float(np.percentile(tot_real, 90))),
         crunch_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
-        age6_house=round(run.reports["age6_house"]),
-        age7_house=round(run.reports["age7_house"]),
-        age9_house=round(run.reports["age9_house"]),
+        **_housing_outputs(run.reports),
     )
