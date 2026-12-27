@@ -319,3 +319,129 @@ def test_download_stays_outside_the_repository(
     assert (tmp_path / "local" / "XUDLUSS.csv").read_bytes() == b"data"
     with pytest.raises(ValueError, match="outside the repository"):
         im.download(im.DATA_FOLDER)
+
+
+def _equity_checks(gap: float) -> dict[str, ValidationResult]:
+    rng = np.random.default_rng(21)
+    observed = rng.normal(0.02, 0.04, 12 * 20)
+    simulated = rng.normal(0.005, 0.04, (120, 2_000))
+    record = {
+        years: np.percentile(im.annualized(simulated[: 12 * years]), [10, 50, 90]) + gap
+        for years in (1, 5, 10)
+    }
+    return {c.name: c for c in im.range_checks(observed, simulated, record, equity=True)}
+
+
+@pytest.mark.parametrize(
+    ("gap", "five", "ten"), [(0.01, "pass", "pass"), (0.02, "pass", "fail"), (0.04, "fail", "fail")]
+)
+def test_equity_medians_follow_the_long_record(gap: float, five: str, ten: str) -> None:
+    """Check the equity median limits and that the other comparisons are informational."""
+    checks = _equity_checks(gap)
+
+    assert checks["5-year median"].status == five
+    assert checks["10-year median"].status == ten
+    for name in ("1-year median", "1-year median since 1990", "5-year median since 1990"):
+        assert checks[name].status == "pass" and "information only" in checks[name].detail
+
+
+def test_fixed_assumptions_are_informational() -> None:
+    """Check that a worse score than the fixed assumptions does not fail."""
+    scores = {
+        "model": 1.0,
+        "historical distribution": 2.0,
+        "historical mean": 2.0,
+        "fixed assumptions": 0.5,
+    }
+    checks = im.backtest_checks(im.Backtest(scores, np.linspace(0.05, 0.95, 20), (0, 0)))
+    fixed = next(c for c in checks if c.name == "Backtest against the fixed assumptions")
+
+    assert fixed.status == "pass" and "information only" in fixed.detail
+
+
+def test_accepted_limits_become_warnings() -> None:
+    """Check that accepted failures warn and other failures stay failures."""
+    checks = [
+        ValidationResult(name, status, "x.", 1.0, None)
+        for name, status in (
+            ("Largest monthly move", "fail"),
+            ("Fat tails", "pass"),
+            (im.SPREAD_CHECK, "fail"),
+            ("Spread", "fail"),
+        )
+    ]
+    us = im.accept_limits(checks, im.EQUITY_NORMAL, "us_large_cap")
+    other = im.accept_limits(checks, im.EQUITY_NORMAL, "developed")
+    fat = im.accept_limits(checks, im.EQUITY_FAT, "developed")
+
+    assert [c.status for c in us] == ["warn", "warn", "warn", "fail"]
+    assert other[2].status == "fail" and fat[1].status == "pass"
+    assert "Accepted limit" in us[0].detail
+
+
+def test_later_months_leave_earlier_forecasts_unchanged() -> None:
+    """Check that changing later observations does not change earlier forecasts."""
+    observed = np.random.default_rng(22).normal(0.0, 0.03, 12 * 20)
+    changed = observed.copy()
+    changed[180:] += 0.05
+
+    def forecasts(logs: np.ndarray) -> list[np.ndarray]:
+        seen: list[np.ndarray] = []
+
+        def forecaster(t: int, noise: im.Noise) -> np.ndarray:
+            draws = im.fit_exchange_rate(logs[:t], im.FX_PRIOR, noise.size, t)
+            seen.append(im.log_returns(draws, noise.normal(120)))
+            return seen[-1]
+
+        im.backtest(logs, forecaster, np.zeros((60, 50)), seed=23, n_paths=50)
+        return seen
+
+    before, after = forecasts(observed), forecasts(changed)
+    np.testing.assert_array_equal(before[:6], after[:6])
+    assert not np.array_equal(before[6], after[6])
+
+
+def test_bonds_fall_back_to_a_random_walk_yield(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that a poor bond forecast score falls back to the random-walk yield."""
+    monkeypatch.setattr(im.Backtest, "ratio", lambda self, benchmark: 2.0)
+    months = 12 * 16 + 1
+    rng = np.random.default_rng(24)
+    gilt = _series(0.04 + 0.01 * np.sin(np.arange(months) / 20) + rng.normal(0, 0.002, months))
+    fit = im._fit_bonds(gilt, _record(), np.zeros((60, 50)), 50, 25, {})
+
+    assert fit.model == im.BOND_WALK
+
+
+def test_invalid_inputs_raise_clear_errors(tmp_path: Path) -> None:
+    """Check that gaps, short histories, and invalid settings are refused."""
+    series = _series(np.ones(3))
+    with pytest.raises(ValueError, match="consecutive month"):
+        replace(series, months=("1990-01", "1990-02", "1990-04"))
+    with pytest.raises(ValueError, match="at least 15 years"):
+        im.backtest(np.zeros(120), lambda t, n: n.normal(120), np.zeros((60, 5)), 1, 5)
+    with pytest.raises(ValueError, match="one draw"):
+        im.fit_exchange_rate(np.zeros(5), im.FX_PRIOR, 0, seed=1)
+    with pytest.raises(ValueError, match="annual fee"):
+        im.after_fee(0.0, 1.5)
+    with pytest.raises(ValueError, match="Unknown fixed assumption"):
+        im.fixed_assumption_logs(PRIORS, "gold", 1, 1, 1)
+    fx = tmp_path / "fx.csv"
+    fx.write_text("DATE,XUDLUSS\n01 Feb 1990,1.6\n31 Jan 1990,1.25\n30 Jan 1990,2.0\n")
+    assert im.load_exchange_rate(fx, "Synthetic").values[0] == pytest.approx(0.8)
+    fx.write_text("DATE,XUDLUSS\n")
+    with pytest.raises(ValueError, match="no complete month"):
+        im.load_exchange_rate(fx, "Synthetic")
+
+
+def test_provenance_keeps_the_retrieval_date(tmp_path: Path) -> None:
+    """Check that provenance is written and keeps the retrieval date of the same version."""
+    (tmp_path / "XUDLUSS.csv").write_text("data")
+    source = _series(np.ones(3)).data_source()
+    path = im.write_provenance(tmp_path, {"usd_gbp": source})
+    saved = yaml.safe_load(path.read_text())
+    saved["series"]["usd_gbp"]["retrieval_date"] = "2020-01-01"
+    path.write_text(yaml.safe_dump(saved))
+    im.write_provenance(tmp_path, {"usd_gbp": source})
+    entry = yaml.safe_load(path.read_text())["series"]["usd_gbp"]
+
+    assert entry["retrieval_date"] == "2020-01-01" and entry["licence"]

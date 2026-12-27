@@ -30,14 +30,14 @@ series:
     note: "Month-end value of the daily series. The release date is the latest daily observation at retrieval."
 local:
   us_large_cap:
-    source: Kenneth R. French Data Library, Portfolios Formed on ME, value-weighted Hi 30
+    source: Kenneth R. French Data Library, Portfolios Formed on ME, value-weighted Hi 30, in USD
     file: Portfolios_Formed_on_ME_CSV.zip
     url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Portfolios_Formed_on_ME_CSV.zip
     columns: [Hi 30]
     licence: "Copyright Eugene F. Fama and Kenneth R. French. Redistribution is not allowed."
     licence_url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
   developed:
-    source: Kenneth R. French Data Library, Developed 3 Factors, market return
+    source: Kenneth R. French Data Library, Developed 3 Factors, market return in USD
     file: Developed_3_Factors_CSV.zip
     url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Developed_3_Factors_CSV.zip
     columns: [Mkt-RF, RF]

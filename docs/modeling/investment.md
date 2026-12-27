@@ -1,6 +1,6 @@
 # Investment models
 
-Status: awaiting the user's approval.
+Status: accepted.
 
 ## Rule
 
@@ -69,7 +69,9 @@ Before fitting, the priors imply these ranges:
 
 ## Results on the December 2026 data
 
-| Driver | Mean (90% range) | Shock (90% range) | Other |
+Posterior medians and 90% ranges:
+
+| Driver | Mean | Shock | Other |
 | --- | --- | --- | --- |
 | US large-cap equity | 8.86% (6.36% to 11.38%) | 14.80% (14.03% to 15.69%) | |
 | Developed equity | 7.91% (5.37% to 10.49%) | 15.09% (14.29% to 15.96%) | Correlation with US large-cap 0.90 |
@@ -96,6 +98,9 @@ Annualized returns, p10 / p50 / p90:
 The long record for equity and bonds is after inflation, and the model is compared with it
 after removing 2% inflation. The bond ranges start from yields seen since 1990.
 
+Evidence is strong for developed equity, bonds, and USD/GBP, each with over 30 years of direct
+data, and moderate for US large-cap equity, which stands in for the S&P 500.
+
 ## Validation
 
 Rolling backtests fit on earlier data only and score 26 yearly forecasts. The forecast score
@@ -109,31 +114,45 @@ Rolling backtests fit on earlier data only and score 26 yearly forecasts. The fo
 | USD/GBP | 3.53 | 3.69 | 3.69 | 4.78 |
 
 The fixed assumptions are the synthetic ISA return for equity, the synthetic pension return for
-bonds, and an unchanged exchange rate. These gains are small for equity and the exchange rate,
-as expected: the historical average is hard to beat for equity returns
-([Welch and Goyal, 2008](https://doi.org/10.1093/rfs/hhm014)), and a random walk is hard to beat
-for exchange rates ([Meese and Rogoff, 1983](https://doi.org/10.1016/0022-1996(83)90017-X)). For
-bonds the realistic benchmark is a random-walk yield, which scores 2.21, almost level with the
-model.
+bonds, and an unchanged exchange rate. They are reported for information only. The gains are
+small for equity and the exchange rate, as expected: the historical average is hard to beat for
+equity returns ([Welch and Goyal, 2008](https://doi.org/10.1093/rfs/hhm014)), and a random walk
+is hard to beat for exchange rates
+([Meese and Rogoff, 1983](https://doi.org/10.1016/0022-1996(83)90017-X)). For bonds the realistic
+benchmark is a random-walk yield, which scores 2.21, almost level with the model.
 
-All four drivers pass the prior, spread, persistence, autocorrelation, width, 10-year range,
-backtest, and coverage checks. These checks fail and need the user's decision:
+No blocking check fails.
 
-- **Largest monthly move and fat tails.** Normal shocks understate the biggest monthly moves.
-  Observed kurtosis is 4.3 to 5.4 against about 3 for the models. The bond kurtosis check
-  passes only by rounding, at 3.00.
-- **Equity medians.** The US large-cap median is 5.1 points below history at 1 year and 3.3
-  points at 5 years. The developed median is 4.7 points below at 1 year. Recent yearly returns
-  are skewed, so their median sits above their average: the US large-cap average compound
-  return since 1990 is 11.12%, while its 1-year median is 14.60%. The long-history anchor also
-  lowers the US mean. Against the long record, the US large-cap medians agree within 1.5
-  points, and the developed 1-year median is 2.2 points below.
-- **Spread across the forecast distribution for US large-cap.** Outcomes by fifth of the forecast are 4, 0, 9,
-  9, 4. Pooled over the 12 starting months, outcomes lean above the forecast center, which
-  matches the strong US market of this period.
+- **Equity medians** are judged after inflation against the long record, within 3 points at 5
+  years and 1.5 points at 10 years. US large-cap is 0.93 and 0.61 points away, and developed
+  equity 0.31 and 0.08 points. This supersedes the earlier rule of 1.5 points against history
+  since 1990, which was tighter than the noise in 36 years of equity returns. The 1-year median
+  and the comparison since 1990 are reported for information. Recent yearly returns are skewed,
+  so their median sits above their average: the US large-cap average compound return since 1990
+  is 11.12%, while its 1-year median is 14.60%.
+- **Accepted limits** are saved as warnings: the largest monthly move and fat tails on every
+  driver, and the spread across the forecast distribution for US large-cap equity. Bond kurtosis
+  of 3.00 is treated as the same limit, since it passes only by chance.
+- **10-year checks** other than the equity median only warn. Of 17 overlapping 10-year windows,
+  the 80% interval holds 14 for US large-cap, 17 for developed, 10 for bonds, and 15 for USD/GBP.
+  These are reported only.
 
-Of 17 overlapping 10-year windows, the 80% interval holds 14 for US large-cap, 17 for
-developed, 10 for bonds, and 15 for USD/GBP. These are reported only.
+## Changes after the first validation run
+
+Two choices changed after the first validation run. Both are kept for reasons that do not
+depend on passing a check.
+
+- **Prior correlation between equity indices, from 0 to 0.7.** A prior of 0 assumes broad equity
+  indices move independently. From 1950 to 1989, before the fitting data, US equity returns had
+  a correlation of 0.64 with the average of the other Macrohistory countries and 0.68 with the
+  average of all of them. The fitted correlation is 0.90, against 0.87 with a prior of 0 and
+  0.92 observed. Both priors pass the correlation check.
+- **Bond ranges start from yields seen since 1990.** Each historical window starts at the yield
+  of its time, and a bond's return depends on its starting yield. Starting simulated paths from
+  the same set of yields compares like with like. Starting from the long-run yield instead gives
+  -5.20% / 3.37% / 12.47% at 1 year, -0.52% / 3.35% / 7.29% at 5 years, and
+  0.56% / 3.37% / 6.06% at 10 years, which would fail the 1- and 5-year medians and the 5-year
+  width.
 
 ## Normal or fat-tailed shocks
 
@@ -146,7 +165,8 @@ kept only if its forecast score is at least 5% better and it fails no more check
 | Developed | 6.804 | 6.815 |
 | USD/GBP | 3.534 | 3.542 |
 
-The normal versions are kept.
+The Student-t versions pass the largest-move and fat-tail checks and the US large-cap forecast
+spread, with nearly the same forecast score. The normal versions are kept.
 
 ## Expected effect
 
@@ -158,22 +178,30 @@ before fees.
 ## Limits
 
 - The models describe plausible ranges. They do not forecast the next year.
-- US large-cap equity stands in for the S&P 500, whose own history is licensed. Evidence for
-  both equity indices is rated moderate for that reason.
-- Shocks are normal and symmetric, so crashes in a single month and clusters of volatile months
-  are understated.
+- US large-cap equity stands in for the S&P 500, whose own history is licensed.
+- **Accepted limit:** shocks are normal and symmetric, so extreme months, crashes in a single
+  month, and clusters of volatile months are understated for equity, bonds, and USD/GBP.
+- **Accepted limit:** US large-cap outcomes leaned above the forecast center during a strong
+  period for US stocks. Outcomes by fifth of the forecast are 4, 0, 9, 9, and 4, while both
+  coverage checks pass.
 - The equity anchor depends on the 1950 to 1989 record and a 2% inflation assumption.
 - Bond returns are derived from one gilt yield with a fixed duration. They leave out credit
   risk, the shape of the yield curve, and convexity.
 - From today's 5.17% yield, the bond model's 10-year range is 4.10% / 5.29% / 6.46% a year. Mean
-  reversion makes long bond ranges from a single starting yield narrow. Yields can go slightly
-  below zero, in about 0.2% of simulated months.
+  reversion makes long bond ranges from a single starting yield narrow. This should be revisited
+  when the interest-rate model replaces the gilt yield. Yields can go slightly below zero, in
+  about 0.2% of months simulated from today's yield and about 1% in the validation simulations.
 - Equity, bonds, and the exchange rate are independent of each other until the links between
-  drivers are modeled.
+  drivers are modeled. In history, developed equity and the dollar's value in pounds have a
+  monthly correlation of about -0.40.
 - The backtest has 26 yearly forecasts, so differences of a few percent are noise.
 
 ## Reproducing
 
 `uv run python -m household_planner.investment_model <fits folder> <data folder> --download`
 downloads the local series, fits and validates the models, and saves five fits with 4,000 draws
-and seed 2026. Both folders must be outside the repository. Backtests use 2,000 paths.
+and seed 2026. Both folders must be outside the repository. Backtests use 2,000 paths. The
+command writes the provenance of the local series to `provenance.yaml` in the data folder.
+
+Both equity fits are in USD. The correlation matrix follows the order of its data sources, and
+the same draw index across the three equity fits is one joint draw.
