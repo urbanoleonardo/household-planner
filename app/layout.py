@@ -86,7 +86,11 @@ class Shell:
         for element in self._run_buttons:
             self._enable(element)
         self.banner.clear()
-        self.banner.classes(remove="hp-error")
+        self.banner.classes(remove="hp-error hp-stale")
+        if state.stale:
+            self.results.classes("hp-dim")
+        else:
+            self.results.classes(remove="hp-dim")
         with self.banner:
             if state.running:
                 total = len(state.scenario_names)
@@ -96,6 +100,10 @@ class Shell:
                 self.banner.classes("hp-error")
                 prefix = "Could not load the inputs" if state.load_error else "The run failed"
                 text(f"{prefix}: {state.load_error or state.error}")
+            elif state.stale:
+                self.banner.classes("hp-stale")
+                text("Results are out of date. Inputs changed since the last run.")
+                self.run_button(label="Run again")
 
     def refresh_inputs(self) -> None:
         """Redraw the inputs column."""
@@ -116,17 +124,18 @@ class Shell:
             return
         state.running, state.error = True, None
         names = state.scenario_names
+        config = state.config
         self.show("results")
         try:
             finished = []
-            runs = run_scenarios(state.config, names, n_paths=state.n_paths, seed=state.seed)
+            runs = run_scenarios(config, names, n_paths=state.n_paths, seed=state.seed)
             for index, name in enumerate(names):
                 state.current, state.completed = name, index
                 self.refresh_banner()
                 if index == 0:
                     self.refresh_results()
                 finished.append(await run.io_bound(next, runs))
-            state.results = tuple(finished)
+            state.results, state.ran_with = tuple(finished), config
         except Exception as error:  # noqa: BLE001 - the banner reports any failed run
             _LOG.exception("The simulation run failed.")
             state.error = str(error) or type(error).__name__

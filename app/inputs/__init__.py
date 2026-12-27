@@ -6,12 +6,15 @@ from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
 
+from nicegui import ui
+
+from app.inputs import household
 from app.style import box, dot, text
 
 if TYPE_CHECKING:
     from app.layout import Shell
 
-SECTIONS: list[Callable[[Shell], None]] = []
+SECTIONS: list[Callable[[Shell], None]] = [household.render]
 """Builders of the sections shown below the scenario list for the selected scenario."""
 
 
@@ -36,7 +39,8 @@ def render(shell: Shell) -> None:
     if state.config is None:
         text("Fix the config folder and restart the app.", "hp-muted")
         return
-    text("Choose what to view", "hp-muted")
+    ui.add_css(household.CSS)
+    text("Choose what to edit", "hp-muted")
     with box("hp-list"):
         _pick(shell, None)
         for name in state.scenario_names:
