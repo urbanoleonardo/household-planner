@@ -95,18 +95,24 @@ def run_10y_sim(
     pmt_p50 = mortgage.monthly_payment_gbp
 
     corr = priors.macro_correlation
+    isa_df = priors.isa_tail_df
+    isa_tail_scale = np.sqrt(isa_df / (isa_df - 2.0))
+    isa_loading = priors.isa_macro_loading * corr
     z_macro = rng.normal(0.0, 1.0, size=n_paths)
-    cash_isa_rate = max(0.015, priors.central_bank_rate_initial + priors.cash_isa_tracker_spread)
+    cash_isa_rate = max(
+        priors.cash_isa_rate_floor,
+        priors.central_bank_rate_initial + priors.cash_isa_tracker_spread,
+    )
     r_cash_isa_m = (1.0 + cash_isa_rate) ** (1.0 / 12.0) - 1.0
     reserve = emergency.later_target_gbp + goal.contingency_gbp
     remort_m = mortgage.remortgage_month_offset
     leave_end = child.birth_month + child.parental_leave_months
-    paid_months = offer.paid_parental_leave_weeks / 4.33
+    paid_months = offer.paid_parental_leave_weeks / priors.weeks_per_month
 
     for m in range(months):
         yr = min(m // 12, len(priors.cpi_path) - 1)
         z_cpi = corr * z_macro + np.sqrt(1.0 - corr**2) * rng.normal(0.0, 1.0, n_paths)
-        cpi_yr = np.clip(priors.cpi_path[yr] + priors.cpi_std * z_cpi, 0.005, 0.075)
+        cpi_yr = np.clip(priors.cpi_path[yr] + priors.cpi_std * z_cpi, *priors.cpi_bounds)
         cpi_m = (1.0 + cpi_yr) ** (1.0 / 12.0) - 1.0
         cpi_cum *= 1.0 + cpi_m
 
@@ -114,11 +120,13 @@ def run_10y_sim(
             z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * rng.normal(0.0, 1.0, n_paths)
             home_val = mortgage.purchase_price_gbp * np.clip(
                 priors.remortgage_valuation_mean + priors.remortgage_valuation_std * z_val,
-                0.78,
-                1.22,
+                *priors.remortgage_valuation_bounds,
             )
         elif m > remort_m and (m - remort_m) % 12 == 0:
-            home_val *= np.clip(rng.normal(1.015, 0.038, n_paths), 0.90, 1.15)
+            home_val *= np.clip(
+                rng.normal(priors.home_value_growth_mean, priors.home_value_growth_std, n_paths),
+                *priors.home_value_growth_bounds,
+            )
 
         if m > 0 and m % 12 == 0:
             gross *= 1.0 + rng.normal(offer.salary_growth_mean, offer.salary_growth_std, n_paths)
@@ -141,7 +149,10 @@ def run_10y_sim(
 
             ltv = mort_bal / home_val
             z_rate = corr * z_macro + np.sqrt(1.0 - corr**2) * rng.normal(0.0, 1.0, n_paths)
-            u_rate = np.clip(1.0 / (1.0 + np.exp(-1.7 * z_rate)), 0.01, 0.99)
+            u_rate = np.clip(
+                1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate)),
+                *priors.mortgage_rate_mapping_bounds,
+            )
             lo, md, hi = priors.mortgage_rate_triangle
             fc = (md - lo) / (hi - lo)
             r_base = np.where(
@@ -149,10 +160,12 @@ def run_10y_sim(
                 lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
                 hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
             )
-            mort_rate = np.clip(r_base + ltv_rate_spread(ltv), 0.030, 0.088)
-            mort_pmt = monthly_pmt(mort_bal, mort_rate, np.maximum(rem_term, 12.0))
+            mort_rate = np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
+            mort_pmt = monthly_pmt(
+                mort_bal, mort_rate, np.maximum(rem_term, priors.min_remaining_term_months)
+            )
             if m == remort_m:
-                p_under_85 = float(np.mean(ltv <= 0.8501) * 100.0)
+                p_under_85 = float(np.mean(ltv <= priors.ltv_report_threshold) * 100.0)
                 pmt_p50 = float(np.percentile(mort_pmt, 50))
 
         cap_active = scenario.use_ani_cap and (m < child.childcare_end_month)
@@ -166,8 +179,7 @@ def run_10y_sim(
                 rng.normal(
                     priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std, n_paths
                 ),
-                0.30,
-                1.50,
+                *priors.rsu_value_multiplier_bounds,
             )
             rsu_vest_gbp = (
                 (offer.rsu_total_usd / offer.rsu_vest_years) * offer.usd_to_gbp * multiplier
@@ -295,8 +307,8 @@ def run_10y_sim(
         cash_isa = cash_isa * (1.0 + r_cash_isa_m) + cash_isa_add
         savings_pot = np.minimum(savings.target_gbp, savings_pot + savings_add)
 
-        z_t = rng.standard_t(df=5, size=n_paths) / np.sqrt(5.0 / 3.0)
-        z_isa = -0.5 * corr * z_macro + np.sqrt(1.0 - (0.5 * corr) ** 2) * z_t
+        z_t = rng.standard_t(df=isa_df, size=n_paths) / isa_tail_scale
+        z_isa = -isa_loading * z_macro + np.sqrt(1.0 - isa_loading**2) * z_t
         r_isa = priors.isa_return_mean / 12.0 + (priors.isa_return_std / np.sqrt(12.0)) * z_isa
         r_pen = rng.normal(
             priors.pension_return_mean / 12.0, priors.pension_return_std / np.sqrt(12.0), n_paths
