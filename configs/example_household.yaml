@@ -6,6 +6,9 @@
 # Amounts ending in _gbp are pounds. Percentages and rates are decimals (0.05 means 5%).
 # Months count from the start of the simulation.
 
+# Calendar month of simulation month 0, written as YYYY-MM. Every scenario shares it.
+start_month: "2030-01"
+
 # Adults in the household. Each has a unique id, a label, and a starting pension.
 members:
   - {id: primary, name: Primary earner, pension_gbp: 40000.0}

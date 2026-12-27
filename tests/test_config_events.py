@@ -76,6 +76,7 @@ def _goal(event_id: str, monthly: float, end: Any = None) -> dict[str, Any]:
 def _raw() -> dict[str, Any]:
     """Return an invented event-based household file."""
     return {
+        "start_month": "2030-01",
         "members": [
             {"id": "primary", "name": "Primary", "pension_gbp": 20000.0},
             {"id": "partner", "name": "Partner", "pension_gbp": 10000.0},
