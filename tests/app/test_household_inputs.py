@@ -100,8 +100,9 @@ def test_edits_are_tracked_and_reset(config: ConfigSet) -> None:
     state = AppState(config, "Example", n_paths=5)
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_not_see(marker="reset-all")
+        assert "disabled" in _find(user, "reset-all").props
         _enter(user, "starting_balances.cash_gbp", "9000")
+        assert "disabled" not in _find(user, "reset-all").props
         _enter(user, "cpi_std", "2")
         await user.should_see("1 edit")
         assert state.edited
@@ -130,6 +131,10 @@ def test_edits_mark_results_stale_and_feed_the_next_run(config: ConfigSet) -> No
         await user.should_see("Results are out of date.")
         assert "hp-dim" in shell.results.classes
 
+        _enter(user, "reference", state.scenario_names[1])
+        assert state.stale and "hp-dim" in shell.results.classes
+        await user.should_see("Run again")
+
         user.find("Run again").click()
         for _ in range(100):
             if not state.stale:
@@ -139,5 +144,6 @@ def test_edits_mark_results_stale_and_feed_the_next_run(config: ConfigSet) -> No
         assert "hp-dim" not in shell.results.classes
         expected = tuple(run_scenarios(state.config, n_paths=5))
         assert state.results == expected
+        assert _find(user, "reference").value == state.scenario_names[1]
 
     _visit(state, check)

@@ -50,6 +50,8 @@ CSS = """
 .hp-form input { font-variant-numeric: tabular-nums; }
 .hp-label { cursor: pointer; }
 @media (max-width: 860px) {
+  .hp-banner.hp-stale { flex-wrap: nowrap; padding: 6px 12px; font-size: 13px; line-height: 1.3; }
+  .hp-banner.hp-stale .hp-btn { flex: none; padding: 6px 10px; }
   .hp button.hp-reset { min-height: 40px; }
   .hp-form .q-field__native, .hp-form .q-field__input { font-size: 16px; }
   .q-menu .q-item { min-height: 40px; }
@@ -62,6 +64,25 @@ _FOCUS_INPUT = (
     " if (t) t.focus(); }"
 )
 _IS_OPEN = "(e) => emit(e.currentTarget.open)"
+_KEEP_IN_PLACE = """
+(() => {
+  const banner = document.querySelector('.hp-banner');
+  if (!banner || banner.dataset.keep) return;
+  banner.dataset.keep = '1';
+  let field = null, top = 0;
+  const remember = () => {
+    field = document.activeElement?.closest('.hp-field') || null;
+    if (field) top = field.getBoundingClientRect().top;
+  };
+  for (const type of ['focusin', 'input', 'scroll']) document.addEventListener(type, remember, true);
+  new MutationObserver(() => {
+    if (!field?.isConnected || !field.contains(document.activeElement)) return;
+    const change = field.getBoundingClientRect().top - top;
+    if (change) window.scrollBy(0, change);
+    remember();
+  }).observe(banner, {childList: true});
+})()
+"""
 
 
 def _count_label(count: int) -> str:
@@ -69,6 +90,14 @@ def _count_label(count: int) -> str:
     if count == 0:
         return ""
     return f"{count} edit" if count == 1 else f"{count} edits"
+
+
+def _toggle(element: ui.element, enabled: bool) -> None:
+    """Enable or disable a button while keeping its place."""
+    if enabled:
+        element.props(remove="disabled")
+    else:
+        element.props("disabled")
 
 
 def _remember(shell: Shell, key: str, details: ui.element, default: bool) -> None:
@@ -200,7 +229,7 @@ def render(shell: Shell) -> None:
     with box("hp-inputs-head") as head:
         text("Household" if state.selected is None else "Inputs edited", tag="h3")
         reset = button("Reset all edits", reset_all).mark("reset-all")
-    reset.set_visibility(state.edited)
+    _toggle(reset, state.edited)
     if state.selected is not None:
         head.set_visibility(state.edited)
         with box("hp-card"):
@@ -223,7 +252,7 @@ def render(shell: Shell) -> None:
         state.config = setter(state.config, value)
         state.error = None
         advanced_count.set_text(_count_label(market.edit_count))
-        reset.set_visibility(state.edited)
+        _toggle(reset, state.edited)
         shell.refresh_banner()
 
     EditableForm(
@@ -250,3 +279,4 @@ def render(shell: Shell) -> None:
             )
     advanced_count.set_text(_count_label(market.edit_count))
     _remember(shell, "advanced", advanced, False)
+    ui.run_javascript(_KEEP_IN_PLACE)
