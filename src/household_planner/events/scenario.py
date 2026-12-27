@@ -7,8 +7,10 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, get_type_hints
 
-from household_planner.calendar import Calendar, CalendarMonth
+from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod, local_month
 from household_planner.config import (
+    CURRENT_MONTH,
+    DEFAULT_SIMULATION_MONTHS,
     ConfigError,
     EventHousehold,
     EventScenario,
@@ -16,6 +18,8 @@ from household_planner.config import (
     MemberConfig,
     Override,
     StartingHousehold,
+    check_simulation_months,
+    check_start_month,
     check_starting_household,
     load_event_household,
     load_value,
@@ -39,12 +43,19 @@ class ResolvedScenario:
         household: The starting household with the scenario's overrides applied.
         events: The scenario's events in order.
         calendar: Mapping from simulation months to calendar months.
+        simulation_months: Number of months to simulate.
     """
 
     name: str
     household: StartingHousehold
     events: tuple[EventConfig[Any], ...]
     calendar: Calendar
+    simulation_months: int = DEFAULT_SIMULATION_MONTHS
+
+    @property
+    def period(self) -> SimulationPeriod:
+        """The months the scenario simulates."""
+        return SimulationPeriod(self.calendar.start, self.simulation_months)
 
     @property
     def members(self) -> tuple[str, ...]:
@@ -120,11 +131,40 @@ def _merge_events(
     return tuple(merged)
 
 
+def resolve_period(
+    config: EventHousehold, where: str = "config", *, current_month: CalendarMonth | None = None
+) -> SimulationPeriod:
+    """Resolve the simulation period of a household file.
+
+    Args:
+        config: The household inputs.
+        where: Name of the input used in error messages.
+        current_month: The month a current-month start resolves to. Defaults to the local date's month.
+
+    Returns:
+        The resolved simulation period.
+
+    Raises:
+        ConfigError: If the start or the length is invalid.
+    """
+    start_month = check_start_month(config.start_month, where)
+    months = check_simulation_months(config.simulation_months, where)
+    if start_month == CURRENT_MONTH:
+        start = local_month() if current_month is None else current_month
+    else:
+        start = CalendarMonth(*parse_start_month(start_month, where))
+    return SimulationPeriod(start, months)
+
+
 def resolve_scenarios(
-    config: EventHousehold, where: str = "config"
+    config: EventHousehold, where: str = "config", *, current_month: CalendarMonth | None = None
 ) -> tuple[ResolvedScenario, ...]:
-    """Resolve every scenario of an event-based household file."""
-    calendar = Calendar(CalendarMonth(*parse_start_month(config.start_month, where)))
+    """Resolve every scenario of an event-based household file.
+
+    `current_month` is the month a current-month start resolves to. Defaults to the local date's month.
+    """
+    period = resolve_period(config, where, current_month=current_month)
+    calendar = Calendar(period.start)
     resolved = []
     for scenario in config.scenarios:
         household = config.household
@@ -132,18 +172,22 @@ def resolve_scenarios(
             household = _apply_override(household, override, i, where, scenario.name)
         check_starting_household(household, where, scenario.name)
         events = _merge_events(config.shared_events, scenario, where)
-        resolved.append(ResolvedScenario(scenario.name, household, events, calendar))
+        resolved.append(ResolvedScenario(scenario.name, household, events, calendar, period.months))
     return tuple(resolved)
 
 
 def load_scenarios(
-    path: str | Path, registry: PrimitiveRegistry = REGISTRY
+    path: str | Path,
+    registry: PrimitiveRegistry = REGISTRY,
+    *,
+    current_month: CalendarMonth | None = None,
 ) -> tuple[ResolvedScenario, ...]:
     """Load an event-based household file and resolve its scenarios.
 
     Args:
         path: Path to the YAML file, inside or outside the repository.
         registry: The primitives whose event types the file may use.
+        current_month: The month a current-month start resolves to. Defaults to the local date's month.
 
     Returns:
         The resolved scenarios in file order.
@@ -152,4 +196,6 @@ def load_scenarios(
         ConfigError: If the file or a scenario is invalid.
     """
     schema = EventSchema(EventConfig, Timing, registry.config_types())
-    return resolve_scenarios(load_event_household(path, schema), str(path))
+    return resolve_scenarios(
+        load_event_household(path, schema), str(path), current_month=current_month
+    )

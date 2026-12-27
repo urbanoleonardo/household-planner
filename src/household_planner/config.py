@@ -416,19 +416,29 @@ class EventScenario:
     overrides: tuple[Override, ...]
 
 
+CURRENT_MONTH = "current"
+"""The `start_month` value that starts the simulation in the current month."""
+DEFAULT_SIMULATION_MONTHS = 120
+"""Length of the simulation when a household file gives none."""
+MAX_SIMULATION_MONTHS = 600
+"""Longest simulation a household file can ask for."""
+
+
 @dataclass(frozen=True)
 class EventHousehold:
     """All inputs read from one event-based household file.
 
     Attributes:
-        start_month: Calendar month of simulation month 0, written as YYYY-MM and shared by
-            every scenario.
+        start_month: Calendar month of simulation month 0, shared by every scenario. Either a
+            pinned YYYY-MM or `CURRENT_MONTH`.
+        simulation_months: Number of simulated months, shared by every scenario.
         household: The starting household.
         shared_events: Events shared by every scenario.
         scenarios: The scenarios in file order.
     """
 
     start_month: str
+    simulation_months: int
     household: StartingHousehold
     shared_events: tuple[Any, ...]
     scenarios: tuple[EventScenario, ...]
@@ -613,6 +623,38 @@ def parse_start_month(value: object, where: str = "config") -> tuple[int, int]:
     raise located_error(where, "start_month", "must be a month written as YYYY-MM.")
 
 
+def check_start_month(value: object, where: str = "config") -> str:
+    """Return a start month that is a pinned YYYY-MM or `CURRENT_MONTH`.
+
+    Raises:
+        ConfigError: If the value is neither.
+    """
+    if value == CURRENT_MONTH:
+        return CURRENT_MONTH
+    try:
+        parse_start_month(value, where)
+    except ConfigError as error:
+        raise located_error(
+            where, "start_month", f"must be a month written as YYYY-MM or {CURRENT_MONTH}."
+        ) from error
+    return str(value)
+
+
+def check_simulation_months(value: object, where: str = "config") -> int:
+    """Return a valid simulation length in months.
+
+    Raises:
+        ConfigError: If the value is not a whole number from 1 to `MAX_SIMULATION_MONTHS`.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise located_error(where, "simulation_months", "must be a whole number of months.")
+    if not 1 <= value <= MAX_SIMULATION_MONTHS:
+        raise located_error(
+            where, "simulation_months", f"must be between 1 and {MAX_SIMULATION_MONTHS} months."
+        )
+    return value
+
+
 def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehold:
     """Load a household file in the event-based format.
 
@@ -621,7 +663,7 @@ def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehol
         schema: The event envelope, timing, and config dataclasses.
 
     Returns:
-        The start month, the starting household, the shared events, and the scenarios.
+        The simulation period, the starting household, the shared events, and the scenarios.
 
     Raises:
         ConfigError: If the file is invalid. The error records its scenario, event, and key.
@@ -641,7 +683,7 @@ def event_household_from_mapping(
         where: Name of the input used in error messages.
 
     Returns:
-        The start month, the starting household, the shared events, and the scenarios.
+        The simulation period, the starting household, the shared events, and the scenarios.
 
     Raises:
         ConfigError: If the mapping is invalid. The error records its scenario, event, and key.
@@ -650,12 +692,13 @@ def event_household_from_mapping(
         raise ConfigError(f"{where}: expected a mapping of config keys.")
     sections = [f.name for f in fields(StartingHousehold)]
     raw = _located_mapping(
-        raw,
-        ("start_month", *sections, "shared_events", "scenarios"),
+        {"start_month": CURRENT_MONTH, "simulation_months": DEFAULT_SIMULATION_MONTHS} | raw,
+        ("start_month", "simulation_months", *sections, "shared_events", "scenarios"),
         "",
         where,
     )
-    parse_start_month(raw["start_month"], where)
+    start_month = check_start_month(raw["start_month"], where)
+    simulation_months = check_simulation_months(raw["simulation_months"], where)
     hints = get_type_hints(StartingHousehold)
     household = StartingHousehold(
         **{name: _located_value(hints[name], raw[name], name, where) for name in sections}
@@ -679,7 +722,7 @@ def event_household_from_mapping(
         if scenario.name in names:
             raise located_error(where, "name", "repeats an earlier scenario name.", scenario.name)
         names.add(scenario.name)
-    return EventHousehold(raw["start_month"], household, shared, scenarios)
+    return EventHousehold(start_month, simulation_months, household, shared, scenarios)
 
 
 def check_starting_household(

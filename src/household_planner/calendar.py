@@ -1,8 +1,15 @@
-"""Mapping between simulation month offsets and calendar months."""
+"""Mapping between simulation month offsets and calendar months, and the simulation period."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
+
+from household_planner.config import (
+    MAX_SIMULATION_MONTHS,
+    check_simulation_months,
+    located_error,
+)
 
 MONTHS_PER_YEAR = 12
 
@@ -60,3 +67,50 @@ class Calendar:
         The result is negative for months before the start.
         """
         return month._index() - self.start._index()
+
+
+def local_month() -> CalendarMonth:
+    """Return the month of today's local date."""
+    today = date.today()
+    return CalendarMonth(today.year, today.month)
+
+
+@dataclass(frozen=True)
+class SimulationPeriod:
+    """The months a simulation covers.
+
+    Attributes:
+        start: The first simulated month.
+        months: The number of simulated months.
+    """
+
+    start: CalendarMonth
+    months: int
+
+    def __post_init__(self) -> None:
+        check_simulation_months(self.months)
+
+    @property
+    def end(self) -> CalendarMonth:
+        """The last simulated month."""
+        return Calendar(self.start).month_at(self.months - 1)
+
+    def months_through(self, end: CalendarMonth) -> int:
+        """Return the length of a period from this start through `end`.
+
+        Raises:
+            ConfigError: If `end` is before the start or beyond the longest simulation.
+        """
+        months = Calendar(self.start).offset_of(end) + 1
+        if months < 1:
+            raise located_error(
+                "config", "simulation_months", f"the end must be {self.start} or later."
+            )
+        if months > MAX_SIMULATION_MONTHS:
+            latest = Calendar(self.start).month_at(MAX_SIMULATION_MONTHS - 1)
+            raise located_error(
+                "config",
+                "simulation_months",
+                f"the end must be {latest} or earlier, at most {MAX_SIMULATION_MONTHS} months.",
+            )
+        return months

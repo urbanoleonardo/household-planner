@@ -11,7 +11,12 @@ import pytest
 from app import adapter
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.outputs import BASIS_HEADINGS, Basis, Output
-from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigError, ConfigSet
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    DEFAULT_SIMULATION_MONTHS,
+    ConfigError,
+    ConfigSet,
+)
 from household_planner.engine import run_10y_sim
 from household_planner.events.base import Timing, TimingReference
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
@@ -101,7 +106,8 @@ def test_defaults_match_engine() -> None:
     defaults = inspect.signature(run_10y_sim).parameters
     assert adapter.DEFAULT_PATHS == defaults["n_paths"].default
     assert adapter.DEFAULT_SEED == defaults["seed"].default
-    assert adapter.HORIZON_MONTHS == defaults["months"].default
+    assert defaults["months"].default is None
+    assert adapter.HORIZON_MONTHS == DEFAULT_SIMULATION_MONTHS
 
 
 def test_unknown_or_repeated_scenarios_are_rejected(config: ConfigSet) -> None:

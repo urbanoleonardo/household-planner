@@ -89,14 +89,13 @@ def test_unquoted_start_month_loads(tmp_path: Path) -> None:
     assert load_scenarios(path)[0].calendar.start == CalendarMonth(2031, 6)
 
 
-def test_missing_start_month_raises(tmp_path: Path) -> None:
-    """Check that a missing start month raises a located error."""
+def test_missing_start_month_means_the_current_month(tmp_path: Path) -> None:
+    """Check that a missing start month is read as the current month."""
     raw = _example_raw()
     del raw["start_month"]
 
-    with pytest.raises(ConfigError, match="start_month: missing required key") as caught:
-        load_scenarios(_write(tmp_path / "household.yaml", raw))
-    assert caught.value.key == "start_month"
+    config = load_event_household(_write(tmp_path / "household.yaml", raw), SCHEMA)
+    assert config.start_month == "current"
 
 
 @pytest.mark.parametrize(
