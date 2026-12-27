@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from nicegui import run, ui
@@ -346,7 +347,9 @@ class RunControls:
         shell.show("results")
         try:
             finished: list[ScenarioResult] = []
-            runs = simulate(config, names, n_paths=n_paths, seed=seed)
+            household = replace(config.household, start_month=str(state.period.start))
+            pinned = replace(config, household=household)
+            runs = simulate(pinned, names, n_paths=n_paths, seed=seed)
             for index, name in enumerate(names):
                 state.current, state.completed = name, index
                 shell.refresh_banner()

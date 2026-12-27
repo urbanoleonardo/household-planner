@@ -181,3 +181,18 @@ def test_invalid_timing_stays_reachable() -> None:
 def test_describe_keeps_other_errors() -> None:
     """Check that errors without an event keep their message."""
     assert describe(ConfigError("Something failed."), ()) == "Something failed."
+
+
+def test_event_after_the_end_can_be_edited() -> None:
+    """Check that an event starting after the simulation can be opened and edited."""
+    config = replace(CONFIG, household=replace(CONFIG.household, simulation_months=6))
+
+    async def check(user: User, state: AppState) -> None:
+        user.find(marker="Shared setup").click()
+        user.find(marker="event:child_1").click()
+        await user.should_see("This event starts after the simulation ends in Jun 2030")
+        _set(user, "timing.start", "2030-03")
+        assert _event(state, "child_1").timing.start == 2
+        await user.should_not_see("This event starts after the simulation ends")
+
+    _visit(check, config)

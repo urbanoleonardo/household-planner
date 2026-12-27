@@ -18,6 +18,7 @@ from app.storage import (
     results_csv,
 )
 from app.style import box, button, text
+from household_planner.calendar import local_month
 from household_planner.config import ConfigSet
 
 if TYPE_CHECKING:
@@ -272,6 +273,7 @@ class SaveDialog:
                 label = name or self.baseline_name
                 config, settings = self.store.load(label)
             state.config = config
+            state.current_month = local_month()
             state.display_settings = settings
             state.error = None
             names = state.scenario_names

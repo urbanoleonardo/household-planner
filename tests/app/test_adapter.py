@@ -11,9 +11,10 @@ import pytest
 from app import adapter
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.outputs import BASIS_HEADINGS, Basis, Output
+from household_planner.calendar import CalendarMonth, SimulationPeriod
 from household_planner.config import (
+    CURRENT_MONTH,
     DEFAULT_CONFIG_FOLDER,
-    DEFAULT_SIMULATION_MONTHS,
     ConfigError,
     ConfigSet,
 )
@@ -107,7 +108,7 @@ def test_defaults_match_engine() -> None:
     assert adapter.DEFAULT_PATHS == defaults["n_paths"].default
     assert adapter.DEFAULT_SEED == defaults["seed"].default
     assert defaults["months"].default is None
-    assert adapter.HORIZON_MONTHS == DEFAULT_SIMULATION_MONTHS
+    assert inspect.signature(run_scenarios).parameters["months"].default is None
 
 
 def test_unknown_or_repeated_scenarios_are_rejected(config: ConfigSet) -> None:
@@ -171,3 +172,15 @@ def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
         assert (output.value is None) == (key in HOUSING), key
     assert outputs["age6_house"].label == "Next-home budget (check 1)"
     assert outputs["age6_house"].check_month is None
+
+
+def test_runs_use_the_configured_period(config: ConfigSet) -> None:
+    """Check that a run covers the configured period and marks later housing outputs."""
+    household = replace(config.household, start_month=CURRENT_MONTH, simulation_months=12)
+    now = CalendarMonth(2031, 3)
+    (run,) = run_scenarios(
+        replace(config, household=household), _names(config)[:1], n_paths=5, current_month=now
+    )
+    assert run.period == SimulationPeriod(now, 12)
+    late = {output.key for output in run.outputs if output.after_end}
+    assert late and late <= set(HOUSING)
