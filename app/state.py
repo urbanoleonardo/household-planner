@@ -28,6 +28,9 @@ class AppState:
         n_paths: Number of simulated paths per scenario.
         seed: Seed for every scenario.
         display_settings: Settings that change only how results are shown.
+        baseline: The config set as loaded, which Reset all edits restores.
+        ran_with: The config set that produced `results`.
+        open_sections: Whether each input section was left open.
     """
 
     config: ConfigSet | None
@@ -43,8 +46,13 @@ class AppState:
     n_paths: int = DEFAULT_PATHS
     seed: int = DEFAULT_SEED
     display_settings: dict[str, Any] = field(default_factory=dict)
+    baseline: ConfigSet | None = None
+    ran_with: ConfigSet | None = None
+    open_sections: dict[str, bool] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if self.baseline is None:
+            self.baseline = self.config
         names = self.scenario_names
         if self.selected is None and names:
             self.selected = names[0]
@@ -57,6 +65,20 @@ class AppState:
         if self.config is None:
             return ()
         return tuple(scenario.name for scenario in self.config.household.scenarios)
+
+    @property
+    def edited(self) -> bool:
+        """Whether the inputs differ from the loaded set."""
+        return self.config != self.baseline
+
+    @property
+    def stale(self) -> bool:
+        """Whether the inputs changed since the results were produced."""
+        return bool(self.results) and self.ran_with is not None and self.config != self.ran_with
+
+    def reset_edits(self) -> None:
+        """Return the inputs to the loaded set."""
+        self.config = self.baseline
 
     def color(self, name: str) -> str:
         """Return a scenario's color, assigning the next palette color to a new one."""

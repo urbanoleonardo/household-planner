@@ -1,0 +1,282 @@
+"""Editing of the household and market inputs in Shared setup."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from nicegui import ui
+
+from app.edits import Path, edited_paths, value_at
+from app.inputs.fields import FieldDef, Kind
+from app.inputs.form import Form, month_label
+from app.style import box, button, text
+from household_planner.calendar import Calendar, CalendarMonth
+from household_planner.config import ConfigSet, MemberConfig, parse_start_month
+
+if TYPE_CHECKING:
+    from app.layout import Shell
+
+ESTATE_NOTE = "The estate charge is currently off, so these values do not affect results."
+ADVANCED = "Advanced"
+
+CSS = """
+.hp-banner.hp-stale {
+  background: #fff4dc; color: #8a5a00; flex-direction: row; align-items: center;
+  justify-content: space-between; flex-wrap: wrap;
+}
+.hp-results.hp-dim > * { opacity: .55; }
+.hp-inputs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.hp-field.hp-edited { background: #fff4dc; box-shadow: 0 0 0 5px #fff4dc; border-radius: 4px; }
+.hp button.hp-reset {
+  align-self: flex-start; border: 0; background: none; color: #8a5a00; font-weight: 600;
+  font-size: 13px; padding: 4px 6px; min-height: 32px; cursor: pointer; text-decoration: underline;
+}
+.hp-count {
+  margin-left: 8px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 99px;
+  background: #fff4dc; color: #8a5a00; white-space: nowrap;
+}
+.hp-count:empty { display: none; }
+.hp-note {
+  grid-column: 1 / -1; background: var(--soft); color: var(--muted); border-radius: 6px;
+  padding: 8px 10px; font-size: 13px;
+}
+.hp-advanced > summary { display: list-item; list-style: disclosure-closed inside; padding: 10px 12px; font-weight: 650; cursor: pointer; min-height: 40px; }
+.hp-advanced[open] > summary { list-style-type: disclosure-open; }
+.hp-advanced { border: 1px solid var(--line); border-radius: 9px; }
+.hp-advanced-body { display: flex; flex-direction: column; gap: 10px; padding: 0 10px 10px; }
+.hp-form input { font-variant-numeric: tabular-nums; }
+.hp-label { cursor: pointer; }
+@media (max-width: 860px) {
+  .hp-banner.hp-stale { flex-wrap: nowrap; padding: 6px 12px; font-size: 13px; line-height: 1.3; }
+  .hp-banner.hp-stale .hp-btn { flex: none; padding: 6px 10px; }
+  .hp button.hp-reset { min-height: 40px; }
+  .hp-form .q-field__native, .hp-form .q-field__input { font-size: 16px; }
+  .q-menu .q-item { min-height: 40px; }
+  html { scroll-padding-top: 140px; scroll-padding-bottom: 90px; }
+}
+"""
+
+_FOCUS_INPUT = (
+    "(e) => { const t = e.currentTarget.parentElement.querySelector('input, .q-checkbox');"
+    " if (t) t.focus(); }"
+)
+_IS_OPEN = "(e) => emit(e.currentTarget.open)"
+_KEEP_IN_PLACE = """
+(() => {
+  const banner = document.querySelector('.hp-banner');
+  if (!banner || banner.dataset.keep) return;
+  banner.dataset.keep = '1';
+  let field = null, top = 0;
+  const remember = () => {
+    field = document.activeElement?.closest('.hp-field') || null;
+    if (field) top = field.getBoundingClientRect().top;
+  };
+  for (const type of ['focusin', 'input', 'scroll']) document.addEventListener(type, remember, true);
+  new MutationObserver(() => {
+    if (!field?.isConnected || !field.contains(document.activeElement)) return;
+    const change = field.getBoundingClientRect().top - top;
+    if (change) window.scrollBy(0, change);
+    remember();
+  }).observe(banner, {childList: true});
+})()
+"""
+
+
+def _count_label(count: int) -> str:
+    """Return the edit count shown in a section header."""
+    if count == 0:
+        return ""
+    return f"{count} edit" if count == 1 else f"{count} edits"
+
+
+def _toggle(element: ui.element, enabled: bool) -> None:
+    """Enable or disable a button while keeping its place."""
+    if enabled:
+        element.props(remove="disabled")
+    else:
+        element.props("disabled")
+
+
+def _remember(shell: Shell, key: str, details: ui.element, default: bool) -> None:
+    """Keep a section open or closed across redraws."""
+    sections = shell.state.open_sections
+    if sections.get(key, default):
+        details.props("open")
+    else:
+        details.props(remove="open")
+    details.on("toggle", lambda e: sections.__setitem__(key, bool(e.args)), js_handler=_IS_OPEN)
+
+
+class EditableForm(Form):
+    """A form that highlights edited fields and offers Reset for each."""
+
+    def __init__(
+        self,
+        shell: Shell,
+        key: str,
+        baseline: Any,
+        value: Any,
+        calendar: Calendar,
+        on_change: Callable[[Any], None],
+        notes: dict[str, str] | None = None,
+    ) -> None:
+        self._baseline = baseline
+        self._resets: dict[Path, ui.label] = {}
+        self._counts: dict[str, ui.label] = {}
+        self._notify = on_change
+        super().__init__(value, calendar, on_change=self._changed)
+        for name, (details, _) in self._group_elements.items():
+            summary, body = list(details)
+            with summary:
+                self._counts[name] = text("", "hp-count", "span")
+            if notes and name in notes:
+                with body:
+                    text(notes[name], "hp-note").move(body, 0)
+            _remember(shell, f"{key}.{name}", details, "open" in details.props)
+        self.edit_count = 0
+        self._mark_edits()
+
+    def _render_field(self, path: Path, definition: FieldDef, label: str) -> Any:
+        if path[0] == "cpi_path" and path[1] == len(self.value.cpi_path) - 1:
+            label = f"{label} on"
+        control = super()._render_field(path, definition, label)
+        head, widget, *_ = list(control.element)
+        head.on("click", js_handler=_FOCUS_INPUT)
+        unsigned = definition.above is not None or (
+            definition.low is not None and definition.low >= 0
+        )
+        if (
+            isinstance(widget, ui.input)
+            and definition.kind in (Kind.NUMBER, Kind.RATE)
+            and unsigned
+        ):
+            widget.props("inputmode=decimal")
+        with control.element:
+            reset = button("Reset", partial(self.reset, path)).classes(replace="hp-reset")
+            reset.props["aria-label"] = f"Reset {label}"
+            reset.mark(f"reset:{'.'.join(map(str, path))}")
+        self._resets[path] = reset
+        return control
+
+    def _applies(self, path: Path) -> bool:
+        owner = value_at(self.value, path[:-1])
+        if isinstance(owner, MemberConfig) and path[-1] == "id":
+            return False
+        return super()._applies(path)
+
+    def _check(self, control: Any, value: Any) -> None:
+        if control.definition.kind is Kind.TEXT and not str(value).strip():
+            self._flag(control, "Enter a value.")
+            return
+        super()._check(control, value)
+
+    def _changed(self, value: Any) -> None:
+        self._mark_edits()
+        self._notify(value)
+
+    def _mark_edits(self) -> None:
+        """Highlight edited fields and update the section counts."""
+        edited = edited_paths(self._baseline, self.value)
+        self.edit_count = len(edited)
+        for path, control in self._controls.items():
+            is_edited = path in edited
+            self._resets[path].set_visibility(is_edited)
+            if is_edited:
+                control.element.classes("hp-edited")
+            else:
+                control.element.classes(remove="hp-edited")
+        for name, (_, controls) in self._group_elements.items():
+            count = sum(control.path in edited for control in controls)
+            self._counts[name].set_text(_count_label(count))
+
+    def reset(self, path: Path) -> None:
+        """Restore one field to its loaded value."""
+        control = self._controls[path]
+        value = value_at(self._baseline, path)
+        self.edit(path, value)
+        widget = list(control.element)[1]
+        if isinstance(widget, ui.input):
+            kind = self._kind(control.definition)
+            widget.set_value(self._show(control.definition, kind, value))
+        elif isinstance(widget, ui.select | ui.checkbox):
+            widget.set_value(value)
+
+
+def _set_household(config: ConfigSet, household: Any) -> ConfigSet:
+    return replace(config, household=replace(config.household, household=household))
+
+
+def _set_market(config: ConfigSet, market: Any) -> ConfigSet:
+    return replace(config, market=market)
+
+
+def render(shell: Shell) -> None:
+    """Draw the household and market inputs of Shared setup."""
+    state = shell.state
+    config, baseline = state.config, state.baseline
+    if config is None or baseline is None:
+        return
+
+    def reset_all() -> None:
+        state.reset_edits()
+        state.error = None
+        shell.refresh_inputs()
+        shell.refresh_banner()
+
+    with box("hp-inputs-head") as head:
+        text("Household" if state.selected is None else "Inputs edited", tag="h3")
+        reset = button("Reset all edits", reset_all).mark("reset-all")
+    _toggle(reset, state.edited)
+    if state.selected is not None:
+        head.set_visibility(state.edited)
+        with box("hp-card"):
+            text(
+                f"{state.selected} uses the household and market inputs of Shared setup.",
+                "hp-muted",
+            )
+            button("Edit Shared setup", partial(shell.select, None))
+        return
+
+    calendar = Calendar(CalendarMonth(*parse_start_month(config.household.start_month)))
+    with box("hp-field"):
+        text("Start month (calendar month)", "hp-label")
+        text(month_label(calendar.start), "hp-fixed")
+        text("Shared by every scenario. It cannot be changed in the app.", "hp-muted")
+
+    def update(setter: Callable[[ConfigSet, Any], ConfigSet], value: Any) -> None:
+        if state.config is None:
+            return
+        state.config = setter(state.config, value)
+        state.error = None
+        advanced_count.set_text(_count_label(market.edit_count))
+        _toggle(reset, state.edited)
+        shell.refresh_banner()
+
+    EditableForm(
+        shell,
+        "household",
+        baseline.household.household,
+        config.household.household,
+        calendar,
+        partial(update, _set_household),
+        notes={"Estate charge": ESTATE_NOTE},
+    )
+    with box("hp-advanced", "details") as advanced:
+        with text(ADVANCED, tag="summary"):
+            advanced_count = text("", "hp-count", "span")
+        with box("hp-advanced-body"):
+            text("Market assumptions used by every scenario.", "hp-muted")
+            market = EditableForm(
+                shell,
+                "market",
+                baseline.market,
+                config.market,
+                calendar,
+                partial(update, _set_market),
+            )
+    advanced_count.set_text(_count_label(market.edit_count))
+    _remember(shell, "advanced", advanced, False)
+    ui.run_javascript(_KEEP_IN_PLACE)
