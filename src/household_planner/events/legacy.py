@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from household_planner.config import HouseholdConfig, ScenarioConfig
+from household_planner.config import HouseholdConfig, JobOffer, ScenarioConfig
 from household_planner.events import PrimitiveRegistry
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.country import CountryConfig
+from household_planner.events.job import IncomeCap, JobConfig
 from household_planner.events.spending_goal import SpendingGoalConfig
 
 
@@ -24,6 +25,39 @@ def _event(
 ) -> EventConfig[Any]:
     """Build a placeholder event for a legacy config section."""
     return EventConfig(event_id, type_name, name, Timing(start, end), LegacyConfig(source))
+
+
+def _job(
+    event_id: str,
+    member: str,
+    offer: JobOffer,
+    income_cap: IncomeCap,
+    pay_rules: str,
+    bonus_net_share: float,
+) -> EventConfig[JobConfig]:
+    """Build a job event that lasts the whole horizon."""
+    config = JobConfig(
+        member=member,
+        base_salary_gbp=offer.base_salary_gbp,
+        salary_growth_mean=offer.salary_growth_mean,
+        salary_growth_std=offer.salary_growth_std,
+        bonus_target_pct=offer.bonus_target_pct,
+        bonus_std=offer.bonus_std,
+        bonus_max_pct=offer.bonus_max_pct,
+        bonus_month_of_year=offer.bonus_month_of_year,
+        employee_pension_pct=offer.employee_pension_pct,
+        employer_pension_pct=offer.employer_pension_pct,
+        salary_sacrifice=offer.salary_sacrifice,
+        paid_parental_leave_weeks=offer.paid_parental_leave_weeks,
+        rsu_total_usd=offer.rsu_total_usd,
+        rsu_vest_years=offer.rsu_vest_years,
+        rsu_cliff_months=offer.rsu_cliff_months,
+        usd_to_gbp=offer.usd_to_gbp,
+        income_cap=income_cap,
+        pay_rules=pay_rules,
+        bonus_net_share=bonus_net_share,
+    )
+    return EventConfig(event_id, "job", offer.name, Timing(0, None), config)
 
 
 def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple[EventConfig, ...]:
@@ -48,7 +82,14 @@ def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple
     savings = household.savings_pot
     return (
         EventConfig("country", "country", "United Kingdom", Timing(0, None), CountryConfig("uk")),
-        _event("partner_job", "job", jobs.partner.name, jobs.partner),
+        _job(
+            "partner_job",
+            "partner",
+            jobs.partner,
+            IncomeCap(False, 0.0, None),
+            "flat_salary",
+            jobs.partner_bonus_net_share,
+        ),
         _event("child_1", "child", "Child", household.child, start=household.child.birth_month),
         *goals,
         EventConfig(
@@ -59,7 +100,16 @@ def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple
             SpendingGoalConfig("reserve", savings.max_monthly_gbp, savings.target_gbp),
         ),
         _event("home", "housing", "Home", (household.housing, scenario)),
-        _event("primary_job", "job", offer.name, (offer, scenario)),
+        _job(
+            "primary_job",
+            "primary",
+            offer,
+            IncomeCap(
+                scenario.use_ani_cap, scenario.ani_cap_gbp, household.child.childcare_end_month
+            ),
+            "full",
+            0.0,
+        ),
     )
 
 
