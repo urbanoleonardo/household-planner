@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 import numpy as np
 
 from household_planner.events.child import child_savings
-from household_planner.ledger import HouseholdState
+from household_planner.ledger import (
+    Amount,
+    HouseholdState,
+    Ledger,
+    Outflow,
+    channel_total,
+    entries_total,
+)
 from household_planner.result import MonthlyMetric, MonthlyRange, MonthlyShare, OutputBasis
 
 WEALTH = "wealth"
+EACH_MONTH = "each_month"
+HOME = "home"
 RISKS = "risks"
 PERCENTILES = (10, 50, 90)
 WEALTH_METRICS = (
@@ -20,30 +30,73 @@ WEALTH_METRICS = (
     "pension",
     "child_savings",
 )
+FLOW_METRICS = ("take_home_income", "spending", "left_over", "pension_contributions")
+LOAN_TO_VALUE = "loan_to_value"
+HOME_METRICS = ("mortgage_balance", "mortgage_payment", "home_value", LOAN_TO_VALUE)
 LOW_CASH = "low_cash_share"
+
+_RANGE_LABELS: dict[str, tuple[str, OutputBasis]] = {
+    **{name: (WEALTH, OutputBasis.TODAYS_MONEY) for name in WEALTH_METRICS},
+    **{name: (EACH_MONTH, OutputBasis.TODAYS_MONEY) for name in FLOW_METRICS},
+    **{name: (HOME, OutputBasis.NOMINAL) for name in HOME_METRICS},
+    LOAN_TO_VALUE: (HOME, OutputBasis.PERCENTAGE),
+}
+
+
+def _channel_sum(channel: Mapping[Any, list[Amount]]) -> Amount:
+    """Return the total of every entry in a ledger channel."""
+    return entries_total([entries_total(entries) for entries in channel.values()])
+
+
+def _flows(ledger: Ledger, cpi_cum: np.ndarray) -> dict[str, np.ndarray]:
+    """Return the month's flows in today's money."""
+    income = (_channel_sum(ledger.net_income) + entries_total(ledger.pension_spillover)) / cpi_cum
+    spending = _channel_sum(ledger.outflow) / cpi_cum
+    return {
+        "take_home_income": income,
+        "spending": spending,
+        "left_over": income - spending,
+        "pension_contributions": _channel_sum(ledger.pension_contribution) / cpi_cum,
+    }
+
+
+def _home(state: HouseholdState, ledger: Ledger) -> dict[str, Amount]:
+    """Return the home's balances and mortgage payment in future pounds, and the loan-to-value."""
+    balance = state.mortgage.balance
+    return {
+        "mortgage_balance": balance,
+        "mortgage_payment": channel_total(ledger.outflow, Outflow.MORTGAGE),
+        "home_value": state.home_value,
+        LOAN_TO_VALUE: balance / state.home_value * 100.0,
+    }
 
 
 class MonthlyRecorder:
     """Keeps one summary of each metric per month and no per-path values."""
 
     def __init__(self) -> None:
-        self._ranges: dict[str, list[tuple[int, int, int]]] = {name: [] for name in WEALTH_METRICS}
+        self._ranges: dict[str, list[tuple[float, float, float]]] = {
+            name: [] for name in _RANGE_LABELS
+        }
         self._low_cash: list[float] = []
 
-    def record(self, state: HouseholdState, cpi_cum: np.ndarray) -> None:
-        """Summarize the balances at the end of one month."""
+    def record(self, state: HouseholdState, cpi_cum: np.ndarray, ledger: Ledger) -> None:
+        """Summarize the balances at the end of one month and the flows during it."""
         liquid = state.liquid_wealth() / cpi_cum
         pension = state.total_pension() / cpi_cum
-        balances = {
+        metrics: dict[str, Amount] = {
             "total_wealth": liquid + pension,
             "accessible_savings": liquid,
             "emergency_cash": state.cash / cpi_cum,
             "pension": pension,
             "child_savings": child_savings(state) / cpi_cum,
+            **_flows(ledger, cpi_cum),
+            **_home(state, ledger),
         }
-        for name, values in balances.items():
-            p10, p50, p90 = np.percentile(values, PERCENTILES)
-            self._ranges[name].append((round(float(p10)), round(float(p50)), round(float(p90))))
+        for name, values in metrics.items():
+            digits = 2 if name == LOAN_TO_VALUE else None
+            p10, p50, p90 = (round(float(p), digits) for p in np.percentile(values, PERCENTILES))
+            self._ranges[name].append((p10, p50, p90))
         self._low_cash.append(round(float(np.mean(state.cash_stress) * 100.0), 2))
 
     def metrics(self) -> Mapping[str, MonthlyMetric]:
@@ -51,6 +104,7 @@ class MonthlyRecorder:
         metrics: dict[str, MonthlyMetric] = {}
         for name, rows in self._ranges.items():
             p10, p50, p90 = zip(*rows, strict=True)
-            metrics[name] = MonthlyRange(WEALTH, OutputBasis.TODAYS_MONEY, p10, p50, p90)
+            group, basis = _RANGE_LABELS[name]
+            metrics[name] = MonthlyRange(group, basis, p10, p50, p90)
         metrics[LOW_CASH] = MonthlyShare(RISKS, OutputBasis.SHARE_OF_FUTURES, tuple(self._low_cash))
         return metrics
