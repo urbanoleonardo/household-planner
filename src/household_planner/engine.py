@@ -22,6 +22,7 @@ from household_planner.events.timeline import Timeline
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Inflation, Macro, cash_isa_monthly_rate
+from household_planner.monthly import MonthlyRecorder
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
 from household_planner.spending import Spending
@@ -87,6 +88,7 @@ def run_10y_sim(
     n_paths: int = 50_000,
     months: int | None = None,
     seed: int = 2026,
+    monthly: bool = False,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
 
@@ -98,9 +100,10 @@ def run_10y_sim(
         n_paths: Number of simulated paths.
         months: Number of months to simulate. Defaults to the scenario's simulation length.
         seed: Seed for the random draws.
+        monthly: Whether to also return the monthly wealth and risk metrics.
 
     Returns:
-        The scenario name and its 12 summary outputs.
+        The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
 
     Raises:
         ConfigError: If a run setting or input is invalid, the scenario's events are invalid,
@@ -140,6 +143,7 @@ def run_10y_sim(
 
     run = RunState(state, draws, priors, macro, None, emergency)
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
+    recorder = MonthlyRecorder() if monthly else None
 
     for m in range(months):
         draws.set_month(m)
@@ -177,6 +181,8 @@ def run_10y_sim(
 
         timeline.step(Phase.REPORT, context)
         run.reports.update(ledger.reports)
+        if recorder is not None:
+            recorder.record(state, cpi_cum)
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
@@ -191,4 +197,5 @@ def run_10y_sim(
         y10_p90=round(float(np.percentile(tot_real, 90))),
         crunch_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
         **_housing_outputs(run.reports),
+        monthly=None if recorder is None else recorder.metrics(),
     )
