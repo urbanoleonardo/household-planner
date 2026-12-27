@@ -1,0 +1,48 @@
+"""The inputs column."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import partial
+from typing import TYPE_CHECKING
+
+from app.style import box, dot, text
+
+if TYPE_CHECKING:
+    from app.layout import Shell
+
+SECTIONS: list[Callable[[Shell], None]] = []
+"""Builders of the sections shown below the scenario list for the selected scenario."""
+
+
+def _pick(shell: Shell, name: str | None) -> None:
+    """Create the entry that selects a scenario or Shared setup."""
+    state = shell.state
+    pressed = "true" if state.selected == name else "false"
+    label = "Shared setup" if name is None else name
+    entry = box("hp-pick", "button").props(f"aria-pressed={pressed}").mark(label)
+    entry.on("click", partial(shell.select, name))
+    with entry:
+        dot(None if name is None else state.color(name))
+        text(label, tag="span")
+        if name is None:
+            text("All scenarios", "hp-badge", "span")
+
+
+def render(shell: Shell) -> None:
+    """Draw the scenario list and the input sections."""
+    state = shell.state
+    text("Inputs", tag="h2")
+    if state.config is None:
+        text("Fix the config folder and restart the app.", "hp-muted")
+        return
+    text("Choose what to view", "hp-muted")
+    with box("hp-list"):
+        _pick(shell, None)
+        for name in state.scenario_names:
+            _pick(shell, name)
+    if not SECTIONS:
+        chosen = "Shared setup" if state.selected is None else state.selected
+        text(f"{chosen} is selected. Editing inputs is not available yet.", "hp-muted")
+    for section in SECTIONS:
+        section(shell)
