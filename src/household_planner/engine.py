@@ -8,8 +8,10 @@ from household_planner.config import HouseholdConfig, MarketPriors, ScenarioConf
 from household_planner.draws import DrawSource
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.jurisdictions.uk import UKJurisdiction
+from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Macro, cash_isa_monthly_rate
 from household_planner.result import SimulationResult
+from household_planner.settlement import settle
 from household_planner.spending import Spending
 from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
 
@@ -59,26 +61,28 @@ def run_10y_sim(
     draws = DrawSource(seed, n_paths)
     jur = jurisdiction or UKJurisdiction()
 
-    mort_bal = np.full(n_paths, mortgage.current_balance_gbp)
-    mort_rate = np.full(n_paths, mortgage.initial_rate)
-    rem_term = np.full(n_paths, float(mortgage.remaining_months))
-    mort_pmt = np.full(n_paths, mortgage.monthly_payment_gbp)
-
-    cash = np.full(n_paths, balances.cash_gbp)
-    cash_isa = np.zeros(n_paths)
-    isa = np.full(n_paths, balances.isa_gbp)
-    savings_pot = np.zeros(n_paths)
-    child_savings = np.zeros(n_paths)
-    pension = np.full(n_paths, balances.pension_gbp)
-    partner_pension = np.full(n_paths, balances.partner_pension_gbp)
+    state = HouseholdState(
+        n_paths,
+        cash=balances.cash_gbp,
+        pensions={"primary": balances.pension_gbp, "partner": balances.partner_pension_gbp},
+        mortgage=Mortgage.from_config(mortgage, n_paths),
+        home_value=mortgage.purchase_price_gbp,
+    )
+    loan = state.mortgage
+    ltv_pot = state.declare_account(
+        "ltv_pot", Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE
+    )
+    isa = state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
+    savings_pot = state.declare_account(
+        "savings_pot", Growth.NONE, liquid=True, cap=savings.target_gbp
+    )
+    child_savings = state.declare_account("child_savings", Growth.ISA, liquid=False)
 
     gross = np.full(n_paths, offer.base_salary_gbp)
     spending = Spending(
         household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
     )
 
-    home_val = np.full(n_paths, mortgage.purchase_price_gbp)
-    cash_stress = np.zeros(n_paths, dtype=bool)
     snapshots: dict[int, float] = {}
     p_under_85 = 0.0
     pmt_p50 = mortgage.monthly_payment_gbp
@@ -93,6 +97,7 @@ def run_10y_sim(
     paid_months = offer.paid_parental_leave_weeks / priors.weeks_per_month
 
     for m in range(months):
+        ledger = Ledger()
         inflation = macro.inflation(m)
         cpi_cum = inflation.cumulative
 
@@ -100,12 +105,12 @@ def run_10y_sim(
             z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
                 "housing.valuation", 0.0, 1.0
             )
-            home_val = mortgage.purchase_price_gbp * np.clip(
+            state.home_value = mortgage.purchase_price_gbp * np.clip(
                 priors.remortgage_valuation_mean + priors.remortgage_valuation_std * z_val,
                 *priors.remortgage_valuation_bounds,
             )
         elif m > remort_m and (m - remort_m) % 12 == 0:
-            home_val *= np.clip(
+            state.home_value *= np.clip(
                 draws.normal(
                     "housing.home_value_growth",
                     priors.home_value_growth_mean,
@@ -121,21 +126,18 @@ def run_10y_sim(
 
         if m >= remort_m and (m - remort_m) % remortgage.interval_months == 0:
             if m == remort_m:
-                needed = np.maximum(0.0, mort_bal - remortgage.target_ltv * home_val)
+                needed = np.maximum(0.0, loan.balance - remortgage.target_ltv * state.home_value)
                 if scenario.ltv_mode == "lump_always":
-                    lump = np.minimum(needed, cash_isa + np.maximum(0.0, isa))
+                    lump = np.minimum(needed, ltv_pot.balance + np.maximum(0.0, isa.balance))
                 else:
                     lump = np.where(
-                        needed <= scenario.lump_trigger_gbp, np.minimum(needed, cash_isa), 0.0
+                        needed <= scenario.lump_trigger_gbp,
+                        np.minimum(needed, ltv_pot.balance),
+                        0.0,
                     )
-                from_cash_isa = np.minimum(lump, cash_isa)
-                from_isa = np.maximum(0.0, lump - from_cash_isa)
-                mort_bal = np.maximum(0.0, mort_bal - lump)
-                cash_isa = np.maximum(0.0, cash_isa - from_cash_isa)
-                isa = np.maximum(0.0, isa - from_isa) + cash_isa
-                cash_isa[:] = 0.0
+                state.pay_down_mortgage(lump, "ltv_pot")
 
-            ltv = mort_bal / home_val
+            ltv = loan.balance / state.home_value
             z_rate = corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
                 "housing.mortgage_rate", 0.0, 1.0
             )
@@ -150,15 +152,20 @@ def run_10y_sim(
                 lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
                 hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
             )
-            mort_rate = np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
-            mort_pmt = monthly_pmt(
-                mort_bal, mort_rate, np.maximum(rem_term, priors.min_remaining_term_months)
+            loan.rate = np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
+            loan.payment = monthly_pmt(
+                loan.balance,
+                loan.rate,
+                np.maximum(loan.remaining_months, priors.min_remaining_term_months),
             )
             if m == remort_m:
-                p_under_85 = float(np.mean(ltv <= priors.ltv_report_threshold) * 100.0)
-                pmt_p50 = float(np.percentile(mort_pmt, 50))
+                ledger.reports["p_under_85"] = float(
+                    np.mean(ltv <= priors.ltv_report_threshold) * 100.0
+                )
+                ledger.reports["pmt_p50"] = float(np.percentile(loan.payment, 50))
 
         cap_active = scenario.use_ani_cap and (m < child.childcare_end_month)
+        ledger.facts["income_cap_active"] = cap_active
         rsu_vest_gbp = np.zeros(n_paths)
         if (
             offer.rsu_total_usd > 0
@@ -232,11 +239,18 @@ def run_10y_sim(
             partner_employee_yr + partner.base_salary_gbp * partner.employer_pension_pct
         ) / 12.0
 
-        bills_outflow = spending.bills(m, inflation)
-        living = spending.living(inflation)
-        pot_outflow = spending.discretionary(inflation) + sum(
-            pot.monthly_gbp for pot in household.goal_pots if m < pot.active_until_month
-        )
+        ledger.add_income("primary", net_m)
+        ledger.add_income("partner", partner_net_m)
+        ledger.add_pension("primary", pension_m)
+        ledger.add_pension("partner", partner_pension_m)
+        ledger.add_spillover(pension_spill_net)
+
+        ledger.add_outflow(Outflow.BILLS, spending.bills(m, inflation))
+        ledger.add_outflow(Outflow.LIVING, spending.living(inflation))
+        ledger.add_outflow(Outflow.DISCRETIONARY, spending.discretionary(inflation))
+        for pot in household.goal_pots:
+            if m < pot.active_until_month:
+                ledger.add_outflow(Outflow.OUTFLOW_GOALS, pot.monthly_gbp)
 
         child_m = np.zeros(n_paths)
         if child.childcare_start_month <= m < child.childcare_end_month:
@@ -245,57 +259,38 @@ def run_10y_sim(
                 if (m - child.birth_month) < child.childcare_fee_change_age_months
                 else child.childcare_late_monthly_gbp
             )
-            support = child.childcare_support_monthly_gbp if cap_active else 0.0
+            support = (
+                child.childcare_support_monthly_gbp if ledger.facts["income_cap_active"] else 0.0
+            )
             child_m = np.maximum(0.0, base_fee * cpi_cum - support)
         elif m >= child.childcare_end_month:
             child_m = child.after_childcare_monthly_gbp * cpi_cum
 
-        shock = spending.shock()
+        ledger.add_outflow(Outflow.CHILD, child_m)
+        ledger.add_outflow(Outflow.SHOCK, spending.shock())
 
-        mort_bal = np.maximum(
-            0.0, mort_bal - np.maximum(0.0, mort_pmt - mort_bal * (mort_rate / 12.0))
+        loan.balance = np.maximum(
+            0.0, loan.balance - np.maximum(0.0, loan.payment - loan.balance * (loan.rate / 12.0))
         )
-        rem_term = np.maximum(0.0, rem_term - 1.0)
+        loan.remaining_months = np.maximum(0.0, loan.remaining_months - 1.0)
+        ledger.add_outflow(Outflow.MORTGAGE, loan.payment)
 
-        cash_isa_add = mortgage.ltv_pot_monthly_gbp if m < remort_m else 0.0
-        child_savings_add = child.savings_monthly_gbp if m >= child.savings_start_month else 0.0
-        savings_add = np.minimum(
-            savings.max_monthly_gbp, np.maximum(0.0, savings.target_gbp - savings_pot)
+        ledger.add_transfer("ltv_pot", mortgage.ltv_pot_monthly_gbp if m < remort_m else 0.0)
+        ledger.add_transfer(
+            "child_savings", child.savings_monthly_gbp if m >= child.savings_start_month else 0.0
+        )
+        ledger.add_surplus_saving(
+            "savings_pot",
+            np.minimum(
+                savings.max_monthly_gbp, np.maximum(0.0, savings.target_gbp - savings_pot.balance)
+            ),
         )
 
-        surplus = (net_m + partner_net_m + pension_spill_net) - (
-            mort_pmt
-            + cash_isa_add
-            + bills_outflow
-            + living
-            + pot_outflow
-            + child_m
-            + shock
-            + child_savings_add
-        )
-        emergency_cap = (
-            emergency.initial_target_gbp
-            if m < emergency.switch_month
-            else emergency.later_target_gbp
-        ) * cpi_cum
-        to_cash = np.minimum(
-            np.maximum(surplus - savings_add, 0.0), np.maximum(0.0, emergency_cap - cash)
-        )
-        to_isa = np.maximum(surplus - savings_add - to_cash, 0.0)
-        cash = np.maximum(0.0, cash + to_cash + np.minimum(surplus - savings_add, 0.0))
-        cash_isa = cash_isa * (1.0 + r_cash_isa_m) + cash_isa_add
-        savings_pot = np.minimum(savings.target_gbp, savings_pot + savings_add)
-
-        r_isa = macro.isa_return()
-        r_pen = macro.pension_return()
-        isa = np.maximum(0.0, isa * (1.0 + r_isa) + to_isa)
-        child_savings = np.maximum(0.0, child_savings * (1.0 + r_isa) + child_savings_add)
-        pension = np.maximum(0.0, pension * (1.0 + r_pen) + pension_m)
-        partner_pension = np.maximum(0.0, partner_pension * (1.0 + r_pen) + partner_pension_m)
-
-        cash_stress |= cash < emergency.cash_stress_threshold_gbp
+        settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m)
+        p_under_85 = ledger.reports.get("p_under_85", p_under_85)
+        pmt_p50 = ledger.reports.get("pmt_p50", pmt_p50)
         if m in report_months:
-            r_m = mort_rate / 12.0
+            r_m = loan.rate / 12.0
             term = goal.mortgage_term_months
             max_loan = (
                 goal.max_monthly_mortgage_gbp
@@ -303,16 +298,23 @@ def run_10y_sim(
                 / (r_m * (1.0 + r_m) ** term)
             )
             usable = (
-                max(0.0, float(np.percentile(np.maximum(0.0, home_val - mort_bal) / cpi_cum, 50)))
-                + float(np.percentile((cash + cash_isa + isa + savings_pot) / cpi_cum, 50))
+                max(
+                    0.0,
+                    float(
+                        np.percentile(
+                            np.maximum(0.0, state.home_value - loan.balance) / cpi_cum, 50
+                        )
+                    ),
+                )
+                + float(np.percentile(state.liquid_wealth() / cpi_cum, 50))
                 - reserve
             )
             snapshots[m] = solve_max_house(
                 float(np.percentile(max_loan, 50)), usable, goal.move_fees_gbp, jur
             )
 
-    liq_real = (cash + cash_isa + isa + savings_pot) / cpi_cum
-    pen_real = (pension + partner_pension) / cpi_cum
+    liq_real = state.liquid_wealth() / cpi_cum
+    pen_real = state.total_pension() / cpi_cum
     tot_real = liq_real + pen_real
     return SimulationResult(
         name=scenario.name,
@@ -320,11 +322,11 @@ def run_10y_sim(
         pmt_p50=round(pmt_p50),
         y10_liq=round(float(np.percentile(liq_real, 50))),
         y10_pen=round(float(np.percentile(pen_real, 50))),
-        y10_jisa=round(float(np.percentile(child_savings / cpi_cum, 50))),
+        y10_jisa=round(float(np.percentile(child_savings.balance / cpi_cum, 50))),
         y10_p10=round(float(np.percentile(tot_real, 10))),
         y10_p50=round(float(np.percentile(tot_real, 50))),
         y10_p90=round(float(np.percentile(tot_real, 90))),
-        crunch_pct=round(float(np.mean(cash_stress) * 100.0), 2),
+        crunch_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
         age6_house=round(snapshots[report_months[0]]),
         age7_house=round(snapshots[report_months[1]]),
         age9_house=round(snapshots[report_months[2]]),
