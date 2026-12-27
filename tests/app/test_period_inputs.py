@@ -65,7 +65,10 @@ def test_moving_the_start_moves_every_date() -> None:
         await user.should_see("120 months")
         await user.should_see("Event dates move with the start")
         before = _find(user, "rpi_reform_month_offset").value
+        entry = _find(user, "start_month")
+        _set(user, "start_month", "0002-01")
         _set(user, "start_month", "2031-01")
+        assert _find(user, "start_month") is entry and not entry.is_deleted
         assert shell.state.period == SimulationPeriod(CalendarMonth(2031, 1), 120)
         assert _find(user, "simulation_months").value == "2040-12"
         after = _find(user, "rpi_reform_month_offset").value

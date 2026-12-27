@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 from nicegui import ui
 
@@ -14,13 +15,23 @@ from app.style import box, dot, text
 if TYPE_CHECKING:
     from app.layout import Shell
 
+
+def _period(shell: Shell) -> None:
+    period.render(shell, lambda s: redraw_around(s, _period))
+
+
 SECTIONS: list[Callable[[Shell], None]] = [
     scenarios.render,
     timeline.render,
-    period.render,
+    _period,
     household.render,
 ]
 """Builders of the sections shown below the scenario list for the selected scenario."""
+
+
+_DRAWN: WeakKeyDictionary[Any, list[tuple[Callable[[Shell], None], list[ui.element]]]] = (
+    WeakKeyDictionary()
+)
 
 
 def _pick(shell: Shell, name: str | None) -> None:
@@ -59,5 +70,30 @@ def render(shell: Shell) -> None:
     if not SECTIONS:
         chosen = "Shared setup" if state.selected is None else state.selected
         text(f"{chosen} is selected. Editing inputs is not available yet.", "hp-muted")
-    for section in SECTIONS:
-        section(shell)
+    _DRAWN[shell] = [(section, _draw(shell, section)) for section in SECTIONS]
+
+
+def _draw(shell: Shell, section: Callable[[Shell], None]) -> list[ui.element]:
+    before = len(list(shell.inputs))
+    section(shell)
+    return list(shell.inputs)[before:]
+
+
+def redraw_around(shell: Shell, kept: Callable[[Shell], None]) -> None:
+    """Redraw every input section except `kept`, which stays in place."""
+    pane = shell.inputs
+    drawn = []
+    for section, elements in _DRAWN[shell]:
+        if section is kept or not elements:
+            drawn.append((section, elements))
+            continue
+        index = list(pane).index(elements[0])
+        for element in elements:
+            element.delete()
+        with pane:
+            fresh = _draw(shell, section)
+        for offset, element in enumerate(fresh):
+            element.move(pane, target_index=index + offset)
+        drawn.append((section, fresh))
+    _DRAWN[shell] = drawn
+    shell.runner.validation.attach()

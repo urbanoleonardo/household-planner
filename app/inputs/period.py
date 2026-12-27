@@ -38,6 +38,7 @@ class _Entries:
     baseline: Any
     invalid: dict[str, tuple[str, str]] = field(default_factory=dict)
     fields: dict[str, ui.element] = field(default_factory=dict)
+    redraw: Callable[[], None] = lambda: None
 
 
 _ENTRIES: WeakKeyDictionary[Any, _Entries] = WeakKeyDictionary()
@@ -98,75 +99,7 @@ def field_of(shell: Shell, key: str) -> ui.element | None:
     return None if element is None or element.is_deleted else element
 
 
-def _apply(shell: Shell, focus: str, **changes: Any) -> None:
-    """Store a period change and redraw the inputs so every date follows it."""
-    state = shell.state
-    assert state.config is not None
-    state.config = replace(state.config, household=replace(state.config.household, **changes))
-    state.error = None
-    shell.root.client.run_javascript(
-        f"window.hpPeriodTop = document.querySelector('.hp-period-{focus}')"
-        "?.getBoundingClientRect().top"
-    )
-    shell.refresh_inputs()
-    shell.refresh_banner()
-    shell.root.client.run_javascript(
-        "setTimeout(() => {"
-        f" const field = document.querySelector('.hp-period-{focus}');"
-        " if (!field) return;"
-        " if (window.hpPeriodTop != null)"
-        " window.scrollBy(0, field.getBoundingClientRect().top - window.hpPeriodTop);"
-        " const input = field.querySelector('input[type=month]') || field.querySelector('.q-checkbox');"
-        " input?.focus({preventScroll: true});"
-        "}, 30)"
-    )
-
-
-def _flag(shell: Shell, key: str, entered: str, message: str) -> None:
-    _entries(shell).invalid[key] = (entered, message)
-    shell.refresh_banner()
-
-
-def _field(
-    shell: Shell, key: str, edited: bool, reset: Callable[[], None], build: Callable[[], None]
-) -> None:
-    entries = _entries(shell)
-    invalid = entries.invalid.get(key)
-    classes = "hp-field hp-period-" + key
-    if edited or invalid:
-        classes += " hp-edited"
-    if invalid:
-        classes += " hp-invalid"
-    element = entries.fields[key] = box(classes).mark(f"period:{key}")
-    with element:
-        text(LABELS[key], "hp-label").on("click", js_handler=_FOCUS_INPUT)
-        build()
-        text(invalid[1] if invalid else "", "hp-problem").props("role=alert")
-        undo = button("Reset", reset).classes(replace="hp-reset").mark(f"reset:{key}")
-        undo.props["aria-label"] = f"Reset {LABELS[key]}"
-        undo.set_visibility(bool(edited or invalid))
-
-
-def _input(key: str, value: str, on_change: Callable[[str], None]) -> ui.input:
-    entry = ui.input(value=value).props("outlined dense type=month").mark(key)
-    entry.props["aria-label"] = LABELS[key]
-    entry.on_value_change(lambda e: on_change(e.value or ""))
-    return entry
-
-
-def _reject(shell: Shell, key: str, entered: str, message: str) -> None:
-    """Show a problem beside a period field without redrawing it."""
-    element = _entries(shell).fields[key]
-    element.classes("hp-invalid hp-edited")
-    for child in element:
-        if "hp-problem" in child.classes:
-            child.set_text(message)
-        elif "hp-reset" in child.classes:
-            child.set_visibility(True)
-    _flag(shell, key, entered, message)
-
-
-def render(shell: Shell) -> None:
+def render(shell: Shell, redraw: Callable[[Shell], None] | None = None) -> None:
     """Draw the simulation period controls of Shared setup, or a scenario's summary of it."""
     state = shell.state
     if state.config is None or state.baseline is None:
@@ -181,67 +114,148 @@ def render(shell: Shell) -> None:
             )
             button("Edit Shared setup", partial(shell.select, None))
         return
-    ui.add_css(FORM_CSS)
-    entries = _entries(shell)
-    household, loaded = state.config.household, state.baseline.household
-    period = state.period
-    rolling = household.start_month == CURRENT_MONTH
+    if redraw is not None:
+        _entries(shell).redraw = partial(redraw, shell)
+    _Controls(shell)
 
-    def set_start(value: str) -> None:
-        entries.invalid.clear()
-        _apply(shell, START, start_month=value)
 
-    def enter_start(entered: str) -> None:
+class _Controls:
+    """The period controls, which stay in place while they are edited."""
+
+    def __init__(self, shell: Shell) -> None:
+        self.shell = shell
+        self.state = shell.state
+        self.entries = _entries(shell)
+        self._syncing = False
+        self._parts: dict[str, tuple[ui.element, ui.label, ui.label]] = {}
+        ui.add_css(FORM_CSS)
+        with box("hp-form").mark("period"), box(tag="details") as details:
+            with text(TITLE, tag="summary"):
+                self._count = text("", "hp-count", "span")
+            with box("hp-fields"):
+                with self._field(START):
+                    self._shown_start = text("", "hp-fixed")
+                    self._start = self._input(START)
+                    self._rolling = ui.checkbox(
+                        "Use the current month", on_change=lambda e: self._toggle(e.value)
+                    ).mark("current-month")
+                self._finish(START)
+                with self._field(END):
+                    self._end = self._input(END)
+                    text("The last simulated month.", "hp-muted")
+                self._finish(END)
+                with box("hp-field hp-wide"):
+                    text("Length", "hp-label")
+                    self._length = text("", "hp-fixed").mark("period-length")
+                text(f"{NOTE} Shared by every scenario.", "hp-note")
+        _remember(shell, "period", details, True)
+        self._show()
+
+    def _field(self, key: str) -> ui.element:
+        element = self.entries.fields[key] = box(f"hp-field hp-period-{key}").mark(f"period:{key}")
+        with element:
+            text(LABELS[key], "hp-label").on("click", js_handler=_FOCUS_INPUT)
+        return element
+
+    def _finish(self, key: str) -> None:
+        element = self.entries.fields[key]
+        with element:
+            problem = text("", "hp-problem").props("role=alert")
+            undo = button("Reset", partial(self._reset, key)).classes(replace="hp-reset")
+            undo.mark(f"reset:{key}")
+            undo.props["aria-label"] = f"Reset {LABELS[key]}"
+        self._parts[key] = (element, problem, undo)
+
+    def _input(self, key: str) -> ui.input:
+        entry = ui.input().props("outlined dense type=month").mark(key)
+        entry.props["aria-label"] = LABELS[key]
+        entry.on_value_change(lambda e: self._enter(key, e.value or ""))
+        return entry
+
+    def _household(self) -> Any:
+        assert self.state.config is not None
+        return self.state.config.household
+
+    def _loaded(self) -> Any:
+        assert self.state.baseline is not None
+        return self.state.baseline.household
+
+    def _enter(self, key: str, entered: str) -> None:
+        if self._syncing:
+            return
+        period = self.state.period
         month = _month(entered)
-        if month is None:
-            _reject(shell, START, entered, "Choose a month.")
-        elif str(month) != household.start_month or START in entries.invalid:
-            set_start(str(month))
-
-    def toggle(on: bool | None) -> None:
-        set_start(CURRENT_MONTH if on else str(period.start))
-
-    def set_end(months: int) -> None:
-        entries.invalid.pop(END, None)
-        _apply(shell, END, simulation_months=months)
-
-    def enter_end(entered: str) -> None:
-        month = _month(entered)
-        problem = "Choose a month." if month is None else end_problem(period, month)
+        problem = "Choose a month." if month is None else None
+        if key == END and month is not None:
+            problem = end_problem(period, month)
         if problem is not None or month is None:
-            _reject(shell, END, entered, problem or "Choose a month.")
-        elif month != period.end or END in entries.invalid:
-            set_end(period.months_through(month))
-
-    def start_controls() -> None:
-        if rolling:
-            text(month_label(period.start), "hp-fixed")
+            self.entries.invalid[key] = (entered, problem or "Choose a month.")
+            self._mark()
+            self.shell.refresh_banner()
+            return
+        if key == START:
+            self._apply(START, str(month))
         else:
-            shown = entries.invalid.get(START, (str(period.start), ""))[0]
-            _input(START, shown, enter_start)
-        choice = ui.checkbox(
-            "Use the current month", value=rolling, on_change=lambda e: toggle(e.value)
-        )
-        choice.mark("current-month")
+            self._apply(END, period.months_through(month))
 
-    def end_controls() -> None:
-        shown = entries.invalid.get(END, (str(period.end), ""))[0]
-        _input(END, shown, enter_end)
-        text("The last simulated month.", "hp-muted")
+    def _toggle(self, on: bool | None) -> None:
+        if not self._syncing:
+            self._apply(START, CURRENT_MONTH if on else str(self.state.period.start))
 
-    start_edited = household.start_month != loaded.start_month
-    end_edited = household.simulation_months != loaded.simulation_months
-    count = sum((start_edited or START in entries.invalid, end_edited or END in entries.invalid))
-    with box("hp-form").mark("period"), box(tag="details") as details:
-        with text(TITLE, tag="summary"):
-            text(_count_label(count), "hp-count", "span")
-        with box("hp-fields"):
-            _field(
-                shell, START, start_edited, partial(set_start, loaded.start_month), start_controls
-            )
-            _field(shell, END, end_edited, partial(set_end, loaded.simulation_months), end_controls)
-            with box("hp-field hp-wide"):
-                text("Length", "hp-label")
-                text(length_label(period.months), "hp-fixed").mark("period-length")
-            text(f"{NOTE} Shared by every scenario.", "hp-note")
-    _remember(shell, "period", details, True)
+    def _reset(self, key: str) -> None:
+        self._apply(key, getattr(self._loaded(), key))
+
+    def _apply(self, key: str, value: Any) -> None:
+        """Store a period change and redraw the other inputs so every date follows it."""
+        if key == START:
+            self.entries.invalid.clear()
+        else:
+            self.entries.invalid.pop(END, None)
+        config = self.state.config
+        assert config is not None
+        changed = getattr(config.household, key) != value
+        if changed:
+            self.state.config = replace(config, household=replace(config.household, **{key: value}))
+            self.state.error = None
+        self._show()
+        if changed:
+            self.entries.redraw()
+        self.shell.refresh_banner()
+
+    def _show(self) -> None:
+        period = self.state.period
+        rolling = self._household().start_month == CURRENT_MONTH
+        invalid = self.entries.invalid
+        self._syncing = True
+        try:
+            self._rolling.set_value(rolling)
+            self._shown_start.set_text(month_label(period.start))
+            self._shown_start.set_visibility(rolling)
+            self._start.set_visibility(not rolling)
+            for key, entry, month in (
+                (START, self._start, period.start),
+                (END, self._end, period.end),
+            ):
+                shown = invalid.get(key, (str(month), ""))[0]
+                if entry.value != shown:
+                    entry.set_value(shown)
+        finally:
+            self._syncing = False
+        self._length.set_text(length_label(period.months))
+        self._mark()
+
+    def _mark(self) -> None:
+        household, loaded = self._household(), self._loaded()
+        count = 0
+        for key, (element, problem, undo) in self._parts.items():
+            invalid = self.entries.invalid.get(key)
+            edited = bool(invalid) or getattr(household, key) != getattr(loaded, key)
+            count += edited
+            problem.set_text(invalid[1] if invalid else "")
+            undo.set_visibility(edited)
+            for name, on in (("hp-edited", edited), ("hp-invalid", bool(invalid))):
+                if on:
+                    element.classes(name)
+                else:
+                    element.classes(remove=name)
+        self._count.set_text(_count_label(count))
