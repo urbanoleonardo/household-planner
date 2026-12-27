@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
-from typing import Any, get_type_hints
+from typing import Any, get_args, get_origin, get_type_hints
 
 import yaml
 
@@ -56,6 +56,8 @@ class JobOffer:
     base_salary_gbp: float
     bonus_target_pct: float
     bonus_std: float
+    bonus_max_pct: float
+    bonus_month_of_year: int
     employee_pension_pct: float
     employer_pension_pct: float
     salary_sacrifice: bool
@@ -91,6 +93,105 @@ class JobsConfig:
     offer_a: JobOffer
     offer_b: JobOffer
     partner: JobOffer
+    partner_bonus_net_share: float
+
+
+@dataclass(frozen=True)
+class StartingBalances:
+    """Account balances at the start of the simulation."""
+
+    cash_gbp: float
+    isa_gbp: float
+    pension_gbp: float
+    partner_pension_gbp: float
+
+
+@dataclass(frozen=True)
+class SpendingConfig:
+    """Monthly household spending and occasional one-off costs."""
+
+    living_monthly_gbp: float
+    living_floor_monthly_gbp: float
+    living_noise_std_gbp: float
+    fixed_bills_monthly_gbp: float
+    discretionary_monthly_gbp: float
+    shock_annual_probability: float
+    shock_min_gbp: float
+    shock_max_gbp: float
+
+
+@dataclass(frozen=True)
+class EmergencyFundConfig:
+    """Cash reserve targets and the level counted as cash stress."""
+
+    initial_target_gbp: float
+    later_target_gbp: float
+    switch_month: int
+    cash_stress_threshold_gbp: float
+
+
+@dataclass(frozen=True)
+class EstateChargeSettings:
+    """Monthly estate charge and how it rises each year."""
+
+    initial_monthly_gbp: float
+    index_type: str
+    fixed_annual_pct: float
+    annual_reset_month: int
+
+
+@dataclass(frozen=True)
+class GoalPot:
+    """A monthly saving toward a goal that stops at a given month."""
+
+    name: str
+    monthly_gbp: float
+    active_until_month: int
+
+
+@dataclass(frozen=True)
+class SavingsPotConfig:
+    """A savings pot filled from monthly surplus up to a target."""
+
+    target_gbp: float
+    max_monthly_gbp: float
+
+
+@dataclass(frozen=True)
+class ChildConfig:
+    """Parental leave, childcare, and savings for a child."""
+
+    birth_month: int
+    parental_leave_months: int
+    unpaid_leave_monthly_pay_gbp: float
+    childcare_start_month: int
+    childcare_end_month: int
+    childcare_early_monthly_gbp: float
+    childcare_late_monthly_gbp: float
+    childcare_fee_change_age_months: int
+    childcare_support_monthly_gbp: float
+    after_childcare_monthly_gbp: float
+    savings_start_month: int
+    savings_monthly_gbp: float
+
+
+@dataclass(frozen=True)
+class RemortgageConfig:
+    """How the mortgage is refinanced after the first remortgage month."""
+
+    target_ltv: float
+    interval_months: int
+
+
+@dataclass(frozen=True)
+class HousingGoalConfig:
+    """Inputs for the budget of a future home purchase."""
+
+    contingency_gbp: float
+    max_monthly_mortgage_gbp: float
+    mortgage_term_months: int
+    move_fees_gbp: float
+    budget_report_months: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -98,6 +199,8 @@ class HousingConfig:
     """The household's housing inputs."""
 
     mortgage: MortgageState
+    remortgage: RemortgageConfig
+    goal: HousingGoalConfig
 
 
 @dataclass(frozen=True)
@@ -105,6 +208,13 @@ class HouseholdConfig:
     """All inputs read from one household file."""
 
     jobs: JobsConfig
+    starting_balances: StartingBalances
+    spending: SpendingConfig
+    emergency_fund: EmergencyFundConfig
+    estate_charge: EstateChargeSettings
+    goal_pots: tuple[GoalPot, ...]
+    savings_pot: SavingsPotConfig
+    child: ChildConfig
     housing: HousingConfig
 
 
@@ -202,28 +312,31 @@ _SCALAR_PARSERS: dict[type, Callable[[object, str], Any]] = {
 }
 
 
+def _load_value(field_type: Any, raw: object, where: str) -> Any:
+    """Convert a YAML value to the type of a config field."""
+    if is_dataclass(field_type):
+        return _load_section(field_type, raw, where)
+    if get_origin(field_type) is tuple:
+        item_type = get_args(field_type)[0]
+        if not isinstance(raw, list):
+            raise ConfigError(f"{where} must be a list.")
+        return tuple(_load_value(item_type, item, f"{where}[{i}]") for i, item in enumerate(raw))
+    if field_type in _SCALAR_PARSERS:
+        return _SCALAR_PARSERS[field_type](raw, where)
+    raise TypeError(f"No config parser for type {field_type}.")
+
+
 def _load_section[T](cls: type[T], raw: object, where: str) -> T:
     """Build a dataclass from a mapping whose keys match its fields.
 
-    Nested dataclasses are read from nested mappings.
+    Nested dataclasses are read from nested mappings and tuples from lists.
     """
     if not isinstance(raw, dict):
         raise ConfigError(f"{where} must be a mapping of config keys.")
     hints = get_type_hints(cls)
     keys = [f.name for f in fields(cls)]
     _check_keys(raw, keys, where)
-
-    values: dict[str, Any] = {}
-    for key in keys:
-        key_where = f"{where}.{key}"
-        field_type = hints[key]
-        if is_dataclass(field_type):
-            values[key] = _load_section(field_type, raw[key], key_where)
-        elif field_type in _SCALAR_PARSERS:
-            values[key] = _SCALAR_PARSERS[field_type](raw[key], key_where)
-        else:
-            raise TypeError(f"No config parser for {cls.__name__}.{key}.")
-    return cls(**values)
+    return cls(**{key: _load_value(hints[key], raw[key], f"{where}.{key}") for key in keys})
 
 
 def load_household(path: str | Path) -> HouseholdConfig:
@@ -233,17 +346,23 @@ def load_household(path: str | Path) -> HouseholdConfig:
         path: Path to the YAML file, inside or outside the repository.
 
     Returns:
-        The household's jobs, under `offer_a`, `offer_b`, and `partner`, and its housing inputs.
+        The household inputs. Jobs are under `offer_a`, `offer_b`, and `partner`.
 
     Raises:
-        ConfigError: If the file is not a mapping, a key is missing or unknown, or a value has
-            the wrong type.
+        ConfigError: If the file is not a mapping, a key is missing or unknown, or a value is
+            invalid.
     """
     path = Path(path).expanduser()
     raw = _read_yaml_mapping(path)
     sections = [f.name for f in fields(HouseholdConfig)]
     _check_keys(raw, sections, str(path))
     hints = get_type_hints(HouseholdConfig)
-    return HouseholdConfig(
-        **{name: _load_section(hints[name], raw[name], f"{path}: {name}") for name in sections}
+    household = HouseholdConfig(
+        **{name: _load_value(hints[name], raw[name], f"{path}: {name}") for name in sections}
     )
+
+    if household.estate_charge.index_type not in ("rpi", "cpi", "fixed_pct"):
+        raise ConfigError(f"{path}: estate_charge.index_type must be rpi, cpi, or fixed_pct.")
+    if len(household.housing.goal.budget_report_months) != 3:
+        raise ConfigError(f"{path}: housing.goal.budget_report_months must have three months.")
+    return household
