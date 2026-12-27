@@ -14,11 +14,10 @@ from household_planner.config import (
 )
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
-from household_planner.events.base import MonthContext, Phase, RunContext
+from household_planner.events.base import MonthContext, Phase, RunContext, event_error
 from household_planner.events.legacy import built_events, legacy_events
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.base import Jurisdiction
-from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Inflation, Macro, cash_isa_monthly_rate
 from household_planner.result import SimulationResult
@@ -48,7 +47,7 @@ class RunState:
     draws: DrawSource
     priors: MarketPriors
     macro: Macro
-    jurisdiction: Jurisdiction
+    jurisdiction: Jurisdiction | None
     emergency: EmergencyFundConfig
     reports: dict[str, float] = field(default_factory=dict)
 
@@ -77,7 +76,7 @@ def run_10y_sim(
         household: Household inputs.
         scenario: Scenario settings, including which job offer to take.
         priors: Market assumptions.
-        jurisdiction: Country rules. Defaults to the UK.
+        jurisdiction: Country rules that replace those of the scenario's `country` events.
         use_rpi_estate_charge: Whether to add the estate charge on top of fixed bills.
         n_paths: Number of simulated paths.
         months: Number of months to simulate.
@@ -94,7 +93,6 @@ def run_10y_sim(
     partner = jobs.partner
     balances = household.starting_balances
     emergency = household.emergency_fund
-    savings = household.savings_pot
     child = household.child
     mortgage = household.housing.mortgage
     remortgage = household.housing.remortgage
@@ -104,7 +102,6 @@ def run_10y_sim(
         raise ValueError("House budget report months must fall within the simulated months.")
 
     draws = DrawSource(seed, n_paths)
-    jur = jurisdiction or UKJurisdiction()
 
     state = HouseholdState(
         n_paths,
@@ -118,9 +115,6 @@ def run_10y_sim(
         "ltv_pot", Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE
     )
     isa = state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
-    savings_pot = state.declare_account(
-        "savings_pot", Growth.NONE, liquid=True, cap=savings.target_gbp
-    )
     child_savings = state.declare_account("child_savings", Growth.ISA, liquid=False)
 
     gross = np.full(n_paths, offer.base_salary_gbp)
@@ -139,7 +133,9 @@ def run_10y_sim(
 
     events = built_events(legacy_events(household, scenario), REGISTRY)
     view = resolve_scenario(events, months, scenario.name, state.members, REGISTRY)
-    run = RunState(state, draws, priors, macro, jur, emergency)
+    if not any(event.type == "country" for event in view.events):
+        raise event_error(scenario.name, "country", "type", "a country event is required.")
+    run = RunState(state, draws, priors, macro, None, emergency)
     run.reports.update(p_under_85=0.0, pmt_p50=mortgage.monthly_payment_gbp)
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
 
@@ -150,6 +146,9 @@ def run_10y_sim(
         context = MonthContext(m, MonthState(ledger, inflation))
 
         timeline.step(Phase.HOME_VALUE, context)
+        if jurisdiction is not None:
+            run.jurisdiction = jurisdiction
+        jur = run.jurisdiction
 
         if m == remort_m:
             z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
@@ -305,9 +304,6 @@ def run_10y_sim(
         ledger.add_outflow(Outflow.DISCRETIONARY, spending.discretionary(inflation))
 
         timeline.step(Phase.SPENDING, context)
-        for pot in household.goal_pots:
-            if m < pot.active_until_month:
-                ledger.add_outflow(Outflow.OUTFLOW_GOALS, pot.monthly_gbp)
 
         child_m = np.zeros(n_paths)
         if child.childcare_start_month <= m < child.childcare_end_month:
@@ -337,12 +333,6 @@ def run_10y_sim(
         ledger.add_transfer("ltv_pot", mortgage.ltv_pot_monthly_gbp if m < remort_m else 0.0)
         ledger.add_transfer(
             "child_savings", child.savings_monthly_gbp if m >= child.savings_start_month else 0.0
-        )
-        ledger.add_surplus_saving(
-            "savings_pot",
-            np.minimum(
-                savings.max_monthly_gbp, np.maximum(0.0, savings.target_gbp - savings_pot.balance)
-            ),
         )
 
         settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m)
