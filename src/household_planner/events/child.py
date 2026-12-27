@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from household_planner.config import NON_NEGATIVE, check_event_values
+from household_planner.config import (
+    NON_NEGATIVE,
+    GrowthSetting,
+    check_event_growth,
+    check_event_values,
+)
+from household_planner.draws import DrawSource
 from household_planner.events.base import (
     Claim,
     EventConfig,
@@ -19,6 +25,7 @@ from household_planner.events.base import (
     ScenarioView,
 )
 from household_planner.events.job import INCOME_CAP_ACTIVE, PARENTAL_LEAVE, LeaveFact
+from household_planner.growth import spending_index
 from household_planner.ledger import Growth, HouseholdState, Outflow, entries_total
 
 if TYPE_CHECKING:
@@ -44,7 +51,10 @@ class ParentalLeave:
 
 @dataclass(frozen=True)
 class ChildConfig:
-    """Settings of a `child` event. Ages are months from birth."""
+    """Settings of a `child` event. Ages are months from birth.
+
+    `growth` optionally replaces CPI for the childcare fees and the costs after childcare.
+    """
 
     parental_leave: tuple[ParentalLeave, ...]
     childcare_start_age_months: int
@@ -56,6 +66,7 @@ class ChildConfig:
     after_childcare_monthly_gbp: float
     savings_start_age_months: int
     savings_monthly_gbp: float
+    growth: GrowthSetting | None = None
 
 
 def child_savings(state: HouseholdState) -> np.ndarray:
@@ -71,10 +82,13 @@ def child_savings(state: HouseholdState) -> np.ndarray:
 class ChildInstance:
     """A `child` event bound to a run."""
 
-    def __init__(self, event: ResolvedEvent[ChildConfig], account: str) -> None:
+    def __init__(
+        self, event: ResolvedEvent[ChildConfig], account: str, draws: DrawSource | None = None
+    ) -> None:
         self._config = event.config
         self._birth = event.timing.start
         self._account = account
+        self._draws = draws
 
     def step(self, phase: Phase, month: MonthContext) -> None:
         """Publish parental leave, record child costs, or add child savings."""
@@ -90,6 +104,10 @@ class ChildInstance:
                     )
         elif phase is Phase.SPENDING:
             cpi_cum = state.inflation.cumulative
+            if config.growth is not None:
+                cpi_cum = spending_index(
+                    config.growth, month.month, state.inflation, self._draws, self._account
+                )
             if config.childcare_start_age_months <= age < config.childcare_end_age_months:
                 fee = (
                     config.childcare_early_monthly_gbp
@@ -135,6 +153,7 @@ class ChildPrimitive:
         config = event.config
         amounts = {f.name: NON_NEGATIVE for f in fields(config) if f.name.endswith("_gbp")}
         check_event_values(config, amounts, scenario.name, event.id)
+        check_event_growth(config.growth, scenario.name, event.id)
         for key in AGES:
             if getattr(config, key) < 0:
                 raise scenario.error(event.id, f"config.{key}", "must be 0 or more.")
@@ -164,4 +183,5 @@ class ChildPrimitive:
         state: RunState = run.state
         name = f"{ACCOUNT_PREFIX}{event.id}"
         state.household.declare_account(name, Growth.ISA, liquid=False)
-        return ChildInstance(event, name)
+        draws = state.draws if event.config.growth is not None else None
+        return ChildInstance(event, name, draws)
