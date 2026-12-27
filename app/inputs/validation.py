@@ -23,7 +23,7 @@ from app.inputs.fields import (
     readable,
 )
 from app.inputs.form import month_label
-from app.inputs.household import FORMS, EditableForm
+from app.inputs.household import FORMS, ON_RESET_ALL, EditableForm
 from app.style import box, text
 from household_planner.calendar import Calendar
 from household_planner.config import (
@@ -69,6 +69,17 @@ setTimeout(() => {
   for (let d = field.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
   field.scrollIntoView({block: 'center'});
   field.querySelector('input, .q-field__native, .q-checkbox')?.focus({preventScroll: true});
+}, 100)
+"""
+
+
+_FOCUS_NOTE = """
+setTimeout(() => {
+  const note = document.getElementById('ng-%d');
+  if (!note) return;
+  const top = document.querySelector('.hp-top')?.offsetHeight || 0;
+  window.scrollTo(0, note.getBoundingClientRect().top + window.scrollY - top - 12);
+  note.focus({preventScroll: true});
 }, 100)
 """
 
@@ -399,6 +410,8 @@ class Validation:
         self._notes: list[ui.element] = []
         self._checked: tuple[Any, ...] | None = None
         self._cached: list[Problem] = []
+        self._reset_buttons: list[ui.element] = []
+        ON_RESET_ALL[shell] = self._entries.clear
         ui.add_css(CSS)
 
     def _forms(self) -> list[EditableForm]:
@@ -467,6 +480,7 @@ class Validation:
     def attach(self) -> None:
         """Restore unreadable entries after the inputs column is redrawn."""
         for form in self._forms():
+            form.on_display = partial(self._displayed, form)
             for control in form._controls.values():
                 widget = _entry(control.element)
                 if widget is not None:
@@ -476,14 +490,31 @@ class Validation:
                 widget = _entry(control.element) if control is not None else None
                 if widget is not None:
                     widget.set_value(entered)
-        for element in self.shell.inputs.descendants():
-            markers = getattr(element, "_markers", ())
-            if "reset-all" in markers or "editor-reset-all" in markers:
-                element.on("click", self._entries.clear)
+        self._reset_buttons = [
+            element
+            for element in self.shell.inputs.descendants()
+            if {"reset-all", "editor-reset-all"} & set(getattr(element, "_markers", ()))
+        ]
+
+    def _displayed(self, form: EditableForm, path: Path, value: Any) -> None:
+        """Drop an unreadable entry once the field's value is set."""
+        self._entries.pop((form.key, path), None)
+        if form.problems.get(path) in _ENTRY_MESSAGES:
+            form._check(form._controls[path], value)
 
     def _entered(self) -> None:
         if self.showing:
             self.shell.refresh_banner()
+            return
+        self._remember_entries()
+        self._enable_reset()
+
+    def _enable_reset(self) -> None:
+        """Let Reset all edits clear unreadable entries."""
+        if self._entries:
+            for element in self._reset_buttons:
+                if not element.is_deleted:
+                    element.props(remove="disabled")
 
     def refresh(self, names: tuple[str, ...]) -> None:
         """Recheck the inputs and mark the problems in the inputs column."""
@@ -491,12 +522,14 @@ class Validation:
         if not self.problems:
             self.showing = False
         self._mark()
+        self._enable_reset()
 
     def _mark(self) -> None:
         for note in self._notes:
             if not note.is_deleted:
                 note.delete()
         self._notes = []
+        self._placed: dict[tuple[Any, ...], ui.element] = {}
         by_form: dict[str, list[Problem]] = {}
         for problem in self.problems:
             if problem.area != SCENARIO:
@@ -547,6 +580,7 @@ class Validation:
                 with note:
                     _link(problem.summary, partial(self.open, problem))
             note.move(holder, 2)
+            self._placed[problem.location] = note
             self._notes.append(note)
 
     def _mark_places(self) -> None:
@@ -574,6 +608,7 @@ class Validation:
                     with timeline:
                         note = text(problem.summary, "hp-timeline-error")
                     note.move(timeline, 1)
+                    self._placed[problem.location] = note
                     self._notes.append(note)
 
     def render_summary(self, banner: ui.element) -> None:
@@ -599,9 +634,14 @@ class Validation:
                 control = form._controls[problem.path]
                 shell.root.client.run_javascript(_FOCUS % control.element.id)
                 return
+        note = self._placed.get(problem.location)
+        if note is not None and not note.is_deleted:
+            note.props("tabindex=-1")
+            shell.root.client.run_javascript(_FOCUS_NOTE % note.id)
+            return
         for child in shell.inputs:
             if "hp-timeline" in child.classes or "hp-editor" in child.classes:
-                shell.root.client.run_javascript(_FOCUS % child.id)
+                shell.root.client.run_javascript(_FOCUS_NOTE % child.id)
                 return
 
 

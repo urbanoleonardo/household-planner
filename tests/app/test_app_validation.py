@@ -157,3 +157,61 @@ def test_broken_link_is_shown_in_the_editor() -> None:
         assert shell.runner.validation.problems[0].area == EVENT
 
     _visit(visit, _with_event(laptop))
+
+
+def test_setting_an_end_clears_its_unreadable_entry() -> None:
+    """Check that Until the end and Reset clear an unreadable end month."""
+
+    async def visit(user: User, shell: Shell) -> None:
+        user.find(marker="Shared setup").click()
+        user.find(marker="event:holiday").click()
+        _set(user, "month:timing.end", "")
+        user.find("Run simulation").click()
+        await user.should_see("Fix 1 problem before running:")
+        _set(user, "until:timing.end", True)
+        await user.should_not_see("Fix 1 problem before running:")
+        _set(user, "until:timing.end", False)
+        _set(user, "month:timing.end", "")
+        user.find("Run simulation").click()
+        await user.should_see("Fix 1 problem before running:")
+        _set(user, "until:timing.end", True)
+        _set(user, "until:timing.end", False)
+        assert not shell.runner.validation.collect(NAMES)
+
+    _visit(visit)
+
+
+def test_reset_all_clears_unreadable_entries() -> None:
+    """Check that Reset all edits clears unreadable entries, even when they are the only change."""
+
+    async def visit(user: User, shell: Shell) -> None:
+        user.find(marker="Shared setup").click()
+        _set(user, "starting_balances.cash_gbp", "abc")
+        reset = next(iter(user.find(marker="reset-all").elements))
+        assert "disabled" not in reset.props
+        user.find("Run simulation").click()
+        await user.should_see("Fix 1 problem before running:")
+        user.find(marker="reset-all").click()
+        await user.should_not_see("Fix 1 problem before running:")
+        cash = next(iter(user.find(marker="starting_balances.cash_gbp").elements))
+        assert cash.value == "8000"
+
+    _visit(visit)
+
+
+def test_link_without_a_field_targets_its_note() -> None:
+    """Check that a scenario-level link goes to the note at the top of the timeline."""
+    first = replace(CONFIG.household.scenarios[0], remove_events=("country",))
+    config = replace(CONFIG, household=replace(CONFIG.household, scenarios=(first,)))
+
+    async def visit(user: User, shell: Shell) -> None:
+        user.find(marker="Shared setup").click()
+        user.find("Run simulation").click()
+        await user.should_see(marker="problem:0")
+        user.find(marker="problem:0").click()
+        validation = shell.runner.validation
+        (problem,) = validation.problems
+        note = validation._placed[problem.location]
+        assert note.props["tabindex"] == "-1"
+
+    _visit(visit, config)

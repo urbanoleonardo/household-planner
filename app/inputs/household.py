@@ -112,6 +112,8 @@ def _remember(shell: Shell, key: str, details: ui.element, default: bool) -> Non
 
 
 FORMS: WeakKeyDictionary[Any, list[EditableForm]] = WeakKeyDictionary()
+ON_RESET_ALL: WeakKeyDictionary[Any, Callable[[], None]] = WeakKeyDictionary()
+"""Called for a shell before Reset all edits redraws the inputs."""
 """The edit forms drawn for each shell, including ones since removed."""
 
 
@@ -144,6 +146,8 @@ class EditableForm(Form):
             _remember(shell, f"{key}.{name}", details, "open" in details.props)
         self.edit_count = 0
         self.key = key
+        self.shell = shell
+        self.on_display: Callable[[Path, Any], None] | None = None
         self._mark_edits()
         FORMS.setdefault(shell, []).append(self)
 
@@ -216,12 +220,17 @@ class EditableForm(Form):
     def reset(self, path: Path) -> None:
         """Restore one field to its loaded value."""
         value = value_at(self._baseline, path)
+        if self.on_display is not None:
+            self.on_display(path, value)
         self.edit(path, value)
         self._display(path, value)
+        self.shell.refresh_banner()
 
     def _display(self, path: Path, value: Any) -> None:
         """Show a value in a field's control."""
         control = self._controls[path]
+        if self.on_display is not None:
+            self.on_display(path, value)
         widget = list(control.element)[1]
         if isinstance(widget, ui.input):
             kind = self._kind(control.definition)
@@ -246,6 +255,7 @@ def render(shell: Shell) -> None:
         return
 
     def reset_all() -> None:
+        ON_RESET_ALL.get(shell, lambda: None)()
         state.reset_edits()
         state.error = None
         shell.refresh_inputs()
