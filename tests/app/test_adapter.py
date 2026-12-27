@@ -148,7 +148,7 @@ def test_house_budgets_use_check_months(config: ConfigSet) -> None:
     outputs = _run_first(replace(config, household=replace(household, shared_events=events)))
 
     assert [outputs[key].check_month for key in BUDGETS] == [78, 90, 114]
-    assert outputs["age6_house"].label == "House budget at month 78"
+    assert outputs["age6_house"].label == "House budget in Jul 2036"
 
 
 def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:

@@ -130,7 +130,7 @@ def _table(state: AppState, base: ScenarioResult) -> None:
                         classes = "hp-ref" if run is base else ""
                         with text(format_value(output), classes, "td"):
                             if output.check_month is not None and output.label != label:
-                                text(f"month {output.check_month}", "hp-muted")
+                                text(output.check_date or "", "hp-muted")
                             if run is not base:
                                 _delta(output, base_output)
 
@@ -155,7 +155,7 @@ def _measures(run: ScenarioResult, base: ScenarioResult, expanded: bool) -> None
                         None,
                         output.check_month,
                     ):
-                        text(f"vs month {base_output.check_month}", "hp-delta")
+                        text(f"vs {base_output.check_date}", "hp-delta")
 
 
 def _card(state: AppState, run: ScenarioResult, base: ScenarioResult, expanded: set[str]) -> None:
