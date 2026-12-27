@@ -9,6 +9,7 @@ from nicegui import ui
 from app import inputs, results
 from app.adapter import run_scenarios
 from app.run import RunControls
+from app.save_dialog import SaveDialog
 from app.state import AppState
 from app.style import ACCENT, CSS, box, button, text
 
@@ -32,8 +33,9 @@ class Shell:
                 with box("hp-bar"):
                     with box("hp-brand"):
                         text("Household Planner", tag="h1")
-                        text(state.set_name, "hp-muted")
+                        self.set_name = text(state.set_name, "hp-muted")
                     self.save_export = box("hp-slot")
+                    self.saver = SaveDialog(self)
                     self.run_controls = box("hp-slot")
                     self.runner.render_controls()
                     self._run_buttons.append(self.run_button("hp-desktop"))
@@ -92,6 +94,7 @@ class Shell:
         with self.results:
             results.render(self)
             self.runner.update_results()
+        self.saver.refresh()
 
     async def start_run(self) -> None:
         """Simulate the included scenarios in the background and show the results."""
