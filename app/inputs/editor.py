@@ -22,7 +22,7 @@ from app.inputs.fields import (
     readable,
 )
 from app.inputs.form import month_label
-from app.inputs.household import KEEP_IN_PLACE, EditableForm
+from app.inputs.household import KEEP_IN_PLACE, ON_RESET_ALL, EditableForm
 from app.style import box, button, text
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
 from household_planner.config import ConfigError, EventHousehold, parse_start_month
@@ -226,6 +226,8 @@ class _EventForm(EditableForm):
 
     def _show_end(self, path: Path, value: int | None) -> None:
         entry, until = self._ends[path]
+        if getattr(self, "on_display", None) is not None:
+            self.on_display(path, value)
         self._syncing = True
         try:
             until.set_value(value is None)
@@ -247,8 +249,8 @@ class _EventForm(EditableForm):
             loaded = value_at(self._baseline, path)
             start = self._editor.start() or 0
             value = loaded if isinstance(loaded, int) else start + MONTHS_PER_YEAR
-        self.edit(path, value)
         self._show_end(path, value)
+        self.edit(path, value)
 
     def _display(self, path: Path, value: Any) -> None:
         if path in self._ends:
@@ -397,6 +399,7 @@ class _Editor:
         self.shell.refresh_banner()
 
     def _reset_everything(self) -> None:
+        ON_RESET_ALL.get(self.shell, lambda: None)()
         state = self.shell.state
         state.reset_edits()
         state.error = None

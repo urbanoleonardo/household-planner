@@ -1,0 +1,666 @@
+"""Checks inputs before a run and shows each problem where it can be fixed."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, is_dataclass, replace
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from nicegui import ui
+
+from app.adapter import HORIZON_MONTHS
+from app.edits import Path, value_at
+from app.inputs import editor
+from app.inputs.fields import (
+    FieldDef,
+    Kind,
+    field_def,
+    field_names,
+    is_visible,
+    limit_problem,
+    readable,
+)
+from app.inputs.form import month_label
+from app.inputs.household import FORMS, ON_RESET_ALL, EditableForm
+from app.style import box, text
+from household_planner.calendar import Calendar
+from household_planner.config import (
+    ConfigError,
+    ConfigSet,
+    EventHousehold,
+    check_market_priors,
+    check_starting_household,
+)
+from household_planner.events.base import EventConfig, TimingReference
+from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+
+if TYPE_CHECKING:
+    from app.layout import Shell
+
+HOUSEHOLD, MARKET, EVENT, SCENARIO = "household", "market", "event", "scenario"
+
+CSS = """
+.hp-banner.hp-problems { max-height: 40vh; overflow-y: auto; }
+.hp-problem-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.hp button.hp-link {
+  border: 0; background: none; padding: 2px 0; color: inherit; text-align: left;
+  text-decoration: underline; cursor: pointer; font: inherit; overflow-wrap: anywhere;
+}
+.hp-fix { background: var(--err-soft) !important; color: var(--err) !important; }
+@media (max-width: 860px) {
+  .hp-banner.hp-problems { font-size: 13px; max-height: 35vh; }
+  .hp button.hp-link { min-height: 40px; }
+}
+"""
+
+_SCENARIO_LABELS = {
+    "overrides": "Household overrides",
+    "remove_events": "Left-out events",
+}
+_EVENT_ERROR = re.compile(r"event '(?P<event>.*?)', (?P<key>[^:]+): ")
+_MONTH = re.compile(r"\bmonth (-?\d+)\b")
+_KEY = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b")
+_FOCUS = """
+setTimeout(() => {
+  const field = document.getElementById('ng-%d');
+  if (!field) return;
+  for (let d = field.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  field.scrollIntoView({block: 'center'});
+  field.querySelector('input, .q-field__native, .q-checkbox')?.focus({preventScroll: true});
+}, 100)
+"""
+
+
+_FOCUS_NOTE = """
+setTimeout(() => {
+  const note = document.getElementById('ng-%d');
+  if (!note) return;
+  const top = document.querySelector('.hp-top')?.offsetHeight || 0;
+  window.scrollTo(0, note.getBoundingClientRect().top + window.scrollY - top - 12);
+  note.focus({preventScroll: true});
+}, 100)
+"""
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One input problem and where to fix it.
+
+    Attributes:
+        scope: Name of the scenario, or `None` for Shared setup.
+        area: `HOUSEHOLD`, `MARKET`, `EVENT`, or `SCENARIO`.
+        event_id: Id of the event, if any.
+        path: Path of the field in its form, if any.
+        where: Readable name of the place to fix.
+        message: What is wrong.
+    """
+
+    scope: str | None
+    area: str
+    event_id: str | None
+    path: Path | None
+    where: str
+    message: str
+
+    @property
+    def location(self) -> tuple[str | None, str, str | None, Path | None]:
+        """Identifies the place of the problem."""
+        return self.scope, self.area, self.event_id, self.path
+
+    @property
+    def summary(self) -> str:
+        """Return the line shown in the summary."""
+        return f"{self.where}: {self.message}"
+
+
+def _form_key(scope: str | None, area: str, event_id: str | None) -> str:
+    return f"event.{scope}.{event_id}" if area == EVENT else area
+
+
+def _fields(owner: Any, path: Path = ()) -> Iterable[tuple[Path, FieldDef, Any]]:
+    """Yield the fields of a config object that apply."""
+    for name in field_names(owner):
+        definition = field_def(owner, name)
+        if not is_visible(definition, owner):
+            continue
+        value = getattr(owner, name)
+        here = (*path, name)
+        if isinstance(value, TimingReference) or value is None:
+            yield here, definition, value
+        elif is_dataclass(value):
+            yield from _fields(value, here)
+        elif isinstance(value, tuple):
+            for i, item in enumerate(value):
+                if is_dataclass(item):
+                    yield from _fields(item, (*here, i))
+                else:
+                    yield (*here, i), definition, item
+        else:
+            yield here, definition, value
+
+
+def _applies(root: Any, path: Path) -> bool:
+    owner = root
+    for key in path:
+        if isinstance(key, str) and not is_visible(field_def(owner, key), owner):
+            return False
+        owner = value_at(owner, (key,))
+    return True
+
+
+def _field_label(root: Any, path: Path) -> str:
+    """Return a readable label for a field."""
+    owner = root
+    parts: list[str] = []
+    definition: FieldDef | None = None
+    for key in path:
+        if isinstance(key, int):
+            item = owner[key]
+            if is_dataclass(item):
+                parts.append(getattr(item, "name", None) or f"{parts.pop()} {key + 1}")
+            elif definition is not None:
+                parts[-1] = definition.item_label(key)
+            owner = item
+            continue
+        definition = field_def(owner, key)
+        if not (isinstance(owner, EventConfig) and key in ("config", "timing")):
+            parts.append(definition.label)
+        owner = getattr(owner, key)
+    return " › ".join(parts)
+
+
+def _limit(definition: FieldDef, value: Any, calendar: Calendar) -> str | None:
+    if definition.kind is Kind.TEXT and not definition.readonly and not str(value).strip():
+        return "Enter a value."
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    broken = limit_problem(definition, value)
+    if broken is None:
+        return None
+    phrase, limit = broken
+    if definition.kind is Kind.MONTH:
+        return f"{phrase} {month_label(calendar.month_at(int(limit)))}."
+    if definition.kind is Kind.RATE:
+        return f"{phrase} {limit * 100:.2f}%."
+    return f"{phrase} {limit:g}."
+
+
+def readable_message(message: str, root: Any, calendar: Calendar, names: dict[str, str]) -> str:
+    """Replace raw months, config keys, and event ids in an engine message."""
+    message = _MONTH.sub(lambda m: month_label(calendar.month_at(int(m[1]))), message)
+    message = re.sub(r"horizon 0 to \d+", "the simulation", message)
+    for event_id, name in names.items():
+        message = message.replace(f"'{event_id}'", f"'{name}'")
+    labels: dict[str, str] = {}
+
+    def collect(owner: Any) -> None:
+        for name in field_names(owner):
+            labels.setdefault(name, field_def(owner, name).label)
+            value = getattr(owner, name)
+            for item in value if isinstance(value, tuple) else (value,):
+                if is_dataclass(item) and not isinstance(item, TimingReference):
+                    collect(item)
+
+    collect(root)
+    message = _KEY.sub(lambda m: labels.get(m[0], m[0]), message)
+    return message[:1].upper() + message[1:]
+
+
+def _located(error: ConfigError) -> ConfigError:
+    """Fill in the event and key of an error that only names them in its message."""
+    if error.key is not None:
+        return error
+    match = _EVENT_ERROR.search(str(error))
+    if match is None:
+        return error
+    return ConfigError(str(error), error.scenario, match["event"], match["key"])
+
+
+def _detail(error: ConfigError) -> str:
+    text_ = str(error)
+    if error.key and f"{error.key}: " in text_:
+        return text_.split(f"{error.key}: ", 1)[1]
+    return text_.rsplit(": ", 1)[-1]
+
+
+def _path(root: Any, key: str | None) -> Path | None:
+    """Return the form path of an engine config key."""
+    if not key:
+        return None
+    path: list[str | int] = []
+    owner = root
+    parts = re.findall(r"[^.\[\]]+|\[\d+\]", key)
+    index = 0
+    while index < len(parts):
+        part = parts[index]
+        index += 1
+        if part.startswith("["):
+            position = int(part[1:-1])
+            if not isinstance(owner, tuple) or position >= len(owner):
+                return None
+            path.append(position)
+            owner = owner[position]
+            continue
+        if isinstance(owner, tuple):
+            ids = [getattr(item, "id", None) for item in owner]
+            if part not in ids:
+                return None
+            position = ids.index(part)
+            path.append(position)
+            owner = owner[position]
+            continue
+        if not is_dataclass(owner) or part not in field_names(owner):
+            return None
+        path.append(part)
+        owner = getattr(owner, part)
+    if isinstance(owner, tuple) and owner and not is_dataclass(owner[0]):
+        path.append(0)
+    elif is_dataclass(owner) and not isinstance(owner, TimingReference):
+        return None
+    return tuple(path)
+
+
+class _Checker:
+    """Gathers the problems of one config set."""
+
+    def __init__(self, config: ConfigSet) -> None:
+        self.config = config
+        self.household = config.household
+        self.calendar = editor.calendar_of(self.household)
+        self.found: dict[tuple[Any, ...], Problem] = {}
+
+    def add(self, problem: Problem) -> None:
+        self.found.setdefault(problem.location, problem)
+
+    def field(self, scope: str | None, area: str, root: Any, path: Path, message: str) -> Problem:
+        event_id = root.id if area == EVENT else None
+        return Problem(scope, area, event_id, path, self.where(scope, area, root, path), message)
+
+    def where(self, scope: str | None, area: str, root: Any, path: Path | None) -> str:
+        place = scope or "Shared setup"
+        if area == EVENT:
+            place = f"{place} › {root.name or 'Unnamed event'}"
+        elif area == MARKET:
+            place = f"{place} › Advanced"
+        if path is None:
+            return place
+        return f"{place} › {_field_label(root, path)}"
+
+    def limits(self, scope: str | None, area: str, root: Any) -> None:
+        for path, definition, value in _fields(root):
+            message = _limit(definition, value, self.calendar)
+            if message is not None:
+                self.add(self.field(scope, area, root, path, message))
+
+    def engine(self, scope: str | None, area: str, root: Any, error: ConfigError) -> None:
+        path = _path(root, error.key)
+        if path is not None and not _applies(root, path):
+            return
+        names = {e.id: e.name for e in editor.known_events(self.household, scope)}
+        message = readable_message(_detail(error), root, self.calendar, names)
+        if path is None:
+            event_id = root.id if area == EVENT else None
+            label = self.where(scope, area, root, None)
+            if error.key:
+                label = f"{label} › {readable(error.key.split('.')[-1])}"
+            self.add(Problem(scope, area, event_id, None, label, message))
+            return
+        self.add(self.field(scope, area, root, path, message))
+
+    def scenario_problem(self, name: str, label: str, message: str) -> None:
+        self.add(Problem(name, SCENARIO, None, (label,), f"{name} › {label}", message))
+
+
+def _scope_of(household: EventHousehold, scenario: str, event_id: str) -> str | None:
+    """Return where an event of a scenario is stored."""
+    own = next(s for s in household.scenarios if s.name == scenario)
+    return scenario if any(e.id == event_id for e in own.events) else None
+
+
+def check(
+    config: ConfigSet, names: Iterable[str], baseline: ConfigSet | None = None
+) -> list[Problem]:
+    """Return the problems that stop the named scenarios from running.
+
+    Args:
+        config: The inputs to check.
+        names: Names of the scenarios to check.
+        baseline: Loaded inputs used to merge events while the household is invalid.
+    """
+    names = set(names)
+    checker = _Checker(config)
+    fallback = (baseline or config).household.household
+    household = config.household
+    checker.limits(None, HOUSEHOLD, household.household)
+    checker.limits(None, MARKET, config.market)
+    shared_ok = True
+    try:
+        check_starting_household(household.household, "household")
+    except ConfigError as error:
+        shared_ok = False
+        checker.engine(None, HOUSEHOLD, household.household, error)
+    try:
+        check_market_priors(config.market)
+    except ConfigError as error:
+        checker.engine(None, MARKET, config.market, error)
+
+    seen: set[tuple[str | None, str]] = set()
+    for scenario in household.scenarios:
+        if scenario.name not in names:
+            continue
+        try:
+            if shared_ok:
+                (resolved,) = resolve_scenarios(replace(household, scenarios=(scenario,)))
+            else:
+                events = editor.events_of(replace(household, household=fallback), scenario.name)
+                resolved = ResolvedScenario(
+                    scenario.name, household.household, events, checker.calendar
+                )
+        except ConfigError as error:
+            key = (error.key or "").split("[")[0].split(".")[0]
+            label = _SCENARIO_LABELS.get(key, _SCENARIO_LABELS["overrides"])
+            checker.scenario_problem(scenario.name, label, _detail(error))
+            continue
+        for event in resolved.events:
+            scope = _scope_of(household, scenario.name, event.id)
+            if (scope, event.id) not in seen:
+                seen.add((scope, event.id))
+                checker.limits(scope, EVENT, event)
+        if not any(event.type == "country" for event in resolved.events):
+            checker.scenario_problem(
+                scenario.name, "Country", "A country event is required for every scenario."
+            )
+        try:
+            resolved.view(HORIZON_MONTHS)
+        except ConfigError as caught:
+            error = _located(caught)
+            event = next((e for e in resolved.events if e.id == error.event_id), None)
+            if event is None:
+                checker.scenario_problem(scenario.name, "Life events", _detail(error))
+                continue
+            scope = _scope_of(household, scenario.name, event.id)
+            checker.engine(scope, EVENT, event, error)
+    return list(checker.found.values())
+
+
+def _root(config: ConfigSet, scope: str | None, area: str, event_id: str | None) -> Any:
+    """Return the config object a form edits."""
+    if area == HOUSEHOLD:
+        return config.household.household
+    if area == MARKET:
+        return config.market
+    household = config.household
+    events = household.shared_events
+    if scope is not None:
+        events = next((s.events for s in household.scenarios if s.name == scope), ())
+    return next((e for e in events if e.id == event_id), None)
+
+
+class Validation:
+    """Shows input problems for one app session."""
+
+    def __init__(self, shell: Shell) -> None:
+        self.shell = shell
+        self.showing = False
+        self.problems: list[Problem] = []
+        self._entries: dict[tuple[str, Path], tuple[str, str]] = {}
+        self._flagged: dict[tuple[int, Path], str] = {}
+        self._notes: list[ui.element] = []
+        self._checked: tuple[Any, ...] | None = None
+        self._cached: list[Problem] = []
+        self._reset_buttons: list[ui.element] = []
+        ON_RESET_ALL[shell] = self._entries.clear
+        ui.add_css(CSS)
+
+    def _forms(self) -> list[EditableForm]:
+        forms = [
+            form
+            for form in FORMS.get(self.shell, [])
+            if form._controls and not next(iter(form._controls.values())).element.is_deleted
+        ]
+        FORMS[self.shell] = forms
+        return forms
+
+    def _entry_problems(self, names: tuple[str, ...]) -> list[Problem]:
+        config = self.shell.state.config
+        assert config is not None
+        checker = _Checker(config)
+        for (key, path), (_, message) in self._entries.items():
+            scope, area, event_id = self._owner(key)
+            if scope is not None and scope not in names:
+                continue
+            root = _root(config, scope, area, event_id)
+            if root is None or not _applies(root, path):
+                continue
+            checker.add(checker.field(scope, area, root, path, message))
+        return list(checker.found.values())
+
+    def _owner(self, key: str) -> tuple[str | None, str, str | None]:
+        if key in (HOUSEHOLD, MARKET):
+            return None, key, None
+        rest = key.removeprefix("event.")
+        for scope in (*self.shell.state.scenario_names, None):
+            prefix = f"{scope}."
+            if rest.startswith(prefix):
+                return scope, EVENT, rest.removeprefix(prefix)
+        return None, EVENT, rest
+
+    def _remember_entries(self) -> None:
+        for form in self._forms():
+            for path, control in form._controls.items():
+                slot = (form.key, path)
+                message = form.problems.get(path)
+                widget = _entry(control.element)
+                if message and widget is not None and message in _ENTRY_MESSAGES:
+                    self._entries[slot] = (widget.value or "", message)
+                elif (
+                    slot in self._entries
+                    and widget is not None
+                    and (widget.value or "") != self._entries[slot][0]
+                ):
+                    del self._entries[slot]
+
+    def collect(self, names: tuple[str, ...]) -> list[Problem]:
+        """Return every problem that stops a run of the named scenarios."""
+        state = self.shell.state
+        if state.config is None:
+            return []
+        self._remember_entries()
+        marker = (state.config, names)
+        if self._checked != marker:
+            self._cached = check(state.config, names, state.baseline)
+            self._checked = marker
+        found = {problem.location: problem for problem in self._entry_problems(names)}
+        for problem in self._cached:
+            found.setdefault(problem.location, problem)
+        return list(found.values())
+
+    def attach(self) -> None:
+        """Restore unreadable entries after the inputs column is redrawn."""
+        for form in self._forms():
+            form.on_display = partial(self._displayed, form)
+            for control in form._controls.values():
+                widget = _entry(control.element)
+                if widget is not None:
+                    widget.on_value_change(self._entered)
+            for (key, path), (entered, _) in list(self._entries.items()):
+                control = form._controls.get(path) if key == form.key else None
+                widget = _entry(control.element) if control is not None else None
+                if widget is not None:
+                    widget.set_value(entered)
+        self._reset_buttons = [
+            element
+            for element in self.shell.inputs.descendants()
+            if {"reset-all", "editor-reset-all"} & set(getattr(element, "_markers", ()))
+        ]
+
+    def _displayed(self, form: EditableForm, path: Path, value: Any) -> None:
+        """Drop an unreadable entry once the field's value is set."""
+        self._entries.pop((form.key, path), None)
+        if form.problems.get(path) in _ENTRY_MESSAGES:
+            form._check(form._controls[path], value)
+
+    def _entered(self) -> None:
+        if self.showing:
+            self.shell.refresh_banner()
+            return
+        self._remember_entries()
+        self._enable_reset()
+
+    def _enable_reset(self) -> None:
+        """Let Reset all edits clear unreadable entries."""
+        if self._entries:
+            for element in self._reset_buttons:
+                if not element.is_deleted:
+                    element.props(remove="disabled")
+
+    def refresh(self, names: tuple[str, ...]) -> None:
+        """Recheck the inputs and mark the problems in the inputs column."""
+        self.problems = self.collect(names)
+        if not self.problems:
+            self.showing = False
+        self._mark()
+        self._enable_reset()
+
+    def _mark(self) -> None:
+        for note in self._notes:
+            if not note.is_deleted:
+                note.delete()
+        self._notes = []
+        self._placed: dict[tuple[Any, ...], ui.element] = {}
+        by_form: dict[str, list[Problem]] = {}
+        for problem in self.problems:
+            if problem.area != SCENARIO:
+                key = _form_key(problem.scope, problem.area, problem.event_id)
+                by_form.setdefault(key, []).append(problem)
+        for form in self._forms():
+            self._mark_form(form, by_form.get(form.key, []))
+        self._mark_places()
+
+    def _mark_form(self, form: EditableForm, problems: list[Problem]) -> None:
+        wanted = {p.path: p.message for p in problems if p.path is not None}
+        for path, control in form._controls.items():
+            slot = (id(form), path)
+            previous = self._flagged.pop(slot, None)
+            current = form.problems.get(path)
+            if previous is not None and current == previous:
+                form._flag(control, None)
+                current = None
+            message = wanted.get(path)
+            if message is not None and current is None:
+                form._flag(control, message)
+                self._flagged[slot] = message
+        if form.key.startswith("event."):
+            self._mark_editor(form, problems)
+
+    def _mark_editor(self, form: EditableForm, problems: list[Problem]) -> None:
+        pane = self.shell.inputs
+        holder = next((c for c in pane if "hp-editor" in c.classes), None)
+        if holder is None:
+            return
+        for child in holder:
+            if "hp-timeline-error" in child.classes and "hp-related" not in child.classes:
+                child.set_visibility(False)
+        scope, _, event_id = self._owner(form.key)
+        event = form.value
+        related = [p for p in problems if p.path is None]
+        related += [
+            p
+            for p in self.problems
+            if p.area == EVENT
+            and p.event_id != event_id
+            and p.scope in (scope, None)
+            and _links_to(_root(self.shell.state.config, p.scope, EVENT, p.event_id), event.id)
+        ]
+        for problem in related:
+            with holder:
+                note = box("hp-timeline-error hp-related")
+                with note:
+                    _link(problem.summary, partial(self.open, problem))
+            note.move(holder, 2)
+            self._placed[problem.location] = note
+            self._notes.append(note)
+
+    def _mark_places(self) -> None:
+        pane = self.shell.inputs
+        state = self.shell.state
+        scopes = {p.scope or "Shared setup" for p in self.problems}
+        events = {p.event_id for p in self.problems if p.scope in (state.selected, None)}
+        for element in list(pane.descendants()):
+            target = None
+            if "hp-pick" in element.classes:
+                labels = [c.text for c in element if isinstance(c, ui.label)]
+                if labels and labels[0] in scopes:
+                    target = element
+            elif "hp-event" in element.classes:
+                markers = getattr(element, "_markers", ())
+                if any(m.removeprefix("event:") in events for m in markers):
+                    target = next(iter(element))
+            if target is not None:
+                with target:
+                    self._notes.append(text("Fix", "hp-badge hp-fix", "span"))
+        for problem in self.problems:
+            if problem.area == SCENARIO and problem.scope == state.selected:
+                timeline = next((c for c in pane if "hp-timeline" in c.classes), None)
+                if timeline is not None:
+                    with timeline:
+                        note = text(problem.summary, "hp-timeline-error")
+                    note.move(timeline, 1)
+                    self._placed[problem.location] = note
+                    self._notes.append(note)
+
+    def render_summary(self, banner: ui.element) -> None:
+        """Draw the summary of problems in the banner."""
+        banner.classes("hp-error hp-problems")
+        count = len(self.problems)
+        noun = "problem" if count == 1 else "problems"
+        text(f"Fix {count} {noun} before running:")
+        with box("hp-problem-list", "ul"):
+            for index, problem in enumerate(self.problems):
+                with box(tag="li"):
+                    _link(problem.summary, partial(self.open, problem)).mark(f"problem:{index}")
+
+    def open(self, problem: Problem) -> None:
+        """Open the section and field that fix a problem."""
+        shell, state = self.shell, self.shell.state
+        shell.show("inputs")
+        state.selected = problem.scope
+        editor.open_event(shell, problem.event_id)
+        key = _form_key(problem.scope, problem.area, problem.event_id)
+        for form in self._forms():
+            if form.key == key and problem.path in form._controls:
+                control = form._controls[problem.path]
+                shell.root.client.run_javascript(_FOCUS % control.element.id)
+                return
+        note = self._placed.get(problem.location)
+        if note is not None and not note.is_deleted:
+            note.props("tabindex=-1")
+            shell.root.client.run_javascript(_FOCUS_NOTE % note.id)
+            return
+        for child in shell.inputs:
+            if "hp-timeline" in child.classes or "hp-editor" in child.classes:
+                shell.root.client.run_javascript(_FOCUS_NOTE % child.id)
+                return
+
+
+_ENTRY_MESSAGES = frozenset({"Enter a number.", "Enter a whole number.", "Choose a month."})
+
+
+def _entry(element: ui.element) -> ui.input | None:
+    return next((e for e in element.descendants() if isinstance(e, ui.input)), None)
+
+
+def _link(label: str, action: Any) -> ui.label:
+    return text(label, "hp-link", "button").on("click", action)
+
+
+def _links_to(event: EventConfig[Any] | None, event_id: str) -> bool:
+    """Return whether an event's timing links to another event."""
+    if event is None:
+        return False
+    return any(
+        isinstance(value, TimingReference) and value.event == event_id
+        for _, _, value in _fields(event)
+    )
