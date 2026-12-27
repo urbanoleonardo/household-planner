@@ -11,6 +11,7 @@ from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
 from app.adapter import DEFAULT_PATHS, ScenarioResult
+from app.inputs.validation import Validation
 from app.style import box, button, text
 
 if TYPE_CHECKING:
@@ -96,6 +97,7 @@ class RunControls:
         self._none_note: ui.label | None = None
         self._empty_note: ui.label | None = None
         self._empty_button: ui.element | None = None
+        self.validation = Validation(shell)
         ui.add_css(CSS)
 
     @property
@@ -209,6 +211,8 @@ class RunControls:
             self._none_note = text(NONE_INCLUDED, "hp-include-none")
         self._none_note.move(pane, target_index=_children(pane).index(listing) + 1)
         self._none_note.set_visibility(not self.included)
+        self.validation.attach()
+        self.validation.refresh(self.included)
 
     def _checkbox(self, name: str, position: int) -> None:
         """Create the checkbox that includes one scenario."""
@@ -259,7 +263,9 @@ class RunControls:
         state, banner = self.state, self.shell.banner
         reason = self.stale_reason
         banner.clear()
-        banner.classes(remove="hp-error hp-stale hp-run")
+        banner.classes(remove="hp-error hp-stale hp-run hp-problems")
+        if not state.running:
+            self.validation.refresh(self.included)
         if reason:
             self.shell.results.classes("hp-dim")
         else:
@@ -270,6 +276,8 @@ class RunControls:
             elif state.load_error:
                 banner.classes("hp-error")
                 text(f"Could not load the inputs: {state.load_error}")
+            elif self.validation.showing:
+                self.validation.render_summary(banner)
             elif state.error:
                 banner.classes("hp-error hp-run")
                 kept = "inputs and previous results are" if state.results else "inputs are"
@@ -318,6 +326,11 @@ class RunControls:
         state, shell = self.state, self.shell
         names = self.included
         if state.running or state.config is None or not names:
+            return
+        self.validation.refresh(names)
+        if self.validation.problems:
+            self.validation.showing = True
+            shell.refresh_banner()
             return
         state.running, state.error = True, None
         config, n_paths, seed = state.config, state.n_paths, state.seed
