@@ -8,13 +8,17 @@ ones take it over.
 
 - **General simulation core:** `engine.py`, `tax_and_mortgage.py`, `inflation.py`, and
   `calibration_pymc.py` hold the simulation and calibration logic. The core reads household
-  values from config and calls country rules through the `Jurisdiction` protocol.
+  values from config, calls country rules through the `Jurisdiction` protocol, and applies the
+  scenario's life events.
 - **Jurisdiction rules:** `jurisdictions/` holds country-specific tax, pension, and property-tax
   rules.
-- **Household-specific inputs:** YAML files hold a household's income, spending, assets, debts,
-  and events. `config.py` loads them.
+- **Life-event primitives:** `events/` holds reusable kinds of life event. A new kind of event
+  can be added without changing the core loop.
+- **Household-specific inputs:** YAML files hold a household's starting income, spending, assets,
+  and debts, and its scenarios. `config.py` loads them.
 
-Scenarios are defined in YAML.
+A scenario is a series of configured life events defined in YAML. It starts from a household's
+state, and each event has a type, a timing, and its own config.
 
 ## Data and privacy
 
@@ -32,8 +36,8 @@ Stage 1 (`calibration_pymc.py`) writes saved draws. Stage 2 (`engine.py`) only r
 Stage 2 Monte Carlo. It depends on `config.py`, `jurisdictions/`, `tax_and_mortgage.py`, and
 `inflation.py`, and never imports PyMC.
 
-- **Owner:** B3 Engine and baseline, then C1 Split the engine and C8 Shared random paths and
-  richer outputs.
+- **Owner:** B3 Engine and baseline, then C1 Split the engine, C12 Life-event primitives, and
+  C8 Shared random paths and richer outputs.
 - **Inputs:** config objects for a scenario, a `Jurisdiction`, a path count, a horizon, and a
   seed. Optionally, saved Stage 1 draws.
 - **Outputs:** wealth percentiles, liquid and pension balances, mortgage outcomes, cash-stress
@@ -74,6 +78,17 @@ Tax, pension, and property-tax rules behind the `Jurisdiction` protocol.
 - **Inputs:** gross pay, pension contributions, and property price.
 - **Outputs:** net pay, pension contributions, property transaction tax, and pension limits.
 
+## Life-event primitives
+
+### `src/household_planner/events/`
+
+Reserved for reusable life-event primitives, each with its own config. The same primitive can
+appear in several scenarios, or more than once in one scenario, with different configs.
+
+- **Owner:** C12 Life-event primitives.
+- **Inputs:** an event's timing and config, and the household's current state.
+- **Outputs:** the event's effects on the household's income, spending, assets, and debts.
+
 ## Household-specific inputs
 
 ### `src/household_planner/config.py`
@@ -81,15 +96,15 @@ Tax, pension, and property-tax rules behind the `Jurisdiction` protocol.
 Frozen dataclasses and YAML loading from an example or external path. It has no simulation logic
 and no personal defaults.
 
-- **Owner:** B1 Config, then C1 Split the engine.
+- **Owner:** B1 Config, then C1 Split the engine and C12 Life-event primitives.
 - **Inputs:** a path to a YAML file in `configs/` or outside the repository.
 - **Outputs:** frozen config objects for the engine.
 
 ### `configs/`
 
-Synthetic example household inputs, scenarios, and market assumptions.
+Synthetic example household inputs, scenarios made of life events, and market assumptions.
 
-- **Owner:** B1 Config, then C1 Split the engine.
+- **Owner:** B1 Config, then C1 Split the engine and C12 Life-event primitives.
 - **Inputs:** invented example values.
 - **Outputs:** YAML files read by `config.py`.
 

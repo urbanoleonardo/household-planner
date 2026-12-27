@@ -1,8 +1,9 @@
 # Household Planner
 
-Household Planner is a general household wealth simulator for running and comparing scenarios. A
-scenario describes a household's income, spending, assets, debts, and events, and the simulator
-shows the range of outcomes that could follow.
+Household Planner is a general household wealth simulator for running and comparing scenarios
+built from life events. A scenario starts from a household's income, spending, assets, and debts
+and adds a series of life events, such as a new job or a house move. Each kind of event is
+reusable and has its own config. The simulator shows the range of outcomes that could follow.
 
 ## Install
 
