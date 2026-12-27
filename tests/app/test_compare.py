@@ -1,0 +1,221 @@
+"""Tests for comparing results against a reference scenario."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+
+import pytest
+
+pytest.importorskip("nicegui")
+
+from nicegui import ui
+from nicegui.testing.user import User
+from nicegui.testing.user_simulation import user_simulation
+
+from app.adapter import ScenarioResult, load_inputs, run_scenarios
+from app.layout import Shell
+from app.outputs import BASIS_HEADINGS, Basis, Output
+from app.results import compare
+from app.state import AppState
+from household_planner.config import ConfigSet
+
+MONEY = Output("y10_p50", "Median wealth", Basis.TODAYS_MONEY, 100_000)
+RATE = Output("crunch_pct", "Chance of cash stress", Basis.PERCENTAGE, 10.0)
+
+
+@pytest.fixture(scope="module")
+def config() -> ConfigSet:
+    """Return the synthetic example inputs."""
+    return load_inputs()
+
+
+@pytest.fixture(scope="module")
+def runs(config: ConfigSet) -> tuple[ScenarioResult, ...]:
+    """Return a small run of the synthetic examples."""
+    return tuple(run_scenarios(config, n_paths=10))
+
+
+def _gap(base: Output, value: float | None) -> str:
+    """Return the formatted difference of a value from a base output."""
+    output = replace(base, value=value)
+    return compare.format_difference(output, compare.difference(output, base))
+
+
+def test_money_differences_are_signed_pounds() -> None:
+    """Check increases, decreases, and no change in money."""
+    assert _gap(MONEY, 112_500) == "+£12,500"
+    assert _gap(MONEY, 99_000) == "−£1,000"
+    assert _gap(MONEY, 100_000) == "no change"
+
+
+def test_rate_differences_are_percentage_points() -> None:
+    """Check that rate differences use two decimals and are explained."""
+    assert _gap(RATE, 12.0) == "+2.00 pp"
+    assert _gap(RATE, 7.25) == "−2.75 pp"
+    assert _gap(RATE, 10.001) == "no change"
+    assert "percentage points (pp)" in compare.RATE_NOTE
+
+
+def test_empty_outputs_have_no_comparison() -> None:
+    """Check that an empty value on either side gives no comparison."""
+    empty = replace(MONEY, value=None)
+
+    assert _gap(MONEY, None) == "no comparison"
+    assert compare.difference(MONEY, empty) is None
+    assert compare.is_better(MONEY, None) is None
+
+
+def test_different_measures_cannot_be_compared() -> None:
+    """Check that mismatched outputs are refused."""
+    with pytest.raises(ValueError, match="Cannot compare"):
+        compare.difference(MONEY, RATE)
+
+
+def test_direction_depends_on_the_measure() -> None:
+    """Check that more wealth is better and more cash stress is worse."""
+    assert compare.is_better(MONEY, 1.0) is True
+    assert compare.is_better(MONEY, -1.0) is False
+    assert compare.is_better(RATE, 1.0) is False
+    assert compare.is_better(RATE, -1.0) is True
+    assert compare.is_better(RATE, 0.0) is None
+
+
+def _visit(state: AppState, check: Callable[[User, Shell], Awaitable[None]]) -> None:
+    """Open the shell in a simulated browser and run a check."""
+    shells: list[Shell] = []
+
+    async def visit() -> None:
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
+            await user.open("/")
+            await check(user, shells[-1])
+
+    asyncio.run(visit())
+
+
+def _state(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> AppState:
+    """Return a state that already holds results."""
+    return AppState(config, "Baseline example", results=runs, n_paths=10)
+
+
+def _texts(element: ui.element) -> list[str]:
+    """Return the text of every element inside a container."""
+    return [child.text for child in element.descendants() if hasattr(child, "text")]
+
+
+def test_reference_defaults_to_the_first_result(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check the default reference, the stored choice, and the fallback."""
+    state = _state(config, runs)
+    assert compare.reference(state) is runs[0]
+
+    compare.set_reference(state, runs[1].name)
+    assert compare.reference(state) is runs[1]
+    assert state.display_settings[compare.REFERENCE_KEY] == runs[1].name
+
+    with pytest.raises(ValueError, match="No results"):
+        compare.set_reference(state, "Missing")
+
+    state.results = (runs[0], runs[2])
+    assert compare.reference(state) is runs[0]
+
+
+def test_picker_changes_the_reference(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that choosing a reference updates every difference."""
+    state = _state(config, runs)
+
+    def expected(base: ScenarioResult) -> list[str]:
+        return [
+            compare.format_difference(output, compare.difference(output, base_output))
+            for base_output, row in zip(
+                base.outputs, zip(*(run.outputs for run in runs), strict=True), strict=True
+            )
+            for run, output in zip(runs, row, strict=True)
+            if run is not base
+        ]
+
+    def shown(shell: Shell) -> list[str]:
+        table = next(e for e in shell.results.descendants() if e.tag == "table")
+        return [
+            cell.text
+            for cell in table.descendants()
+            if "hp-delta" in cell.classes and cell.text != "Reference"
+        ]
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Compare against")
+        await user.should_see(compare.RATE_NOTE)
+        assert shown(shell) == expected(runs[0])
+
+        picker = next(iter(user.find(ui.select, marker="reference").elements))
+        with user.client:
+            picker.set_value(runs[1].name)
+        assert compare.reference(state) is runs[1]
+        await user.should_see(f"Differences are against {runs[1].name}.")
+        assert shown(shell) == expected(runs[1])
+
+        with user.client:
+            shell.refresh_results()
+        picker = next(iter(user.find(ui.select, marker="reference").elements))
+        assert picker.value == runs[1].name
+
+    _visit(state, check)
+
+
+def test_mobile_card_expands_to_all_results(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that a card shows the main measures and expands to all of them."""
+    state = _state(config, runs)
+    run = runs[1]
+
+    async def check(user: User, shell: Shell) -> None:
+        card = next(iter(user.find(marker=f"card:{run.name}").elements))
+        main = [o.label for o in run.outputs if o.key in compare.MAIN_MEASURES]
+        assert [t for t in _texts(card) if t in {o.label for o in run.outputs}] == main
+        assert BASIS_HEADINGS[Basis.TODAYS_MONEY] in _texts(card)
+
+        user.find(marker=f"more:{run.name}").click()
+        texts = _texts(card)
+        assert all(o.label in texts for o in run.outputs)
+        assert all(heading in texts for heading in BASIS_HEADINGS.values())
+        assert "Main measures" in texts
+
+        user.find(marker=f"more:{run.name}").click()
+        assert "All results" in _texts(card)
+        assert BASIS_HEADINGS[Basis.NOMINAL] not in _texts(card)
+
+    _visit(state, check)
+
+
+def test_single_scenario_explains_how_to_compare(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check the state with only one result."""
+    state = _state(config, runs[:1])
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Run at least two scenarios to compare them.")
+        picker = next(iter(user.find(ui.select, marker="reference").elements))
+        assert not picker.enabled
+
+    _visit(state, check)
+
+
+def test_card_names_a_differing_reference_check_month(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that a card shows the reference's check month when it differs."""
+    outputs = tuple(
+        replace(o, check_month=60, label="House budget at month 60") if o.key == "age6_house" else o
+        for o in runs[1].outputs
+    )
+    state = _state(config, (runs[0], replace(runs[1], outputs=outputs)))
+    base_month = next(o.check_month for o in runs[0].outputs if o.key == "age6_house")
+
+    async def check(user: User, shell: Shell) -> None:
+        card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))
+        assert "House budget at month 60" in _texts(card)
+        assert f"vs month {base_month}" in _texts(card)
+
+    _visit(state, check)
