@@ -1,0 +1,150 @@
+# Project: Household Planner (`household-planner`)
+
+## Goal
+
+Build and maintain a general simulator of household wealth under specified scenarios and their
+comparison. A scenario describes a household's income, spending, assets, debts, and events, and the
+simulator shows the range of outcomes that could follow.
+
+The current scenarios cover a UK household, its UK taxes, and its life events, such as childcare
+and a planned house move. Other households, countries, and life events fit in through new
+scenarios and modules. Country rules plug in via `src/household_planner/jurisdictions/`.
+
+## Architecture (two-stage hybrid)
+
+Keep the two stages separate. Do not merge them into one MCMC loop.
+
+- **Stage 1 (`calibration_pymc.py`):** Bayesian inference with `PyMC` and `ArviZ` to estimate
+  posterior distributions (mu, sigma, fat-tail nu, correlations) for market and macro inputs.
+  For the current scenarios these are UK CPI, the RPI-CPI wedge before and after the RPI reform,
+  housing-price drift, and GBP equity returns. Export posterior draws to NetCDF or JSON.
+- **Stage 2 (`engine.py`):** Vectorized `NumPy` forward Monte Carlo with a deterministic seed,
+  consuming Stage 1 draws. The current scenarios use 50,000 paths over 120 months with seed
+  `2026`. Keep discontinuous rules out of MCMC, such as tax cliffs, LTV gates, and annual
+  estate-charge steps.
+
+## Repository layout
+
+- Pure domain modules live under `src/household_planner/`:
+  - `config.py`
+  - `inflation.py`
+  - `jurisdictions/base.py` (country-agnostic `Jurisdiction` protocol)
+  - `jurisdictions/uk.py` (UK tax, NI, pension, and SDLT rules)
+  - `tax_and_mortgage.py` (generic mortgage amortization, LTV spreads, house-budget solver)
+  - `engine.py` (vectorized forward Monte Carlo)
+  - `calibration_pymc.py` (Stage 1 Bayesian calibration)
+- All parameters live in YAML and load into frozen dataclasses. No magic numbers inside
+  `engine.py`. `configs/*.yaml` holds synthetic examples only.
+- External tracking ledgers stay outside the simulator. Python reads their snapshots one way.
+
+## Scenario-driven design
+
+- Keep the simulation core general.
+- Put country rules behind the `Jurisdiction` interface and household-specific events and values
+  in config or separate modules.
+- Build only the rules the current scenarios need.
+
+## Tooling
+
+- Python 3.12, `uv` for environments, `ruff` for lint and format, `pytest` for tests, and marimo
+  for notebooks.
+- Keep the ruff settings from the original handoff, including the line length of 100.
+
+## Python style
+
+- Follow the [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) for
+  naming and docstrings.
+- Type-annotate new and changed code.
+- Keep functions and modules small and focused.
+- Raise clear errors and never swallow exceptions.
+- Prefer readable vectorized NumPy operations.
+
+## Plotting
+
+- Use seaborn for statistical, categorical, and distribution plots, and matplotlib for layout and
+  annotations.
+- Use the `CB_SOFT` palette and a stable color for each scenario:
+
+  ```python
+  from matplotlib.colors import to_hex, to_rgb
+  import seaborn as sns
+
+
+  def _soften(c, f=0.35):
+      r, g, b = to_rgb(c)
+      return to_hex((r + (1 - r) * f, g + (1 - g) * f, b + (1 - b) * f))
+
+
+  CB_SOFT = [_soften(c) for c in sns.color_palette("colorblind")]
+  ```
+
+- Give each chart one takeaway title and axis labels with units.
+- Show rates as percentages with 2 decimals or proportions with 4.
+- Ask before using any other visualization package, including ArviZ's plotting helpers and Plotly.
+- Use the `plotting` skill from agent-kit for its named chart types.
+- App charts follow the same conventions.
+
+## Modeling
+
+- Each new or changed assumption starts with a modeling note that gives the rule, source,
+  parameters, worked examples, and expected direction and size.
+- The user approves the note before the assumption is built.
+- Turn the worked examples into unit tests.
+- Keep modeling notes and the list of approved assumptions in `docs/modeling/`.
+
+## Evaluation
+
+- Once the evaluation suite exists, check modeling changes with it and report the scorecard
+  result in the PR.
+
+## Verification and baseline
+
+- Before committing any refactor, run `uv run pytest` and compare `engine.py` against
+  `tests/golden_baseline.json`, using the path count and seed recorded there.
+- The golden baseline uses the synthetic example configs. Refactors match it.
+- A rebaseline PR reports before and after values for all golden fields and the change in the
+  gaps between the example scenarios.
+
+## Personal data and secrets
+
+- Never commit personal data. Load it from an external path outside the repository.
+- Code, defaults, examples, tests, notebooks, and PR descriptions use generic names and synthetic
+  values.
+- Never commit secrets, credentials, or `.env` contents.
+
+## App
+
+- Every core app flow works on mobile.
+
+## Agent guidelines
+
+These come from agent-kit commit `46a8878`. This file takes precedence where the
+two conflict.
+
+- Follow the approved plan in small, verifiable increments. Pause and ask if the plan is unclear,
+  work starts to drift, or a change is large or ambiguous.
+- Stay within the requested scope. Leave out unrelated refactors, renames, and cleanup.
+- Use the simplest approach that meets the goal, and mention tradeoffs that would change the
+  recommendation.
+- Ask before adding any dependency beyond the original set: `numpy`, `pyyaml`, `pymc`, `arviz`,
+  `pytest`, `ruff`, `marimo`, and the `hatchling` build backend.
+- Ask before rewriting docs outside a workstream's owned files. After a substantive change, ask
+  whether docs should be updated.
+- Agents may commit, push, and open PRs. Merging stays with the user.
+
+## Communication
+
+- English only. Reply briefly and lead with the outcome.
+
+## PR rules
+
+- Each PR covers one concern, includes its tests, and leaves `main` working. Aim for about 100
+  lines and split well before 1,000.
+- A workstream edits only the files it owns. A change needed elsewhere becomes a separate issue
+  for that owner.
+- Shared files (`src/household_planner/config.py`, `configs/*.yaml`, `pyproject.toml`, `uv.lock`,
+  `tests/golden_baseline.json`) have one open PR at a time.
+- Dependent PRs are stacked on the PR they need, foundation first, and each stays independently
+  reviewable. Independent PRs branch from `main`.
+- Every PR passes `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pytest`.
+- Every PR is reviewed by a fresh reviewer. The user merges.
