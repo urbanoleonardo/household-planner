@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
+import numpy as np
+
 
 class OutputBasis(StrEnum):
     """What an output's value measures."""
@@ -39,6 +41,34 @@ class MonthlyShare:
 
 MonthlyMetric = MonthlyRange | MonthlyShare
 
+PER_PATH_WEALTH = ("total_wealth", "accessible_savings", "pension", "child_savings")
+"""The wealth metrics that `PerPathResults` holds for each future."""
+
+
+@dataclass(frozen=True, eq=False)
+class PerPathResults:
+    """Each simulated future's results at the end of the run.
+
+    Wealth arrays hold unrounded amounts in today's money, one per future. `low_cash` says
+    whether each future's cash ran low during the run. `seed` and `months` identify the run.
+    """
+
+    seed: int
+    months: int
+    total_wealth: np.ndarray
+    accessible_savings: np.ndarray
+    pension: np.ndarray
+    child_savings: np.ndarray
+    low_cash: np.ndarray
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, PerPathResults):
+            return NotImplemented
+        return (self.seed, self.months) == (other.seed, other.months) and all(
+            np.array_equal(getattr(self, name), getattr(other, name))
+            for name in (*PER_PATH_WEALTH, "low_cash")
+        )
+
 
 @dataclass(frozen=True)
 class SimulationResult:
@@ -47,6 +77,7 @@ class SimulationResult:
     Money outputs are whole pounds, and percentages are on a 0 to 100 scale. `OUTPUT_BASIS`
     labels each output. Housing outputs are `None` when a scenario has no housing event.
     `monthly` holds the monthly metrics by name when the run asked for them.
+    `per_path` holds each future's final results when the run asked for them.
     """
 
     name: str
@@ -63,6 +94,7 @@ class SimulationResult:
     age7_house: int | None = None
     age9_house: int | None = None
     monthly: Mapping[str, MonthlyMetric] | None = None
+    per_path: PerPathResults | None = None
 
 
 OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(

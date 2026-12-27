@@ -50,6 +50,7 @@ def test_engine_returns_all_outputs(index: int) -> None:
     values = dataclasses.asdict(result)
     assert values.pop("name") == scenario.name
     assert values.pop("monthly") is None
+    assert values.pop("per_path") is None
     assert set(values) == OUTPUTS
     for key, value in values.items():
         assert math.isfinite(value), key

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from household_planner.comparison import per_path_results
 from household_planner.config import (
     ConfigError,
     EmergencyFundConfig,
@@ -89,6 +90,7 @@ def run_10y_sim(
     months: int | None = None,
     seed: int = 2026,
     monthly: bool = False,
+    per_path: bool = False,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
 
@@ -101,6 +103,7 @@ def run_10y_sim(
         months: Number of months to simulate. Defaults to the scenario's simulation length.
         seed: Seed for the random draws.
         monthly: Whether to also return the monthly wealth, flow, home, and risk metrics.
+        per_path: Whether to also return each future's final results.
 
     Returns:
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
@@ -198,4 +201,5 @@ def run_10y_sim(
         crunch_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
         **_housing_outputs(run.reports),
         monthly=None if recorder is None else recorder.metrics(),
+        per_path=per_path_results(state, cpi_cum, seed, months) if per_path else None,
     )
