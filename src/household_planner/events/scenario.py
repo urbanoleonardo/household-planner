@@ -7,6 +7,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, get_type_hints
 
+from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
     ConfigError,
     EventHousehold,
@@ -19,6 +20,7 @@ from household_planner.config import (
     load_event_household,
     load_value,
     located_error,
+    parse_start_month,
 )
 from household_planner.events import REGISTRY, PrimitiveRegistry
 from household_planner.events.base import EventConfig, ScenarioView, Timing
@@ -36,11 +38,13 @@ class ResolvedScenario:
         name: Name of the scenario.
         household: The starting household with the scenario's overrides applied.
         events: The scenario's events in order.
+        calendar: Mapping from simulation months to calendar months.
     """
 
     name: str
     household: StartingHousehold
     events: tuple[EventConfig[Any], ...]
+    calendar: Calendar
 
     @property
     def members(self) -> tuple[str, ...]:
@@ -120,6 +124,7 @@ def resolve_scenarios(
     config: EventHousehold, where: str = "config"
 ) -> tuple[ResolvedScenario, ...]:
     """Resolve every scenario of an event-based household file."""
+    calendar = Calendar(CalendarMonth(*parse_start_month(config.start_month, where)))
     resolved = []
     for scenario in config.scenarios:
         household = config.household
@@ -127,7 +132,7 @@ def resolve_scenarios(
             household = _apply_override(household, override, i, where, scenario.name)
         check_starting_household(household, where, scenario.name)
         events = _merge_events(config.shared_events, scenario, where)
-        resolved.append(ResolvedScenario(scenario.name, household, events))
+        resolved.append(ResolvedScenario(scenario.name, household, events, calendar))
     return tuple(resolved)
 
 

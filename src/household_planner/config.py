@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
@@ -399,8 +400,17 @@ class EventScenario:
 
 @dataclass(frozen=True)
 class EventHousehold:
-    """All inputs read from one event-based household file."""
+    """All inputs read from one event-based household file.
 
+    Attributes:
+        start_month: Calendar month of simulation month 0, written as YYYY-MM and shared by
+            every scenario.
+        household: The starting household.
+        shared_events: Events shared by every scenario.
+        scenarios: The scenarios in file order.
+    """
+
+    start_month: str
     household: StartingHousehold
     shared_events: tuple[Any, ...]
     scenarios: tuple[EventScenario, ...]
@@ -568,6 +578,23 @@ def load_value(field_type: Any, raw: object, key: str, where: str, scenario: str
     return _located_value(field_type, raw, key, where, scenario)
 
 
+_START_MONTH = re.compile(r"([0-9]{4})-([0-9]{2})")
+
+
+def parse_start_month(value: object, where: str = "config") -> tuple[int, int]:
+    """Return the year and month of a start month written as YYYY-MM.
+
+    Raises:
+        ConfigError: If the value is not a valid YYYY-MM month.
+    """
+    match = _START_MONTH.fullmatch(value) if isinstance(value, str) else None
+    if match is not None:
+        year, month = int(match[1]), int(match[2])
+        if year >= 1 and 1 <= month <= 12:
+            return year, month
+    raise located_error(where, "start_month", "must be a month written as YYYY-MM.")
+
+
 def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehold:
     """Load a household file in the event-based format.
 
@@ -576,7 +603,7 @@ def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehol
         schema: The event envelope, timing, and config dataclasses.
 
     Returns:
-        The starting household, the shared events, and the scenarios.
+        The start month, the starting household, the shared events, and the scenarios.
 
     Raises:
         ConfigError: If the file is invalid. The error records its scenario, event, and key.
@@ -585,8 +612,12 @@ def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehol
     where = str(path)
     sections = [f.name for f in fields(StartingHousehold)]
     raw = _located_mapping(
-        _read_yaml_mapping(path), (*sections, "shared_events", "scenarios"), "", where
+        _read_yaml_mapping(path),
+        ("start_month", *sections, "shared_events", "scenarios"),
+        "",
+        where,
     )
+    parse_start_month(raw["start_month"], where)
     hints = get_type_hints(StartingHousehold)
     household = StartingHousehold(
         **{name: _located_value(hints[name], raw[name], name, where) for name in sections}
@@ -610,7 +641,7 @@ def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehol
         if scenario.name in names:
             raise located_error(where, "name", "repeats an earlier scenario name.", scenario.name)
         names.add(scenario.name)
-    return EventHousehold(household, shared, scenarios)
+    return EventHousehold(raw["start_month"], household, shared, scenarios)
 
 
 def check_starting_household(

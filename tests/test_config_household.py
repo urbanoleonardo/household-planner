@@ -62,7 +62,7 @@ def test_example_uses_only_event_format_sections() -> None:
     """Check that the example file has only the event-based sections."""
     sections = {f.name for f in dataclasses.fields(StartingHousehold)}
 
-    assert set(_example_raw()) == sections | {"shared_events", "scenarios"}
+    assert set(_example_raw()) == sections | {"start_month", "shared_events", "scenarios"}
 
 
 @pytest.mark.parametrize(
