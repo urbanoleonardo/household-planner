@@ -1,0 +1,41 @@
+"""The results column."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from app.results import table
+from app.style import box, text
+
+if TYPE_CHECKING:
+    from app.layout import Shell
+
+SECTIONS: list[Callable[[Shell], None]] = [table.render]
+"""Builders of the sections shown once a run has results."""
+
+
+def render(shell: Shell) -> None:
+    """Draw the empty state or the result sections."""
+    state = shell.state
+    if state.config is None:
+        text("Results", tag="h2")
+        text("No inputs are loaded, so there is nothing to simulate.", "hp-muted")
+        return
+    if not state.results:
+        count = len(state.scenario_names)
+        with box("hp-card hp-empty"):
+            if state.running:
+                text("Running the simulation…", tag="h2")
+                text("Results appear here when every scenario has finished.", "hp-muted")
+            else:
+                text("No results yet", tag="h2")
+                noun = "scenario" if count == 1 else "scenarios"
+                text(f"Run the simulation to compare {count} {noun}.", "hp-muted")
+                shell.run_button()
+        return
+    with box():
+        text("Comparison", tag="h2")
+        text(f"{state.n_paths:,} paths · seed {state.seed}", "hp-muted")
+    for section in SECTIONS:
+        section(shell)
