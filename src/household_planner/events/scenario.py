@@ -1,0 +1,150 @@
+"""Loading and resolution of event-based scenarios."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, fields, replace
+from pathlib import Path
+from typing import Any, get_type_hints
+
+from household_planner.config import (
+    ConfigError,
+    EventHousehold,
+    EventScenario,
+    EventSchema,
+    MemberConfig,
+    Override,
+    StartingHousehold,
+    check_starting_household,
+    load_event_household,
+    load_value,
+    located_error,
+)
+from household_planner.events import REGISTRY, PrimitiveRegistry
+from household_planner.events.base import EventConfig, ScenarioView, Timing
+from household_planner.events.timeline import resolve_scenario
+
+_SCALARS = (float, int, bool, str)
+_EVENT_ERROR = re.compile(r"scenario '(?P<scenario>.*?)', event '(?P<event>.*?)', (?P<key>[^:]+): ")
+
+
+@dataclass(frozen=True)
+class ResolvedScenario:
+    """A scenario ready to simulate.
+
+    Attributes:
+        name: Name of the scenario.
+        household: The starting household with the scenario's overrides applied.
+        events: The scenario's events in order.
+    """
+
+    name: str
+    household: StartingHousehold
+    events: tuple[EventConfig[Any], ...]
+
+    @property
+    def members(self) -> tuple[str, ...]:
+        """Ids of the household's members, in order."""
+        return tuple(member.id for member in self.household.members)
+
+    def view(self, horizon: int, registry: PrimitiveRegistry = REGISTRY) -> ScenarioView:
+        """Resolve and validate the scenario's events for a horizon."""
+        try:
+            return resolve_scenario(self.events, horizon, self.name, self.members, registry)
+        except ConfigError as error:
+            match = _EVENT_ERROR.match(str(error))
+            if match is None or error.key is not None:
+                raise
+            raise ConfigError(
+                str(error), match["scenario"], match["event"], match["key"]
+            ) from error
+
+
+def _set_scalar(section: Any, name: str, value: object, key: str, where: str, scenario: str) -> Any:
+    """Return a copy of a section with one scalar field replaced."""
+    hints = get_type_hints(type(section))
+    field_type = hints.get(name)
+    if name not in {f.name for f in fields(section)} or field_type not in _SCALARS:
+        raise located_error(where, key, "does not name a scalar household value.", scenario)
+    return replace(section, **{name: load_value(field_type, value, key, where, scenario)})
+
+
+def _apply_override(
+    household: StartingHousehold, override: Override, index: int, where: str, scenario: str
+) -> StartingHousehold:
+    """Apply one override to the starting household."""
+    key = f"overrides[{index}].key"
+    parts = override.key.split(".")
+    if parts[0] == "members":
+        if len(parts) != 3 or parts[2] != "pension_gbp":
+            raise located_error(where, key, "use members.<id>.pension_gbp.", scenario)
+        if parts[1] not in {member.id for member in household.members}:
+            raise located_error(where, key, f"unknown member '{parts[1]}'.", scenario)
+        members: tuple[MemberConfig, ...] = tuple(
+            _set_scalar(member, "pension_gbp", override.value, key, where, scenario)
+            if member.id == parts[1]
+            else member
+            for member in household.members
+        )
+        return replace(household, members=members)
+    if len(parts) != 2 or parts[0] not in {f.name for f in fields(household)}:
+        raise located_error(where, key, "does not name a scalar household value.", scenario)
+    section = _set_scalar(
+        getattr(household, parts[0]), parts[1], override.value, key, where, scenario
+    )
+    return replace(household, **{parts[0]: section})
+
+
+def _merge_events(
+    shared: tuple[EventConfig[Any], ...], scenario: EventScenario, where: str
+) -> tuple[EventConfig[Any], ...]:
+    """Combine shared events with a scenario's own events and removals."""
+    shared_ids = {event.id for event in shared}
+    own = {event.id: event for event in scenario.events}
+    for event_id in scenario.remove_events:
+        if event_id not in shared_ids:
+            raise located_error(
+                where, "remove_events", "is not a shared event.", scenario.name, event_id
+            )
+        if event_id in own:
+            raise located_error(
+                where, "remove_events", "is also in the scenario's events.", scenario.name, event_id
+            )
+    removed = set(scenario.remove_events)
+    merged = [own.get(event.id, event) for event in shared if event.id not in removed]
+    merged.extend(event for event in scenario.events if event.id not in shared_ids)
+    return tuple(merged)
+
+
+def resolve_scenarios(
+    config: EventHousehold, where: str = "config"
+) -> tuple[ResolvedScenario, ...]:
+    """Resolve every scenario of an event-based household file."""
+    resolved = []
+    for scenario in config.scenarios:
+        household = config.household
+        for i, override in enumerate(scenario.overrides):
+            household = _apply_override(household, override, i, where, scenario.name)
+        check_starting_household(household, where, scenario.name)
+        events = _merge_events(config.shared_events, scenario, where)
+        resolved.append(ResolvedScenario(scenario.name, household, events))
+    return tuple(resolved)
+
+
+def load_scenarios(
+    path: str | Path, registry: PrimitiveRegistry = REGISTRY
+) -> tuple[ResolvedScenario, ...]:
+    """Load an event-based household file and resolve its scenarios.
+
+    Args:
+        path: Path to the YAML file, inside or outside the repository.
+        registry: The primitives whose event types the file may use.
+
+    Returns:
+        The resolved scenarios in file order.
+
+    Raises:
+        ConfigError: If the file or a scenario is invalid.
+    """
+    schema = EventSchema(EventConfig, Timing, registry.config_types())
+    return resolve_scenarios(load_event_household(path, schema), str(path))
