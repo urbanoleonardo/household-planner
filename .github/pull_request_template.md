@@ -4,10 +4,7 @@
 
 ## Why
 
-<!-- Why this change is needed. -->
-
-Resolves HOU-XXX
-<!-- Replace XXX with the issue number. Use "Part of HOU-XXX" for partial work. Keep the keyword on its own line. -->
+<!-- Why this change is needed. The branch name starts with the Linear issue id, so leave out any Resolves line. -->
 
 ## How to review
 
