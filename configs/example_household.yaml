@@ -1,0 +1,88 @@
+# Household inputs for the household planner.
+#
+# These values are invented examples. To use your own, copy this file to a folder outside the
+# repository and replace the values. Every key is required.
+#
+# Amounts ending in _gbp are pounds. Percentages and rates are decimals (0.05 means 5%).
+# Month offsets count months from the start of the simulation.
+
+# Jobs: two offers to compare and the partner's job. Each job has the same keys.
+jobs:
+  offer_a:
+    # Label shown for this job.
+    name: Offer A
+    # Annual base salary before tax.
+    base_salary_gbp: 90000.0
+    # Expected annual bonus as a share of base salary, and its spread. Use 0.0 for no bonus.
+    bonus_target_pct: 0.05
+    bonus_std: 0.02
+    # Employee and employer pension contributions as shares of base salary.
+    employee_pension_pct: 0.04
+    employer_pension_pct: 0.07
+    # Whether the employee contribution is paid through salary sacrifice.
+    salary_sacrifice: true
+    # Weeks of fully paid parental leave.
+    paid_parental_leave_weeks: 12
+    # Total value of the RSU grant in US dollars. Use 0.0 for no RSUs.
+    rsu_total_usd: 30000.0
+    # Years over which the RSUs vest, and months before the first vest.
+    rsu_vest_years: 4
+    rsu_cliff_months: 12
+    # Pounds per US dollar, used to convert RSU values.
+    usd_to_gbp: 0.80
+    # Expected annual salary growth and its spread.
+    salary_growth_mean: 0.035
+    salary_growth_std: 0.015
+
+  # Second offer, with the same keys as offer_a.
+  offer_b:
+    name: Offer B
+    base_salary_gbp: 80000.0
+    bonus_target_pct: 0.12
+    bonus_std: 0.04
+    employee_pension_pct: 0.07
+    employer_pension_pct: 0.08
+    salary_sacrifice: false
+    paid_parental_leave_weeks: 20
+    rsu_total_usd: 0.0
+    rsu_vest_years: 4
+    rsu_cliff_months: 12
+    usd_to_gbp: 0.80
+    salary_growth_mean: 0.030
+    salary_growth_std: 0.018
+
+  # Partner's job, with the same keys as offer_a.
+  partner:
+    name: Partner
+    base_salary_gbp: 55000.0
+    bonus_target_pct: 0.08
+    bonus_std: 0.02
+    employee_pension_pct: 0.03
+    employer_pension_pct: 0.05
+    salary_sacrifice: true
+    paid_parental_leave_weeks: 26
+    rsu_total_usd: 0.0
+    rsu_vest_years: 4
+    rsu_cliff_months: 12
+    usd_to_gbp: 0.80
+    salary_growth_mean: 0.025
+    salary_growth_std: 0.015
+
+# Housing
+housing:
+  # Mortgage at the start of the simulation.
+  mortgage:
+    # Price paid for the home.
+    purchase_price_gbp: 400000.0
+    # Outstanding mortgage balance.
+    current_balance_gbp: 320000.0
+    # Current annual interest rate.
+    initial_rate: 0.045
+    # Months until the current deal ends and the mortgage is refinanced.
+    remortgage_month_offset: 24
+    # Months left on the mortgage term.
+    remaining_months: 300
+    # Current monthly mortgage payment.
+    monthly_payment_gbp: 1778.66
+    # Monthly savings set aside before the remortgage to lower the loan-to-value ratio.
+    ltv_pot_monthly_gbp: 400.0
