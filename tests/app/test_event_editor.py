@@ -85,6 +85,8 @@ def test_end_month_and_until_the_end() -> None:
         user.find(marker="Shared setup").click()
         user.find(marker="event:holiday").click()
         await user.should_see("Last active month: Jun 2030")
+        note = next(iter(user.find("Last active month: Jun 2030").elements))
+        assert "hp-last-month" in note.classes and "hp-hint" not in note.classes
         _set(user, "month:timing.end", "2030-10")
         assert _event(state, "holiday").timing.end == 9
         await user.should_see("Last active month: Sep 2030")

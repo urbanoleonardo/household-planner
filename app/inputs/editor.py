@@ -43,7 +43,7 @@ CSS = """
 .hp-editor-title { overflow-wrap: anywhere; }
 .hp-milestones { margin: 0; padding-left: 18px; font-size: 13px; }
 .hp-end { display: flex; flex-direction: column; gap: 2px; }
-.hp-hint:empty { display: none; }
+.hp-last-month:empty { display: none; }
 """
 
 _OPEN: WeakKeyDictionary[Any, tuple[str | None, str]] = WeakKeyDictionary()
@@ -198,7 +198,7 @@ class _EventForm(EditableForm):
         control = super()._render_field(path, definition, label)
         if self._is_end(path):
             with control.element:
-                hint = text("", "hp-muted hp-hint")
+                hint = text("", "hp-muted hp-last-month")
             hint.move(control.element, 2)
             self._hints[path] = hint
         return control
