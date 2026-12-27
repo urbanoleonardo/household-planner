@@ -1,0 +1,575 @@
+"""Controls for fixed or driver-linked growth and optional personal variation."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from nicegui import ui
+
+from app import results
+from app.edits import Path, replace_at, value_at
+from app.inputs.fields import (
+    FIELDS,
+    MARGIN_LABEL,
+    OTHER_GROUP,
+    VARIATION_NOTE,
+    FieldDef,
+    Kind,
+    bonus_varies,
+    field_def,
+    limit_problem,
+)
+from app.inputs.form import Form
+from app.style import box, button, text
+from household_planner.calendar import MONTHS_PER_YEAR
+from household_planner.config import (
+    ConfigSet,
+    GrowthSetting,
+    MarketPriors,
+    SpendingConfig,
+)
+from household_planner.events.child import ChildConfig
+from household_planner.events.job import JobConfig
+from household_planner.events.spending_goal import SpendingGoalConfig
+
+if TYPE_CHECKING:
+    from app.inputs.household import EditableForm
+    from app.layout import Shell
+
+CSS = """
+.hp-growth {
+  grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  border-left: 3px solid var(--line); padding: 2px 0 2px 12px;
+}
+.hp-growth-body {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px; min-width: 0;
+}
+.hp-growth-body:empty { display: none; }
+.hp-growth-body > .hp-muted { grid-column: 1 / -1; }
+.hp-growth-body > .hp-field:not(.hp-wide) > .hp-label { flex: 1 0 auto; }
+.hp-growth-body > .hp-driver-link { grid-column: 1 / -1; justify-self: start; }
+.hp-modes { display: flex; gap: 6px; }
+.hp-modes .hp-btn { flex: 1 1 0; min-width: 0; padding: 7px 10px; }
+.hp-modes .hp-btn[aria-pressed=true] {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+}
+.hp-vary { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hp-estimate { font-variant-numeric: tabular-nums; }
+.hp button.hp-driver-link {
+  align-self: flex-start; border: 0; background: none; color: var(--accent); padding: 4px 0;
+  font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer; min-height: 32px;
+}
+@media (max-width: 860px) {
+  .hp-growth-body { grid-template-columns: minmax(0, 1fr); }
+  .hp button.hp-driver-link { min-height: 40px; }
+}
+"""
+
+DRIVER_PAGES: dict[str, Callable[[Shell], None]] = {}
+"""Openers of each driver's page in the Models area. The link shows once one is registered."""
+
+RANGE_NOTE = "The outcome range reflects the economy and the links you chose."
+PERSONAL_NOTE = (
+    "Where you chose how an amount grows, personal variation is off unless you turn it on. "
+    "To explore a personal risk, such as a lower bonus, compare scenarios."
+)
+PARTS = ("mode", "driver", "rate", "variation_std")
+_SPEND_VARIATION = "Each month's amount moves above and below its level without drifting."
+_SWITCH_ON = 1.0
+
+
+def _cpi(market: MarketPriors, months: int) -> float:
+    """Return the average CPI assumption over the simulation period."""
+    years = max(1, -(-months // MONTHS_PER_YEAR))
+    path = market.cpi_path
+    return sum(path[min(year, len(path) - 1)] for year in range(years)) / years
+
+
+@dataclass(frozen=True)
+class Driver:
+    """How a growth driver is named and estimated in the app."""
+
+    name: str
+    label: str
+    typical: Callable[[MarketPriors, int], float]
+
+
+DRIVERS: Mapping[str, Driver] = {"cpi": Driver("CPI", "CPI inflation", _cpi)}
+"""Estimates of growth drivers. Add later drivers here."""
+
+
+def _pay_rate(job: JobConfig) -> float:
+    return round(job.salary_growth_mean, 4) if job.pay_rules == "full" else 0.0
+
+
+def _pay_variation(job: JobConfig) -> float:
+    return round(job.salary_growth_std, 4) if job.salary_growth_std > 0 else 0.01
+
+
+def _living_variation(spending: SpendingConfig) -> float:
+    if spending.living_monthly_gbp > 0 and spending.living_noise_std_gbp > 0:
+        share = round(spending.living_noise_std_gbp / spending.living_monthly_gbp, 4)
+        if 0 < share < 1:
+            return share
+    return 0.05
+
+
+@dataclass(frozen=True)
+class Slot:
+    """One input that can carry a growth setting."""
+
+    off: str
+    note: str
+    variation: str = _SPEND_VARIATION
+    unit: str = "% of the amount"
+    spread: Callable[[Any], float] = lambda owner: 0.05
+    fixed: Callable[[Any], float] | None = None
+    switch_only: bool = False
+
+    def default(self, owner: Any) -> GrowthSetting:
+        """Return the suggested setting when growth is turned on."""
+        if self.fixed is not None:
+            return GrowthSetting("fixed", self.fixed(owner))
+        return GrowthSetting("linked", 0.0)
+
+
+SLOTS: Mapping[tuple[type, str], Slot] = {
+    (JobConfig, "growth"): Slot(
+        "Uses the original salary growth.",
+        "Pay rises once a year on the job's anniversary. The bonus is paid at target "
+        "unless you vary it under Bonus.",
+        "Each yearly raise can come out higher or lower, and that raise carries forward.",
+        "% per year",
+        _pay_variation,
+        _pay_rate,
+    ),
+    (SpendingConfig, "living_growth"): Slot(
+        "Follows CPI, with the monthly variation under Variation and surprises.",
+        "Replaces the original monthly variation in living costs.",
+        spread=_living_variation,
+    ),
+    (SpendingConfig, "fixed_bills_growth"): Slot(
+        "Follows CPI times the bill growth in Market assumptions (advanced).",
+        "Replaces the bill growth in Market assumptions (advanced).",
+    ),
+    (SpendingConfig, "discretionary_growth"): Slot(
+        "Follows CPI.", "Grows each month from the start of the simulation."
+    ),
+    (SpendingConfig, "shock_growth"): Slot(
+        "Random one-off costs that stay at the amounts entered.",
+        "Each month holds the expected cost from the chance and amounts above, unless "
+        "personal variation is on.",
+        "Uses random one-off costs from the chance and amounts above instead.",
+        spread=lambda owner: _SWITCH_ON,
+        switch_only=True,
+    ),
+    (ChildConfig, "growth"): Slot(
+        "Follows CPI.",
+        "Applies to childcare fees and costs after childcare. Childcare support stays as entered.",
+    ),
+    (SpendingGoalConfig, "growth"): Slot(
+        "Stays at the amount entered.",
+        "Grows from the start of the simulation. A target balance stays as entered.",
+    ),
+}
+"""Every config field that holds an optional growth setting."""
+
+
+def _percent(rate: float) -> str:
+    return f"{rate * 100:.2f}%"
+
+
+def driver_name(driver: str) -> str:
+    """Return the short name of a growth driver."""
+    known = DRIVERS.get(driver)
+    return known.name if known else driver.upper()
+
+
+def estimate(setting: GrowthSetting, market: MarketPriors, months: int) -> str:
+    """Describe the yearly growth a linked setting is likely to give."""
+    if limit_problem(field_def(setting, "rate"), setting.rate) is not None:
+        return "Fix the margin to see the estimated growth."
+    driver = DRIVERS.get(setting.driver)
+    if driver is None:
+        return f"No estimate is available for {driver_name(setting.driver)} yet."
+    typical = driver.typical(market, months)
+    return (
+        f"About {_percent(typical + setting.rate)} per year, from an average {driver.name} "
+        f"assumption of {_percent(typical)}. It varies with each simulated future's "
+        f"{driver.name}."
+    )
+
+
+def _key(path: Path) -> str:
+    return ".".join(map(str, path))
+
+
+class _Panel:
+    """The controls of one growth setting."""
+
+    def __init__(self, form: EditableForm, path: Path, slot: Slot, body: ui.element) -> None:
+        self.form, self.path, self.slot, self.body = form, path, slot, body
+        self.rates: dict[str, float] = {}
+        self.spread = 0.0
+        self.varying = False
+        self.built = False
+
+    @property
+    def setting(self) -> GrowthSetting | None:
+        return value_at(self.form.value, self.path)
+
+    @property
+    def owner(self) -> Any:
+        return value_at(self.form.value, self.path[:-1])
+
+    def part(self, name: str) -> Path:
+        return (*self.path, name)
+
+    def build(self) -> list[Any]:
+        """Draw the controls of a setting that is on."""
+        setting = self.setting
+        assert setting is not None
+        form, key = self.form, _key(self.path)
+        self.varying = setting.variation_std != 0
+        controls = []
+        with self.body:
+            for name in PARTS:
+                definition = field_def(setting, name)
+                if name == "variation_std":
+                    unit = "on or off" if self.slot.switch_only else self.slot.unit
+                    definition = replace(definition, unit=unit, variation=False)
+                if name == "driver":
+                    choices = tuple(
+                        (d, DRIVERS[d].label if d in DRIVERS else label)
+                        for d, label in definition.choices
+                    )
+                    definition = replace(definition, choices=choices)
+                controls.append(form._render_field(self.part(name), definition, definition.label))
+                if name == "rate":
+                    self.estimate = text("", "hp-muted hp-estimate").mark(f"estimate:{key}")
+                    self.link = button("How this is modeled", self._open_driver)
+                    self.link.classes(replace="hp-driver-link").mark(f"modeled:{key}")
+                    text(self.slot.note, "hp-muted")
+        self.controls = {control.path[-1]: control for control in controls}
+        list(self.controls["rate"].element)[1].props(remove="inputmode")
+        if self.spread_entry is not None:
+            self.spread_entry.mark(f"{key}.variation_std")
+        self.built = True
+        return controls
+
+    def _open_driver(self) -> None:
+        setting = self.setting
+        if setting is not None and setting.driver in DRIVER_PAGES:
+            DRIVER_PAGES[setting.driver](self.form.shell)
+
+    def refresh(self) -> None:
+        """Update the labels, estimate, and variation shown."""
+        setting = self.setting
+        if not self.built or setting is None:
+            return
+        form = self.form
+        for mode, choice in self.modes.items():
+            choice.props(f"aria-pressed={'true' if mode == setting.mode else 'false'}")
+        linked = setting.mode == "linked"
+        label = MARGIN_LABEL if linked else ("Yearly raise" if self.slot.fixed else "Yearly growth")
+        rate = self.controls["rate"]
+        head, entry, *_ = list(rate.element)
+        next(iter(head)).set_text(label)
+        entry.props["aria-label"] = f"{label} (% per year)"
+        state = form.shell.state
+        assert state.config is not None
+        self.estimate.set_visibility(linked)
+        if linked:
+            self.estimate.set_text(estimate(setting, state.config.market, state.period.months))
+        self.link.set_visibility(linked and setting.driver in DRIVER_PAGES)
+        if setting.variation_std != 0:
+            self.varying = True
+        _with_sync(form, self.vary.set_value, self.varying)
+        if self.spread_entry is not None:
+            self.spread_entry.set_visibility(self.varying)
+
+    def choose(self, mode: str) -> None:
+        """Switch between fixed and linked growth, keeping each mode's own rate."""
+        setting = self.setting
+        if setting is None or setting.mode == mode:
+            return
+        self.rates[setting.mode] = setting.rate
+        rate = self.rates.get(mode)
+        if rate is None:
+            rate = self._starting_rate(mode, setting)
+        self.form._apply(self.path, replace(setting, mode=mode, rate=rate))
+
+    def _starting_rate(self, mode: str, setting: GrowthSetting) -> float:
+        loaded = value_at(self.form._baseline, self.path)
+        if loaded is not None and loaded.mode == mode:
+            return loaded.rate
+        if mode == "linked":
+            return 0.0
+        if self.slot.fixed is not None:
+            return self.slot.fixed(self.owner)
+        driver = DRIVERS.get(setting.driver)
+        state = self.form.shell.state
+        if driver is None or state.config is None:
+            return 0.0
+        return round(driver.typical(state.config.market, state.period.months) + setting.rate, 4)
+
+    def toggle_variation(self, on: bool) -> None:
+        """Turn personal variation on or off."""
+        setting = self.setting
+        if setting is None:
+            return
+        self.varying = on
+        if on:
+            loaded = value_at(self.form._baseline, self.path)
+            fallback = loaded.variation_std if loaded and loaded.variation_std else 0.0
+            value = self.spread or fallback or self.slot.spread(self.owner)
+        else:
+            self.spread = setting.variation_std
+            value = 0.0
+        path = self.part("variation_std")
+        self.form.edit(path, value)
+        self.form._display(path, value)
+
+
+def _with_sync(form: Any, setter: Callable[[Any], None], value: Any) -> None:
+    """Set a widget's value without treating it as an edit."""
+    form._growth_syncing = True
+    try:
+        setter(value)
+    finally:
+        form._growth_syncing = False
+
+
+class GrowthForm(Form):
+    """A form that offers each optional growth setting."""
+
+    shell: Shell
+
+    def _start_growth(self, shell: Shell) -> None:
+        self.shell = shell
+        self._panels: dict[Path, _Panel] = {}
+        self._pending: list[Any] = []
+        self._growth_syncing = False
+        self._bonuses: dict[Path, ui.checkbox] = {}
+        ui.add_css(CSS)
+
+    def _collect(self, owner: Any, path: Path, group: str, heading: str) -> None:
+        if isinstance(owner, GrowthSetting) and path:
+            definition = field_def(value_at(self.value, path[:-1]), str(path[-1]))
+            self._add(group, path, definition, definition.label, heading)
+            return
+        super()._collect(owner, path, group, heading)
+        names = list(FIELDS.get(type(owner), {}))
+        for index, name in enumerate(names):
+            offered = (type(owner), name) in SLOTS or (type(owner), name) == (
+                JobConfig,
+                "bonus_variation",
+            )
+            if not offered or getattr(owner, name) is not None:
+                continue
+            definition = field_def(owner, name)
+            entries = self._groups.setdefault(definition.group or group or OTHER_GROUP, [])
+            earlier = {(*path, other) for other in names[:index]}
+            at = 0
+            for position, entry in enumerate(entries):
+                if entry[0][: len(path) + 1] in earlier:
+                    at = position + 1
+            entries.insert(at, ((*path, name), definition, definition.label, heading))
+
+    def _render_group(self, name: str, entries: list[Any]) -> list[Any]:
+        controls = super()._render_group(name, entries)
+        controls.extend(self._pending)
+        self._controls |= {control.path: control for control in self._pending}
+        self._pending = []
+        return controls
+
+    def _slot(self, path: Path) -> Slot | None:
+        if not isinstance(path[-1], str):
+            return None
+        return SLOTS.get((type(value_at(self.value, path[:-1])), path[-1]))
+
+    def _panel_of(self, path: Path) -> _Panel | None:
+        return self._panels.get(path[:-1])
+
+    def _is_bonus(self, path: Path) -> bool:
+        return path[-1] == "bonus_variation" and isinstance(
+            value_at(self.value, path[:-1]), JobConfig
+        )
+
+    def _widget(self, path: Path, definition: FieldDef, kind: Kind, value: Any) -> ui.element:
+        key = _key(path)
+        if self._slot(path) is not None:
+            return ui.checkbox(
+                "Choose how this grows",
+                value=value is not None,
+                on_change=lambda e: self._toggle_growth(path, bool(e.value)),
+            )
+        if self._is_bonus(path):
+            job = value_at(self.value, path[:-1])
+            self._bonuses[path] = ui.checkbox(
+                "On", value=bonus_varies(job), on_change=lambda e: self._bonus(path, e.value)
+            )
+            return self._bonuses[path]
+        panel = self._panel_of(path)
+        if panel is None:
+            return super()._widget(path, definition, kind, value)
+        if path[-1] == "mode":
+            holder = box("hp-modes").props("role=group")
+            with holder:
+                panel.modes = {
+                    mode: button(label, partial(panel.choose, mode)).mark(f"{mode}:{key}")
+                    for mode, label in definition.choices
+                }
+            return holder
+        if path[-1] == "variation_std":
+            holder = box("hp-vary")
+            with holder:
+                panel.vary = ui.checkbox(
+                    "Add personal variation",
+                    value=panel.varying,
+                    on_change=lambda e: self._vary(panel, bool(e.value)),
+                ).mark(f"vary:{key}")
+                text(panel.slot.variation, "hp-muted")
+                panel.spread_entry = None
+                if not panel.slot.switch_only:
+                    panel.spread_entry = super()._widget(path, definition, kind, value)
+                    panel.spread_entry.props["aria-label"] = (
+                        f"{definition.label} ({definition.unit})"
+                    )
+                    panel.spread_entry.props("inputmode=decimal")
+                    text(VARIATION_NOTE, "hp-muted").bind_visibility_from(
+                        panel.spread_entry, "visible"
+                    )
+            return holder
+        return super()._widget(path, definition, kind, value)
+
+    def _vary(self, panel: _Panel, on: bool) -> None:
+        if not self._growth_syncing:
+            panel.toggle_variation(on)
+
+    def _toggle_growth(self, path: Path, on: bool) -> None:
+        if self._growth_syncing:
+            return
+        if not on:
+            self.edit(path, None)
+            return
+        panel = self._panels[path]
+        loaded = value_at(self._baseline, path)
+        self.edit(path, loaded if loaded is not None else panel.slot.default(panel.owner))
+
+    def _bonus(self, path: Path, on: bool | None) -> None:
+        if self._growth_syncing:
+            return
+        job = value_at(self.value, path[:-1])
+        loaded = value_at(self._baseline, path)
+        default = job.growth is None
+        value: bool | None = bool(on)
+        if value == default and loaded is None:
+            value = None
+        self.edit(path, value)
+
+    def _apply(self, path: Path, setting: GrowthSetting) -> None:
+        """Replace a whole growth setting and show it."""
+        self.value = replace_at(self.value, path, setting)
+        for name in ("mode", "rate"):
+            part = (*path, name)
+            value = getattr(setting, name)
+            self._check(self._controls[part], value)
+            self._display(part, value)
+        self._refresh_visibility()
+        self._changed(self.value)
+
+    def _render_growth(self, path: Path, definition: FieldDef, label: str) -> Any:
+        slot = self._slot(path)
+        assert slot is not None
+        with box("hp-growth"):
+            control = self._plain_field(path, replace(definition, unit="on or off"), label)
+            with control.element:
+                off = text(slot.off, "hp-muted")
+            off.move(control.element, 2)
+            body = box("hp-growth-body")
+        panel = self._panels[path] = _Panel(self, path, slot, body)
+        panel.off = off
+        if panel.setting is not None:
+            self._pending.extend(panel.build())
+            panel.refresh()
+        off.set_visibility(panel.setting is None)
+        return control
+
+    def _sync_growth(self) -> None:
+        """Add or remove the controls of settings turned on or off."""
+        for path, panel in self._panels.items():
+            on = panel.setting is not None
+            head = self._controls[path]
+            _with_sync(self, list(head.element)[1].set_value, on)
+            panel.off.set_visibility(not on)
+            groups = [c for _, c in self._group_elements.values() if head in c]
+            if on and not panel.built:
+                controls = panel.build()
+                for control in controls:
+                    self._controls[control.path] = control
+                    for group in groups:
+                        group.append(control)
+                    for element in control.element.descendants():
+                        if isinstance(element, ui.input):
+                            element.on_value_change(self.shell.runner.validation._entered)
+                self._refresh_visibility()
+            elif not on and panel.built:
+                for name in PARTS:
+                    part = panel.part(name)
+                    if self.on_display is not None:
+                        self.on_display(part, None)
+                    control = self._controls.pop(part)
+                    self._resets.pop(part)
+                    self.problems.pop(part, None)
+                    for group in groups:
+                        group.remove(control)
+                panel.body.clear()
+                panel.built = False
+                panel.rates.clear()
+                panel.spread = 0.0
+            panel.refresh()
+        for path, widget in self._bonuses.items():
+            _with_sync(self, widget.set_value, bonus_varies(value_at(self.value, path[:-1])))
+
+    def _show_growth(self, path: Path, value: Any) -> bool:
+        """Show a growth value in its own control, if it has one."""
+        panel = self._panel_of(path)
+        if path in self._panels or path in self._bonuses:
+            self._sync_growth()
+            return True
+        if panel is None or path[-1] not in ("mode", "variation_std"):
+            return False
+        if path[-1] == "variation_std":
+            panel.varying = value != 0
+            if panel.spread_entry is not None:
+                control = self._controls[path]
+                panel.spread_entry.set_value(self._show(control.definition, Kind.RATE, value))
+        panel.refresh()
+        return True
+
+
+def _uses_growth(config: ConfigSet) -> bool:
+    household = config.household
+    spending = household.household.spending
+    if any(getattr(spending, name) is not None for cls, name in SLOTS if cls is SpendingConfig):
+        return True
+    events = [*household.shared_events, *(e for s in household.scenarios for e in s.events)]
+    return any(getattr(event.config, "growth", None) is not None for event in events)
+
+
+def render_range_note(shell: Shell) -> None:
+    """Say what the outcome range of the results reflects."""
+    state = shell.state
+    note = RANGE_NOTE
+    if _uses_growth(state.ran_with or state.config):
+        note = f"{note} {PERSONAL_NOTE}"
+    text(note, "hp-muted").mark("range-note")
+
+
+if render_range_note not in results.SECTIONS:
+    results.SECTIONS.insert(1, render_range_note)

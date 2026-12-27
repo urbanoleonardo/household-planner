@@ -141,6 +141,7 @@ def _section(label: str, **kw: Any) -> FieldDef:
 _BOUNDS = ("low", "high")
 SURPRISES = "Variation and surprises"
 VARIATION_NOTE = "A larger variation means a wider range of outcomes."
+MARGIN_LABEL = "Plus or minus"
 QUIET_UNITS = frozenset(
     {"text", "choice", "on or off", "calendar month", "household member", "month of each year"}
 )
@@ -149,6 +150,19 @@ QUIET_UNITS = frozenset(
 
 def _full(job: JobConfig) -> bool:
     return job.pay_rules == "full"
+
+
+def _original_pay(job: JobConfig) -> bool:
+    return _full(job) and job.growth is None
+
+
+def bonus_varies(job: JobConfig) -> bool:
+    """Return whether a job's bonus varies from year to year."""
+    return job.growth is None if job.bonus_variation is None else job.bonus_variation
+
+
+def _bonus_choice(job: JobConfig) -> bool:
+    return job.growth is not None or job.bonus_variation is not None
 
 
 _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
@@ -171,21 +185,24 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     config.SpendingConfig: {
         "": {
             "living_monthly_gbp": _monthly("Living costs"),
+            "living_growth": _section("Living cost growth"),
             "fixed_bills_monthly_gbp": _monthly("Fixed bills"),
+            "fixed_bills_growth": _section("Fixed bill growth"),
             "discretionary_monthly_gbp": _monthly("Discretionary spending"),
+            "discretionary_growth": _section("Discretionary spending growth"),
             "living_floor_monthly_gbp": _monthly("Lowest living costs"),
             "living_noise_std_gbp": _monthly(
-                "Monthly variation in living costs", subgroup=SURPRISES, variation=True
+                "Monthly variation in living costs",
+                subgroup=SURPRISES,
+                variation=True,
+                visible=lambda s: s.living_growth is None,
             ),
             "shock_annual_probability": _rate(
                 "Yearly chance of an unexpected cost", "%", low=0, subgroup=SURPRISES
             ),
             "shock_min_gbp": _money("Smallest one-off cost", subgroup=SURPRISES),
             "shock_max_gbp": _money("Largest one-off cost", subgroup=SURPRISES),
-            "living_growth": _section("Living cost growth"),
-            "fixed_bills_growth": _section("Fixed bill growth"),
-            "discretionary_growth": _section("Discretionary spending growth"),
-            "shock_growth": _section("One-off cost growth"),
+            "shock_growth": _section("One-off cost growth", subgroup=SURPRISES),
         }
     },
     config.LoanConfig: {
@@ -296,14 +313,14 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "Pay": {
             "member": _MEMBER,
             "base_salary_gbp": _money("Base salary", "£ per year"),
-            "salary_growth_mean": _rate("Salary growth", visible=_full),
-            "salary_growth_std": _spread("Salary growth variation", visible=_full),
+            "salary_growth_mean": _rate("Salary growth", visible=_original_pay),
+            "salary_growth_std": _spread("Salary growth variation", visible=_original_pay),
             "growth": _section("Pay growth"),
         },
         "Bonus": {
             "bonus_target_pct": _rate("Target bonus", "% of salary", low=0),
-            "bonus_std": _spread("Bonus variation", "% of salary"),
-            "bonus_variation": _switch("Vary the bonus each year"),
+            "bonus_variation": _switch("Vary the bonus each year", visible=_bonus_choice),
+            "bonus_std": _spread("Bonus variation", "% of salary", visible=bonus_varies),
             "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0),
             "bonus_month_of_year": _yearly("Bonus paid in"),
             "bonus_net_share": _share(
@@ -341,7 +358,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
                 {name: name.upper() for name in config.GROWTH_DRIVERS},
                 visible=lambda g: g.mode == "linked",
             ),
-            "rate": _rate("Yearly growth or margin", above=-1),
+            "rate": _rate("Yearly growth", above=-1),
             "variation_std": _spread("Personal variation", "%"),
         }
     },
@@ -518,7 +535,11 @@ def _fallback(name: str, value: Any) -> FieldDef:
 def field_def(owner: Any, name: str) -> FieldDef:
     """Return the definition of a field of a config object, or a readable fallback."""
     known = FIELDS.get(type(owner), {}).get(name)
-    return known if known is not None else _fallback(name, getattr(owner, name))
+    if known is None:
+        return _fallback(name, getattr(owner, name))
+    if isinstance(owner, config.GrowthSetting) and name == "rate" and owner.mode == "linked":
+        return replace(known, label=MARGIN_LABEL)
+    return known
 
 
 def field_names(owner: Any) -> tuple[str, ...]:

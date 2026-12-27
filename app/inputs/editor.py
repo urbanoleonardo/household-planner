@@ -307,6 +307,8 @@ class _EventForm(EditableForm):
             for element in control.element.descendants():
                 if isinstance(element, ui.input | ui.select | ui.checkbox):
                     element.disable()
+                elif element.tag == "button":
+                    element.props("disabled")
         for reset in self._resets.values():
             reset.set_visibility(False)
 
