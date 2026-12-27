@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -21,8 +22,14 @@ from household_planner.engine import run_10y_sim
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+from household_planner.fits import FitError, SavedFit, read_fit
 from household_planner.result import SimulationResult
 
+FITS_VARIABLE = "HOUSEHOLD_PLANNER_FITS"
+"""The environment variable that moves the folder of saved fits."""
+DEFAULT_FITS = Path("~/.household-planner/fits")
+EXAMPLE_FITS = Path(__file__).parent / "models" / "example_fits"
+"""Synthetic example fits that the engine accepts."""
 DEFAULT_PATHS = 50_000
 DEFAULT_SEED = 2026
 
@@ -47,6 +54,37 @@ class ScenarioResult:
     def name(self) -> str:
         """Name of the scenario."""
         return self.result.name
+
+
+def fits_folder() -> Path:
+    """Return the folder outside the repository that holds saved fits."""
+    return Path(os.environ.get(FITS_VARIABLE) or DEFAULT_FITS).expanduser()
+
+
+def load_fits(folder: str | Path | None = None) -> dict[str, SavedFit]:
+    """Read every saved fit in a folder, by driver id.
+
+    Args:
+        folder: The folder of saved fits, or `None` for `fits_folder()`.
+
+    Returns:
+        The saved fits. Empty if the folder does not exist or holds none.
+
+    Raises:
+        FitError: If a file is not a valid fit or two fits share a driver.
+    """
+    path = fits_folder() if folder is None else Path(folder).expanduser()
+    if not path.exists():
+        return {}
+    if not path.is_dir():
+        raise FitError(f"{path}: expected a folder of saved fits.")
+    fits: dict[str, SavedFit] = {}
+    for file in sorted(path.glob("*.json")):
+        fit = read_fit(file)
+        if fit.driver in fits:
+            raise FitError(f"{file}: a second saved fit for '{fit.driver}'.")
+        fits[fit.driver] = fit
+    return fits
 
 
 def load_inputs(folder: str | Path | None = None) -> ConfigSet:
