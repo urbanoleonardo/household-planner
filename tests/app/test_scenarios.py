@@ -98,8 +98,15 @@ def test_rename_rejects_a_taken_name() -> None:
     async def visit(user: User, shell: Shell) -> None:
         entry = next(iter(user.find(marker="scenario-name").elements))
         with user:
+            entry.set_value(SECOND[:-1])
+            assert shell.state.scenario_names[0] == SECOND[:-1]
             entry.set_value(SECOND)
         await user.should_see("Another scenario is already named")
+        assert shell.state.config == CONFIG
+        with user:
+            entry.set_value("O")
+            entry.set_value("")
+        await user.should_see("Enter a scenario name.")
         assert shell.state.config == CONFIG
 
     _visit(visit)

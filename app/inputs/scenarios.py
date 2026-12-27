@@ -262,24 +262,36 @@ def render(shell: Shell) -> None:
                 remove.props["title"] = "At least one scenario must remain."
         problem = text("", "hp-problem").props("role=alert")
 
+        start = [name]
+
+        def apply(current: str, wanted: str) -> str:
+            rename(shell, current, wanted, redraw=False)
+            renamed = shell.state.selected or current
+            if renamed != current:
+                _relabel(shell, current, renamed)
+            return renamed
+
         def commit() -> str | None:
             current = shell.state.selected
             if entry.is_deleted or current is None:
                 return current
             try:
-                rename(shell, current, entry.value or "", redraw=False)
+                renamed = apply(current, entry.value or "")
             except ValueError as error:
                 problem.set_text(str(error))
+                apply(current, start[0])
                 return None
             problem.set_text("")
-            renamed = shell.state.selected or current
-            if renamed != current:
-                _relabel(shell, current, renamed)
             return renamed
+
+        def begin() -> None:
+            if not problem.text and shell.state.selected is not None:
+                start[0] = shell.state.selected
 
         def act(action: Callable[[Shell, str], None]) -> None:
             current = commit()
             if current is not None:
                 action(shell, current)
 
+        entry.on("focus", begin)
         entry.on_value_change(commit)
