@@ -154,6 +154,27 @@ class Fitted:
 
 
 @dataclass(frozen=True)
+class InputLink:
+    """An input that follows a driver.
+
+    Attributes:
+        label: Name of the input.
+        driver: Id of the driver it follows.
+        scope: The scenario holding the input, or `None` for Shared setup.
+        event_id: The event holding the input, if any.
+        form: Key of the input's form.
+        path: Path of the input in its form.
+    """
+
+    label: str
+    driver: str
+    scope: str | None
+    event_id: str | None
+    form: str
+    path: tuple[str | int, ...]
+
+
+@dataclass(frozen=True)
 class DriverTab:
     """A Models tab that holds driver pages.
 
