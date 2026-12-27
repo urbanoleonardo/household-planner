@@ -142,6 +142,7 @@ def run_10y_sim(
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
 
     for m in range(months):
+        draws.set_month(m)
         ledger = Ledger()
         inflation = macro.inflation(m)
         cpi_cum = inflation.cumulative

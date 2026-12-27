@@ -37,7 +37,7 @@ def cash_isa_monthly_rate(priors: MarketPriors) -> float:
 class Macro:
     """Market and inflation draws for one simulation run.
 
-    Creating it draws the shared macro shock, so create it before any other draw.
+    Creating it draws the shared macro shock for the whole run.
 
     Args:
         priors: Market assumptions.
