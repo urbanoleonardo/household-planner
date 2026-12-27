@@ -57,7 +57,14 @@ def test_own_event_is_edited_reset_and_run() -> None:
     async def check(user: User, state: AppState) -> None:
         user.find(marker="event:primary_job").click()
         await user.should_see("Name and timing")
-        for group in ("Pay", "Bonus", "Pension", "Income cap", "Parental leave", "RSUs"):
+        for group in (
+            "Pay",
+            "Bonus",
+            "Pension",
+            "Income cap",
+            "Parental leave",
+            "Share awards (RSUs)",
+        ):
             await user.should_see(group)
         _set(user, "config.base_salary_gbp", "100000")
         _set(user, "name", "Better offer")

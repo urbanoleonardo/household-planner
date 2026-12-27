@@ -72,7 +72,7 @@ def test_shared_setup_shows_sections(config: ConfigSet) -> None:
             "Mortgage",
             "Emergency fund",
             "Estate charge",
-            "Advanced",
+            "Market assumptions (advanced)",
         ):
             await user.should_see(name)
         await user.should_see(ESTATE_NOTE)

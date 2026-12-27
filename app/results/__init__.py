@@ -15,6 +15,11 @@ SECTIONS: list[Callable[[Shell], None]] = [charts.render_wealth, table.render, c
 """Builders of the sections shown once a run has results."""
 
 
+def futures_note(n_paths: int) -> str:
+    """Return the line that says how many simulated futures each scenario used."""
+    return f"Based on {n_paths:,} simulated futures per scenario"
+
+
 def render(shell: Shell) -> None:
     """Draw the empty state or the result sections."""
     state = shell.state
@@ -34,8 +39,27 @@ def render(shell: Shell) -> None:
                 text(f"Run the simulation to compare {count} {noun}.", "hp-muted")
                 shell.run_button()
         return
-    with box():
-        text("Comparison", tag="h2")
-        text(f"{state.n_paths:,} paths · seed {state.seed}", "hp-muted")
-    for section in SECTIONS:
-        section(shell)
+    start, end = state.results[0].outputs[0].period
+    count = len(state.results)
+    heading = (
+        f"Results for 1 scenario from {start} to {end}"
+        if count == 1
+        else f"Comparing {count} scenarios from {start} to {end}"
+    )
+    with box("hp-compare-head"):
+        with box():
+            text(heading, tag="h2")
+            note = text(futures_note(state.n_paths), "hp-muted")
+            note.props["title"] = f"Seed {state.seed}"
+        table.picker(state, lambda: draw())
+    sections = box("hp-sections").style(
+        "display: flex; flex-direction: column; gap: 12px; min-width: 0"
+    )
+
+    def draw() -> None:
+        sections.clear()
+        with sections:
+            for section in SECTIONS:
+                section(shell)
+
+    draw()

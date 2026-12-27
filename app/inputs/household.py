@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from app.layout import Shell
 
 ESTATE_NOTE = "The estate charge is currently off, so these values do not affect results."
-ADVANCED = "Advanced"
+ADVANCED = "Market assumptions (advanced)"
 
 CSS = """
 .hp-banner.hp-stale {
@@ -277,7 +277,7 @@ def render(shell: Shell) -> None:
 
     calendar = Calendar(CalendarMonth(*parse_start_month(config.household.start_month)))
     with box("hp-field"):
-        text("Start month (calendar month)", "hp-label")
+        text("Start month", "hp-label")
         text(month_label(calendar.start), "hp-fixed")
         text("Shared by every scenario. It cannot be changed in the app.", "hp-muted")
 

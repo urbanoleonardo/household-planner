@@ -124,7 +124,7 @@ def test_outputs_have_labels_and_bases(config: ConfigSet) -> None:
             assert output.basis is Basis.MIXED
         else:
             assert output.basis.value == OUTPUT_BASIS[key].value
-    assert "mixed basis" in BASIS_HEADINGS[Basis.MIXED]
+    assert "Mixed basis" in BASIS_HEADINGS[Basis.MIXED]
 
 
 def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:
@@ -133,7 +133,10 @@ def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:
 
     outputs = _run_first(replace(config, market=market))
 
-    assert outputs["p_under_85"].label == "Chance of LTV at or below 75.00% at remortgage"
+    assert (
+        outputs["p_under_85"].label
+        == "Chance loan-to-value is at or below 75.00% at the first remortgage"
+    )
 
 
 def test_house_budgets_use_check_months(config: ConfigSet) -> None:
@@ -148,7 +151,7 @@ def test_house_budgets_use_check_months(config: ConfigSet) -> None:
     outputs = _run_first(replace(config, household=replace(household, shared_events=events)))
 
     assert [outputs[key].check_month for key in BUDGETS] == [78, 90, 114]
-    assert outputs["age6_house"].label == "House budget in Jul 2036"
+    assert outputs["age6_house"].label == "Next-home budget in Jul 2036"
 
 
 def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
@@ -160,5 +163,5 @@ def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
 
     for key, output in outputs.items():
         assert (output.value is None) == (key in HOUSING), key
-    assert outputs["age6_house"].label == "House budget (check 1)"
+    assert outputs["age6_house"].label == "Next-home budget (check 1)"
     assert outputs["age6_house"].check_month is None

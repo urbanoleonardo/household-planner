@@ -215,7 +215,7 @@ class _EventForm(EditableForm):
         holder = box("hp-end")
         with holder:
             entry = ui.input().props("outlined dense type=month")
-            entry.props["aria-label"] = f"{definition.label} (calendar month)"
+            entry.props["aria-label"] = definition.label
             entry.mark(f"month:{'.'.join(map(str, path))}")
             entry.on_value_change(lambda e: self._enter_end(path, e.value or ""))
             until = ui.checkbox("Until the end", on_change=lambda e: self._toggle(path, e.value))

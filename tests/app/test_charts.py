@@ -18,7 +18,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.outputs import Basis
+from app.outputs import BUDGET_NOTE, Basis
 from app.results import charts
 from app.results.charts import Series
 from app.state import AppState
@@ -78,7 +78,7 @@ def test_house_budgets_use_calendar_months(runs: tuple[ScenarioResult, ...]) -> 
 
     assert budget.check_month == 72
     assert budget.check_date == "Jan 2036"
-    assert budget.label == "House budget in Jan 2036"
+    assert budget.label == "Next-home budget in Jan 2036"
 
 
 def test_formatting() -> None:
@@ -89,35 +89,6 @@ def test_formatting() -> None:
     assert charts.short_money(2_000_000) == "£2m"
     assert charts.short_money(-5_000) == "-£5k"
     assert charts.percent(3.5) == "3.50%"
-
-
-def test_wealth_title_gives_the_lead_over_the_next_best(
-    config: ConfigSet, runs: tuple[ScenarioResult, ...]
-) -> None:
-    """Check the lead, a tie, and a single scenario."""
-    a, b, c = charts.series_of(_state(config, runs))[:3]
-    a, b, c = _with(a, y10_p50=500_000), _with(b, y10_p50=800_000), _with(c, y10_p50=700_000)
-
-    assert charts.wealth_title([a, b, c]) == f"{b.name} leads {c.name} by £100k at the median"
-    assert "tie at the median" in charts.wealth_title([b, _with(c, y10_p50=800_000)])
-    assert charts.wealth_title([a]) == f"{a.name} reaches £500k at the median"
-
-
-def test_other_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
-    """Check the takeaway titles of the remaining charts."""
-    a, b = charts.series_of(_state(config, runs))[:2]
-    a = _with(a, y10_liq=300, y10_pen=100, crunch_pct=0, p_under_85=90, age6_house=600_000)
-    b = _with(b, y10_liq=100, y10_pen=300, crunch_pct=2.5, p_under_85=80, age6_house=400_000)
-
-    assert charts.split_title([a, b]) == f"{b.name} has the largest share in pension (75.00%)"
-    assert charts.house_title([a, b], (500_000, 700_000)).startswith("1 of 2 scenarios reach")
-    assert charts.house_title([a], (500_000, 700_000)).startswith("1 of 1 scenario reaches")
-    threshold = charts.percent(a.outputs["p_under_85"].threshold or 0)
-    assert charts.remortgage_title([a, b]) == (
-        f"LTV is at or below {threshold} at remortgage in at least 80.00% of paths"
-    )
-    assert charts.stress_title([a, b]) == f"Cash stress peaks at 2.50% of paths in {b.name}"
-    assert charts.stress_title([a]) == "No scenario shows cash stress"
 
 
 def test_wealth_chart_spans_p10_to_p90(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
@@ -227,7 +198,7 @@ def test_charts_render_and_target_is_editable(
             card = next(iter(user.find(marker=f"chart:{name}").elements))
             images = [e for e in card.descendants() if e.tag == "img"]
             assert images and images[0].props["src"].startswith("data:image/png")
-        await user.should_see("mixed basis")
+        await user.should_see(BUDGET_NOTE)
         await user.should_see("Pension (hatched)")
 
         low = next(iter(user.find(kind=ui.number, marker="target-low").elements))
@@ -244,7 +215,7 @@ def test_charts_render_and_target_is_editable(
             high.set_value(100_000)
         user.find(marker="target-apply").click()
         await user.should_see("Target range £0 to £100,000")
-        await user.should_see(f"{len(runs)} of {len(runs)} scenarios reach")
+        await user.should_see(f"{runs[0].name} reaches your £0 target")
         assert state.display_settings[charts.TARGET_KEY] == [0.0, 100_000.0]
 
     _visit(state, check)
@@ -261,7 +232,7 @@ def test_missing_housing_shows_empty_states(
         user.find(marker="target-apply")
 
     async def none(user: User, shell: Shell) -> None:
-        await user.should_see("No house budget to show")
+        await user.should_see("No next-home budget to show")
         await user.should_see("No remortgage results to show")
         await user.should_see("Add a housing event to a scenario to see this.")
 

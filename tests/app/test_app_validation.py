@@ -127,7 +127,7 @@ def test_unreadable_entry_blocks_run() -> None:
         user.find(marker="Shared setup").click()
         _set(user, "starting_balances.cash_gbp", "abc")
         user.find("Run simulation").click()
-        await user.should_see("Shared setup › Starting balances › Cash: Enter a number.")
+        await user.should_see("Shared setup › Starting balances › Emergency cash: Enter a number.")
         _set(user, "starting_balances.cash_gbp", "100")
         await user.should_not_see("Fix 1 problem before running:")
 

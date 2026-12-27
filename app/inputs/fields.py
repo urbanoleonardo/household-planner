@@ -22,6 +22,7 @@ class Kind(StrEnum):
 
     NUMBER = "number"
     RATE = "rate"
+    GROWTH = "growth"
     MONTH = "month"
     OFFSET = "offset"
     AGE = "age"
@@ -49,6 +50,8 @@ class FieldDef:
         visible: Whether the field applies, given the config object that holds it.
         items: Labels of the entries of a tuple field. `{n}` numbers any further entries.
         readonly: Whether the field is shown without editing.
+        subgroup: A collapsed group inside `group` that holds the field.
+        variation: Whether the field is a standard deviation.
     """
 
     label: str
@@ -62,6 +65,8 @@ class FieldDef:
     visible: Callable[[Any], bool] | None = None
     items: tuple[str, ...] = ("{n}",)
     readonly: bool = False
+    subgroup: str = ""
+    variation: bool = False
 
     def item_label(self, index: int) -> str:
         """Return the label of one entry of a tuple field."""
@@ -87,7 +92,11 @@ def _share(label: str, unit: str = "% of salary", **kw: Any) -> FieldDef:
 
 
 def _spread(label: str, unit: str = "% per year", **kw: Any) -> FieldDef:
-    return FieldDef(label, Kind.RATE, unit, low=0, **kw)
+    return FieldDef(label, Kind.RATE, unit, low=0, variation=True, **kw)
+
+
+def _growth(label: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.GROWTH, "% per year", **kw)
 
 
 def _count(label: str, unit: str = "months", **kw: Any) -> FieldDef:
@@ -122,7 +131,7 @@ def _choice(label: str, choices: Mapping[str, str], **kw: Any) -> FieldDef:
     return FieldDef(label, Kind.CHOICE, "choice", choices=tuple(choices.items()), **kw)
 
 
-_MEMBER = FieldDef("Member", Kind.MEMBER, "household member")
+_MEMBER = FieldDef("Person", Kind.MEMBER, "household member")
 
 
 def _section(label: str, **kw: Any) -> FieldDef:
@@ -130,6 +139,12 @@ def _section(label: str, **kw: Any) -> FieldDef:
 
 
 _BOUNDS = ("low", "high")
+SURPRISES = "Variation and surprises"
+VARIATION_NOTE = "A larger variation means a wider range of outcomes."
+QUIET_UNITS = frozenset(
+    {"text", "choice", "on or off", "calendar month", "household member", "month of each year"}
+)
+"""Units that add nothing to a field's label."""
 
 
 def _full(job: JobConfig) -> bool:
@@ -152,17 +167,21 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "pension_gbp": _money("Pension balance"),
         }
     },
-    config.LiquidBalances: {"": {"cash_gbp": _money("Cash"), "isa_gbp": _money("ISA")}},
+    config.LiquidBalances: {"": {"cash_gbp": _money("Emergency cash"), "isa_gbp": _money("ISA")}},
     config.SpendingConfig: {
         "": {
             "living_monthly_gbp": _monthly("Living costs"),
             "fixed_bills_monthly_gbp": _monthly("Fixed bills"),
             "discretionary_monthly_gbp": _monthly("Discretionary spending"),
             "living_floor_monthly_gbp": _monthly("Lowest living costs"),
-            "living_noise_std_gbp": _monthly("Living cost spread"),
-            "shock_annual_probability": _spread("Chance of a one-off cost"),
-            "shock_min_gbp": _money("Smallest one-off cost"),
-            "shock_max_gbp": _money("Largest one-off cost"),
+            "living_noise_std_gbp": _monthly(
+                "Monthly variation in living costs", subgroup=SURPRISES, variation=True
+            ),
+            "shock_annual_probability": _rate(
+                "Yearly chance of an unexpected cost", "%", low=0, subgroup=SURPRISES
+            ),
+            "shock_min_gbp": _money("Smallest one-off cost", subgroup=SURPRISES),
+            "shock_max_gbp": _money("Largest one-off cost", subgroup=SURPRISES),
         }
     },
     config.LoanConfig: {
@@ -176,10 +195,10 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     },
     config.EmergencyFundConfig: {
         "": {
-            "initial_target_gbp": _money("Initial target"),
+            "initial_target_gbp": _money("Emergency fund target"),
             "later_target_gbp": _money("Later target"),
             "switch_month": _month("Later target from", low=0),
-            "cash_stress_threshold_gbp": _money("Cash stress below"),
+            "cash_stress_threshold_gbp": _money("Warn when cash falls below"),
         }
     },
     config.EstateChargeSettings: {
@@ -197,7 +216,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     config.MarketPriors: {
         "Inflation": {
             "cpi_path": _rate("CPI inflation", items=("year {n}",)),
-            "cpi_std": _spread("CPI spread"),
+            "cpi_std": _spread("CPI variation"),
             "cpi_bounds": _rate("CPI limit", items=_BOUNDS),
             "rpi_wedge_pre_reform": _rate("RPI above CPI before reform"),
             "rpi_wedge_post_reform": _rate("RPI above CPI after reform"),
@@ -205,15 +224,15 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         },
         "Housing and mortgage": {
             "remortgage_valuation_mean": _factor("Home value at remortgage", "× purchase price"),
-            "remortgage_valuation_std": _factor("Home value spread", "× purchase price", low=0),
+            "remortgage_valuation_std": _factor(
+                "Home value variation", "× purchase price", low=0, variation=True
+            ),
             "remortgage_valuation_bounds": _factor(
                 "Home value limit", "× purchase price", items=_BOUNDS
             ),
-            "home_value_growth_mean": _factor("Yearly home value growth", "× previous year"),
-            "home_value_growth_std": _factor("Home value growth spread", "× previous year", low=0),
-            "home_value_growth_bounds": _factor(
-                "Home value growth limit", "× previous year", items=_BOUNDS
-            ),
+            "home_value_growth_mean": _growth("Yearly home value growth"),
+            "home_value_growth_std": _spread("Home value growth variation"),
+            "home_value_growth_bounds": _growth("Home value growth limit", items=_BOUNDS),
             "mortgage_rate_triangle": _rate(
                 "Remortgage rate", items=("low", "most likely", "high")
             ),
@@ -223,26 +242,32 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             ),
             "mortgage_rate_bounds": _rate("Remortgage rate limit", items=_BOUNDS),
             "min_remaining_term_months": _count("Shortest remaining term", above=0),
-            "ltv_report_threshold": _rate("Reported LTV threshold", "% LTV"),
+            "ltv_report_threshold": _rate("Loan-to-value level to report", "% of home value"),
         },
         "Cash savings": {
             "central_bank_rate_initial": _rate("Central bank rate"),
-            "cash_isa_tracker_spread": _rate("Cash ISA spread"),
+            "cash_isa_tracker_spread": _rate("Cash ISA rate relative to the bank rate"),
             "cash_isa_rate_floor": _rate("Lowest cash ISA rate"),
         },
         "Investments": {
             "isa_return_mean": _rate("ISA return"),
-            "isa_return_std": _spread("ISA return spread"),
-            "isa_tail_df": _count("ISA return tail shape", "degrees of freedom", above=2),
+            "isa_return_std": _spread("ISA return variation"),
+            "isa_tail_df": _count(
+                "ISA return tail shape (lower means more extreme months)",
+                "degrees of freedom",
+                above=2,
+            ),
             "isa_macro_loading": _factor("ISA response to the macro shock", "factor"),
             "pension_return_mean": _rate("Pension return"),
-            "pension_return_std": _spread("Pension return spread"),
+            "pension_return_std": _spread("Pension return variation"),
             "macro_correlation": _factor("Macro correlation", "correlation", low=-1, high=1),
         },
         "Pay and bills": {
-            "spillover_tax_rate": _share("Tax on bonus and RSUs", "%"),
+            "spillover_tax_rate": _share("Tax on bonus, RSUs, and excess pension", "%"),
             "rsu_value_multiplier_mean": _factor("RSU value at vesting", "× grant"),
-            "rsu_value_multiplier_std": _factor("RSU value spread", "× grant", low=0),
+            "rsu_value_multiplier_std": _factor(
+                "RSU value variation", "× grant", low=0, variation=True
+            ),
             "rsu_value_multiplier_bounds": _factor("RSU value limit", "× grant", items=_BOUNDS),
             "fixed_bills_cpi_multiplier": _factor("Bill growth", "× CPI"),
             "weeks_per_month": _factor("Weeks in a month", "weeks", above=0),
@@ -268,11 +293,11 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "member": _MEMBER,
             "base_salary_gbp": _money("Base salary", "£ per year"),
             "salary_growth_mean": _rate("Salary growth", visible=_full),
-            "salary_growth_std": _spread("Salary growth spread", visible=_full),
+            "salary_growth_std": _spread("Salary growth variation", visible=_full),
         },
         "Bonus": {
             "bonus_target_pct": _rate("Target bonus", "% of salary", low=0),
-            "bonus_std": _spread("Bonus spread", "% of salary"),
+            "bonus_std": _spread("Bonus variation", "% of salary"),
             "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0),
             "bonus_month_of_year": _yearly("Bonus paid in"),
             "bonus_net_share": _share(
@@ -286,15 +311,19 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         },
         "Income cap": {"income_cap": _section("Income cap", visible=_full)},
         "Parental leave": {"paid_parental_leave_weeks": _count("Fully paid leave", "weeks")},
-        "RSUs": {
+        "Share awards (RSUs)": {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),
             "rsu_vest_years": _count("Vesting period", "years", visible=_full),
-            "rsu_cliff_months": _count("Cliff", visible=_full),
+            "rsu_cliff_months": _count("Time before first vesting", visible=_full),
             "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0, visible=_full),
         },
         "Advanced": {
             "pay_rules": _choice(
-                "Pay rules", {"full": "Full", "flat_salary": "Flat salary (no growth or RSUs)"}
+                "Pay rules",
+                {
+                    "full": "Salary growth, bonus, and RSUs",
+                    "flat_salary": "Flat salary (no growth or RSUs)",
+                },
             )
         },
     },
@@ -315,7 +344,9 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "childcare_early_monthly_gbp": _monthly("Early fee"),
             "childcare_late_monthly_gbp": _monthly("Later fee"),
             "childcare_fee_change_age_months": _age("Later fee from age"),
-            "childcare_support_monthly_gbp": _monthly("Support while an income cap is on"),
+            "childcare_support_monthly_gbp": _monthly(
+                "Childcare support while an income cap applies"
+            ),
         },
         "Later costs and savings": {
             "after_childcare_monthly_gbp": _monthly("Costs after childcare"),
@@ -327,11 +358,11 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "": {
             "member": _MEMBER,
             "months": _count("Length"),
-            "unpaid_monthly_pay_gbp": _monthly("Pay after paid leave"),
+            "unpaid_monthly_pay_gbp": _monthly("Take-home pay after fully paid leave"),
         }
     },
     SpendingGoalConfig: {
-        "Spent each month, or saved toward a target": {
+        "Amount": {
             "kind": _choice(
                 "How the money is used",
                 {"outflow": "Spent each month", "reserve": "Saved toward a target"},
@@ -347,26 +378,26 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     RemortgageConfig: {
         "": {
             "offset_months": _offset("First remortgage"),
-            "ltv_pot_monthly_gbp": _monthly("Saving before remortgage"),
-            "target_ltv": _share("Target loan-to-value", "% LTV"),
+            "ltv_pot_monthly_gbp": _monthly("Monthly saving toward the remortgage paydown"),
+            "target_ltv": _share("Target loan-to-value", "% of home value"),
             "interval_months": _count("Refinance every", above=0),
             "ltv_mode": _choice(
                 "Lump-sum paydown",
                 {
-                    "lump_always": "Always pay down to the target",
-                    "lump_if_under_trigger": "Only if the paydown is small",
+                    "lump_always": "Use the remortgage savings and the ISA to pay down toward the target",
+                    "lump_if_under_trigger": "Use the remortgage savings only if the amount needed is within a limit",
                 },
             ),
             "lump_trigger_gbp": _money(
-                "Largest paydown", visible=lambda r: r.ltv_mode == "lump_if_under_trigger"
+                "Paydown limit", visible=lambda r: r.ltv_mode == "lump_if_under_trigger"
             ),
         }
     },
     HousingGoalConfig: {
         "": {
-            "max_monthly_mortgage_gbp": _monthly("Largest monthly payment"),
+            "max_monthly_mortgage_gbp": _monthly("Highest monthly payment for the next home"),
             "mortgage_term_months": _count("New mortgage term", above=0),
-            "contingency_gbp": _money("Cash held back"),
+            "contingency_gbp": _money("Extra savings kept aside"),
             "move_fees_gbp": _money("Moving fees"),
             "report_offsets_months": _offset("Budget check", items=("{n}",)),
         }
@@ -383,7 +414,7 @@ FIELDS: Mapping[type, Mapping[str, FieldDef]] = {
 }
 """The definition of each known field, by config dataclass and field name."""
 
-COLLAPSED_GROUPS = frozenset({"Estate charge", "RSUs", "Advanced"})
+COLLAPSED_GROUPS = frozenset({"Estate charge", "Share awards (RSUs)", "Advanced", SURPRISES})
 """Groups that start collapsed."""
 
 OTHER_GROUP = "Other settings"
@@ -408,7 +439,14 @@ MILESTONE_LABELS: Mapping[str, str] = {
 }
 """Labels of event milestones."""
 
-_WORDS = {"cpi": "CPI", "rpi": "RPI", "isa": "ISA", "ltv": "LTV", "rsu": "RSU", "id": "Id"}
+_WORDS = {
+    "cpi": "CPI",
+    "rpi": "RPI",
+    "isa": "ISA",
+    "ltv": "loan-to-value",
+    "rsu": "RSU",
+    "id": "Id",
+}
 _SUFFIXES: tuple[tuple[str, Kind, str], ...] = (
     ("_monthly_gbp", Kind.NUMBER, "£ per month"),
     ("_gbp", Kind.NUMBER, "£"),
