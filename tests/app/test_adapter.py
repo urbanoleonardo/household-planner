@@ -1,0 +1,164 @@
+"""Tests for the app's engine adapter and output labels."""
+
+import inspect
+import shutil
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import adapter
+from app.adapter import ScenarioResult, load_inputs, run_scenarios
+from app.outputs import BASIS_HEADINGS, Basis, Output
+from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigError, ConfigSet
+from household_planner.engine import run_10y_sim
+from household_planner.events.base import Timing, TimingReference
+from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+from household_planner.result import OUTPUT_BASIS, SimulationResult
+
+HOUSING = ("p_under_85", "pmt_p50", "age6_house", "age7_house", "age9_house")
+BUDGETS = ("age6_house", "age7_house", "age9_house")
+
+
+@pytest.fixture(scope="module")
+def config() -> ConfigSet:
+    """Return the synthetic example inputs."""
+    return load_inputs()
+
+
+def _names(config: ConfigSet) -> list[str]:
+    """Return the scenario names in config order."""
+    return [scenario.name for scenario in config.household.scenarios]
+
+
+def _run_first(config: ConfigSet) -> dict[str, Output]:
+    """Run the first scenario and return its outputs by key."""
+    (run,) = run_scenarios(config, _names(config)[:1], n_paths=10)
+    return {output.key: output for output in run.outputs}
+
+
+def test_load_inputs_defaults_to_examples(config: ConfigSet) -> None:
+    """Check that no folder loads the synthetic examples."""
+    assert config == load_inputs(DEFAULT_CONFIG_FOLDER)
+
+
+def test_load_inputs_reads_external_folder(tmp_path: Path, config: ConfigSet) -> None:
+    """Check that an external folder's household and market files are loaded."""
+    shutil.copy(DEFAULT_CONFIG_FOLDER / "example_household.yaml", tmp_path / "household.yaml")
+    market = (DEFAULT_CONFIG_FOLDER / "example_market.yaml").read_text(encoding="utf-8")
+    (tmp_path / "market.yaml").write_text(
+        market.replace("ltv_report_threshold: 0.8501", "ltv_report_threshold: 0.75"),
+        encoding="utf-8",
+    )
+
+    loaded = load_inputs(tmp_path)
+
+    assert loaded.household == config.household
+    assert loaded.market.ltv_report_threshold == 0.75
+
+
+def test_load_inputs_rejects_missing_folder(tmp_path: Path) -> None:
+    """Check that a missing folder raises a clear error."""
+    with pytest.raises(ConfigError, match="config folder not found"):
+        load_inputs(tmp_path / "missing")
+
+
+def test_results_equal_engine(config: ConfigSet) -> None:
+    """Check that chosen scenarios run in order and match `run_10y_sim`."""
+    scenarios = resolve_scenarios(config.household)
+    chosen = (scenarios[2], scenarios[0])
+
+    runs = list(run_scenarios(config, [s.name for s in chosen], n_paths=20, seed=7))
+
+    assert [run.name for run in runs] == [s.name for s in chosen]
+    for run, scenario in zip(runs, chosen, strict=True):
+        assert run.result == run_10y_sim(scenario, config.market, n_paths=20, seed=7)
+        for output in run.outputs:
+            assert output.value == getattr(run.result, output.key)
+
+
+def test_results_arrive_one_at_a_time(config: ConfigSet, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that each scenario runs only when its result is requested."""
+    calls: list[str] = []
+
+    def counting_run(scenario: ResolvedScenario, *args: Any, **kwargs: Any) -> SimulationResult:
+        calls.append(scenario.name)
+        return run_10y_sim(scenario, *args, **kwargs)
+
+    monkeypatch.setattr(adapter, "run_10y_sim", counting_run)
+    runs = run_scenarios(config, n_paths=5)
+    assert calls == []
+
+    first: ScenarioResult = next(runs)
+
+    assert calls == [first.name] == _names(config)[:1]
+    assert [run.name for run in runs] == _names(config)[1:]
+
+
+def test_defaults_match_engine() -> None:
+    """Check that the adapter's run defaults are the engine's."""
+    defaults = inspect.signature(run_10y_sim).parameters
+    assert adapter.DEFAULT_PATHS == defaults["n_paths"].default
+    assert adapter.DEFAULT_SEED == defaults["seed"].default
+    assert adapter.HORIZON_MONTHS == defaults["months"].default
+
+
+def test_unknown_or_repeated_scenarios_are_rejected(config: ConfigSet) -> None:
+    """Check that an unknown or repeated scenario name fails before any run."""
+    with pytest.raises(ConfigError, match="Unknown scenario"):
+        run_scenarios(config, ["Missing"])
+    with pytest.raises(ConfigError, match="only once"):
+        run_scenarios(config, _names(config)[:1] * 2)
+
+
+def test_outputs_have_labels_and_bases(config: ConfigSet) -> None:
+    """Check that every output has a generic label and a basis."""
+    outputs = _run_first(config)
+
+    assert set(outputs) == set(OUTPUT_BASIS)
+    for key, output in outputs.items():
+        assert output.label and key not in output.label
+        assert output.basis in BASIS_HEADINGS
+        if key in BUDGETS:
+            assert output.basis is Basis.MIXED
+        else:
+            assert output.basis.value == OUTPUT_BASIS[key].value
+    assert "mixed basis" in BASIS_HEADINGS[Basis.MIXED]
+
+
+def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:
+    """Check that the LTV label shows the configured threshold."""
+    market = replace(config.market, ltv_report_threshold=0.75)
+
+    outputs = _run_first(replace(config, market=market))
+
+    assert outputs["p_under_85"].label == "Chance of LTV at or below 75.00% at remortgage"
+
+
+def test_house_budgets_use_check_months(config: ConfigSet) -> None:
+    """Check that house budgets are labeled by their resolved check months."""
+    household = config.household
+    start = TimingReference("child_1", "start", -6)
+    events = tuple(
+        replace(event, timing=Timing(start, None)) if event.type == "housing" else event
+        for event in household.shared_events
+    )
+
+    outputs = _run_first(replace(config, household=replace(household, shared_events=events)))
+
+    assert [outputs[key].check_month for key in BUDGETS] == [78, 90, 114]
+    assert outputs["age6_house"].label == "House budget at month 78"
+
+
+def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
+    """Check that a scenario without housing has empty housing outputs."""
+    household = config.household
+    scenario = replace(household.scenarios[0], remove_events=("home",))
+
+    outputs = _run_first(replace(config, household=replace(household, scenarios=(scenario,))))
+
+    for key, output in outputs.items():
+        assert (output.value is None) == (key in HOUSING), key
+    assert outputs["age6_house"].label == "House budget (check 1)"
+    assert outputs["age6_house"].check_month is None
