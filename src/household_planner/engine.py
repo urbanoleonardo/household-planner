@@ -15,6 +15,7 @@ from household_planner.config import (
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import MonthContext, Phase, RunContext, event_error
+from household_planner.events.job import INCOME_CAP_ACTIVE, PARENTAL_LEAVE, LeaveFact
 from household_planner.events.legacy import built_events, legacy_events
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.base import Jurisdiction
@@ -88,9 +89,6 @@ def run_10y_sim(
     Raises:
         ValueError: If a house budget report month falls outside the simulated months.
     """
-    jobs = household.jobs
-    offer = {"offer_a": jobs.offer_a, "offer_b": jobs.offer_b}[scenario.offer_key]
-    partner = jobs.partner
     balances = household.starting_balances
     emergency = household.emergency_fund
     child = household.child
@@ -117,7 +115,6 @@ def run_10y_sim(
     isa = state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
     child_savings = state.declare_account("child_savings", Growth.ISA, liquid=False)
 
-    gross = np.full(n_paths, offer.base_salary_gbp)
     spending = Spending(
         household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
     )
@@ -129,7 +126,6 @@ def run_10y_sim(
     reserve = emergency.later_target_gbp + goal.contingency_gbp
     remort_m = mortgage.remortgage_month_offset
     leave_end = child.birth_month + child.parental_leave_months
-    paid_months = offer.paid_parental_leave_weeks / priors.weeks_per_month
 
     events = built_events(legacy_events(household, scenario), REGISTRY)
     view = resolve_scenario(events, months, scenario.name, state.members, REGISTRY)
@@ -169,11 +165,6 @@ def run_10y_sim(
             )
 
         timeline.step(Phase.PAY_GROWTH, context)
-        if m > 0 and m % 12 == 0:
-            gross *= 1.0 + draws.normal(
-                "job.salary_growth", offer.salary_growth_mean, offer.salary_growth_std
-            )
-
         timeline.step(Phase.FINANCING, context)
         if m >= remort_m and (m - remort_m) % remortgage.interval_months == 0:
             if m == remort_m:
@@ -216,88 +207,12 @@ def run_10y_sim(
                 ledger.reports["pmt_p50"] = float(np.percentile(loan.payment, 50))
 
         timeline.step(Phase.PLANS, context)
-        cap_active = scenario.use_ani_cap and (m < child.childcare_end_month)
-        ledger.facts["income_cap_active"] = cap_active
+        if child.birth_month <= m < leave_end:
+            ledger.facts[PARENTAL_LEAVE] = {
+                "primary": LeaveFact(m - child.birth_month, child.unpaid_leave_monthly_pay_gbp)
+            }
 
         timeline.step(Phase.INCOME, context)
-        rsu_vest_gbp = np.zeros(n_paths)
-        if (
-            offer.rsu_total_usd > 0
-            and offer.rsu_cliff_months <= m <= offer.rsu_vest_years * 12
-            and (m % 12 == 0)
-        ):
-            multiplier = np.clip(
-                draws.normal(
-                    "job.rsu", priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std
-                ),
-                *priors.rsu_value_multiplier_bounds,
-            )
-            rsu_vest_gbp = (
-                (offer.rsu_total_usd / offer.rsu_vest_years) * offer.usd_to_gbp * multiplier
-            )
-
-        bonus = (
-            np.clip(
-                draws.normal("job.bonus", offer.bonus_target_pct, offer.bonus_std),
-                0.0,
-                offer.bonus_max_pct,
-            )
-            if (offer.bonus_target_pct > 0 and m % 12 == offer.bonus_month_of_year)
-            else np.zeros(n_paths)
-        )
-        partner_bonus = (
-            np.clip(
-                draws.normal("job.bonus", partner.bonus_target_pct, partner.bonus_std),
-                0.0,
-                partner.bonus_max_pct,
-            )
-            if (m % 12 == partner.bonus_month_of_year)
-            else np.zeros(n_paths)
-        )
-
-        extra_sacrifice = (
-            np.maximum(0.0, gross * (1.0 - offer.employee_pension_pct) - scenario.ani_cap_gbp)
-            if cap_active
-            else np.zeros(n_paths)
-        )
-        net_yr, employee_yr = jur.net_pay(
-            gross, offer.employee_pension_pct, extra_sacrifice, offer.salary_sacrifice
-        )
-        partner_net_yr, partner_employee_yr = jur.net_pay(
-            np.full(n_paths, partner.base_salary_gbp),
-            partner.employee_pension_pct,
-            0.0,
-            partner.salary_sacrifice,
-        )
-
-        net_m = net_yr / 12.0
-        pension_raw_m = (employee_yr + gross * offer.employer_pension_pct) / 12.0
-        if child.birth_month <= m < leave_end and (m - child.birth_month) >= paid_months:
-            net_m = np.full(n_paths, child.unpaid_leave_monthly_pay_gbp)
-        if cap_active:
-            pension_raw_m += gross * bonus + rsu_vest_gbp
-        else:
-            net_m += (gross * bonus + rsu_vest_gbp) * (1.0 - priors.spillover_tax_rate)
-
-        aa_cap_mo = jur.annual_pension_allowance / 12.0
-        pension_spill_net = np.maximum(0.0, pension_raw_m - aa_cap_mo) * (
-            1.0 - priors.spillover_tax_rate
-        )
-        pension_m = np.minimum(pension_raw_m, aa_cap_mo)
-
-        partner_net_m = (
-            partner_net_yr / 12.0
-            + partner.base_salary_gbp * partner_bonus * jobs.partner_bonus_net_share
-        )
-        partner_pension_m = (
-            partner_employee_yr + partner.base_salary_gbp * partner.employer_pension_pct
-        ) / 12.0
-
-        ledger.add_income("primary", net_m)
-        ledger.add_income("partner", partner_net_m)
-        ledger.add_pension("primary", pension_m)
-        ledger.add_pension("partner", partner_pension_m)
-        ledger.add_spillover(pension_spill_net)
 
         ledger.add_outflow(Outflow.BILLS, spending.bills(m, inflation))
         ledger.add_outflow(Outflow.LIVING, spending.living(inflation))
@@ -313,7 +228,7 @@ def run_10y_sim(
                 else child.childcare_late_monthly_gbp
             )
             support = (
-                child.childcare_support_monthly_gbp if ledger.facts["income_cap_active"] else 0.0
+                child.childcare_support_monthly_gbp if ledger.facts.get(INCOME_CAP_ACTIVE) else 0.0
             )
             child_m = np.maximum(0.0, base_fee * cpi_cum - support)
         elif m >= child.childcare_end_month:
