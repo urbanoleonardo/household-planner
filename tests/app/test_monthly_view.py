@@ -74,23 +74,6 @@ def _view(key: str, values: dict[str, MonthlyMetric], reference: str = "A") -> V
     return View(metric, lines, reference, period, shaded)
 
 
-def _full(run: ScenarioResult) -> ScenarioResult:
-    """Return a run holding all 14 monthly metrics."""
-    bases = {"Home": OutputBasis.NOMINAL}
-    metrics: dict[str, MonthlyMetric] = {}
-    for key, metric in reversed(monthly.METRICS.items()):
-        basis = (
-            OutputBasis.PERCENTAGE
-            if key == "loan_to_value"
-            else bases.get(metric.group, OutputBasis.TODAYS_MONEY)
-        )
-        metrics[key] = _range(100, run.period.months, basis)
-    metrics["low_cash_share"] = MonthlyShare(
-        "risks", OutputBasis.SHARE_OF_FUTURES, (1.0,) * run.period.months
-    )
-    return replace(run, result=replace(run.result, monthly=metrics))
-
-
 def _options(picker: ui.element) -> dict[str, list[str]]:
     return {
         group.props["label"]: [o.text for o in group.descendants()]
@@ -113,7 +96,14 @@ def test_section_follows_the_wealth_chart() -> None:
 
 def test_all_fourteen_metrics_are_labeled(runs: tuple[ScenarioResult, ...]) -> None:
     """Check the labels, groups, and order of every metric."""
-    found = monthly.metrics_of([_full(runs[0])])
+    returned = runs[0].result.monthly or {}
+    assert set(returned) == set(monthly.METRICS)
+    reversed_run = replace(
+        runs[0], result=replace(runs[0].result, monthly=dict(reversed(returned.items())))
+    )
+    found = monthly.metrics_of([reversed_run])
+    for metric in found:
+        assert metric.group.lower().replace(" ", "_") == returned[metric.key].group
 
     assert [m.label for m in found] == [
         "Total wealth",
@@ -258,8 +248,7 @@ def test_switching_metrics_does_not_rerun(
     config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Check the picker, the basis, and that the choice survives a new reference."""
-    full = tuple(_full(run) for run in runs)
-    state = _state(config, full)
+    state = _state(config, runs)
     seen: list[View] = []
     monkeypatch.setattr(monthly, "EXACT_VALUES", [lambda shell, view: seen.append(view)])
 
@@ -285,13 +274,13 @@ def test_switching_metrics_does_not_rerun(
 
         reference = next(iter(user.find(kind=ui.select, marker="reference").elements))
         with user.client:
-            reference.set_value(full[1].name)
-        assert (seen[-1].metric.key, seen[-1].reference) == ("spending", full[1].name)
+            reference.set_value(runs[1].name)
+        assert (seen[-1].metric.key, seen[-1].reference) == ("spending", runs[1].name)
 
         user.find(marker="monthly-metric").trigger("change", "low_cash_share")
         await user.should_see("Chance cash has run low month by month · share of simulated futures")
         await user.should_see("below £3,000 by that month")
-        assert state.results is full
+        assert state.results is runs
 
     _visit(state, check)
 
