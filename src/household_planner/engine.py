@@ -9,6 +9,7 @@ from household_planner.draws import DrawSource
 from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.jurisdictions.uk import UKJurisdiction
+from household_planner.result import SimulationResult
 from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
 
 
@@ -21,7 +22,7 @@ def run_10y_sim(
     n_paths: int = 50_000,
     months: int = 120,
     seed: int = 2026,
-) -> dict[str, str | float]:
+) -> SimulationResult:
     """Simulate one scenario for a household.
 
     Args:
@@ -35,7 +36,7 @@ def run_10y_sim(
         seed: Seed for the random draws.
 
     Returns:
-        The scenario name and 12 summary outputs.
+        The scenario name and its 12 summary outputs.
 
     Raises:
         ValueError: If a house budget report month falls outside the simulated months.
@@ -353,18 +354,18 @@ def run_10y_sim(
     liq_real = (cash + cash_isa + isa + savings_pot) / cpi_cum
     pen_real = (pension + partner_pension) / cpi_cum
     tot_real = liq_real + pen_real
-    return {
-        "name": scenario.name,
-        "p_under_85": round(p_under_85, 1),
-        "pmt_p50": round(pmt_p50),
-        "y10_liq": round(float(np.percentile(liq_real, 50))),
-        "y10_pen": round(float(np.percentile(pen_real, 50))),
-        "y10_jisa": round(float(np.percentile(child_savings / cpi_cum, 50))),
-        "y10_p10": round(float(np.percentile(tot_real, 10))),
-        "y10_p50": round(float(np.percentile(tot_real, 50))),
-        "y10_p90": round(float(np.percentile(tot_real, 90))),
-        "crunch_pct": round(float(np.mean(cash_stress) * 100.0), 2),
-        "age6_house": round(snapshots[report_months[0]]),
-        "age7_house": round(snapshots[report_months[1]]),
-        "age9_house": round(snapshots[report_months[2]]),
-    }
+    return SimulationResult(
+        name=scenario.name,
+        p_under_85=round(p_under_85, 1),
+        pmt_p50=round(pmt_p50),
+        y10_liq=round(float(np.percentile(liq_real, 50))),
+        y10_pen=round(float(np.percentile(pen_real, 50))),
+        y10_jisa=round(float(np.percentile(child_savings / cpi_cum, 50))),
+        y10_p10=round(float(np.percentile(tot_real, 10))),
+        y10_p50=round(float(np.percentile(tot_real, 50))),
+        y10_p90=round(float(np.percentile(tot_real, 90))),
+        crunch_pct=round(float(np.mean(cash_stress) * 100.0), 2),
+        age6_house=round(snapshots[report_months[0]]),
+        age7_house=round(snapshots[report_months[1]]),
+        age9_house=round(snapshots[report_months[2]]),
+    )
