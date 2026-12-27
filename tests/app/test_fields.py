@@ -1,0 +1,180 @@
+"""Tests for the field definitions and form controls."""
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, fields, replace
+from typing import Any
+
+import pytest
+
+pytest.importorskip("nicegui")
+
+from nicegui.testing.user_simulation import user_simulation
+
+from app.inputs.fields import FIELDS, Kind, field_def, readable
+from app.inputs.form import Form
+from household_planner.calendar import Calendar, CalendarMonth
+from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
+from household_planner.events.scenario import load_scenarios
+
+SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
+MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+HOUSEHOLD = SCENARIOS[0].household
+CALENDAR = Calendar(CalendarMonth(2030, 3))
+
+
+def _event(kind: str) -> Any:
+    """Return the config of the first example event of a type."""
+    return next(event.config for event in SCENARIOS[0].events if event.type == kind)
+
+
+@pytest.mark.parametrize("cls", list(FIELDS))
+def test_every_config_field_is_defined(cls: type) -> None:
+    """Check that each known config dataclass has a definition for every field."""
+    assert set(FIELDS[cls]) == {f.name for f in fields(cls)}
+    for definition in FIELDS[cls].values():
+        assert definition.label
+        assert definition.unit or definition.kind is Kind.SECTION
+
+
+@dataclass(frozen=True)
+class _New:
+    travel_cost_gbp: float = 100.0
+    isa_bonus_pct: float = 0.05
+    enabled: bool = True
+
+
+@dataclass(frozen=True)
+class _Empty:
+    pass
+
+
+def test_undefined_fields_get_readable_definitions() -> None:
+    """Check that a field without a definition gets a label and unit."""
+    owner = _New()
+
+    cost = field_def(owner, "travel_cost_gbp")
+    assert (cost.label, cost.unit) == ("Travel cost", "£")
+    rate = field_def(owner, "isa_bonus_pct")
+    assert (rate.label, rate.kind) == ("ISA bonus", Kind.RATE)
+    assert field_def(owner, "enabled").kind is Kind.SWITCH
+    assert readable("some_value") == "Some value"
+
+
+def _form(value: Any, check: Callable[[Any, Any], None], **kwargs: Any) -> None:
+    """Render a form in a simulated browser and run a check on it."""
+    forms: list[Form] = []
+
+    async def visit() -> None:
+        def page() -> None:
+            forms.append(Form(value, CALENDAR, **kwargs))
+
+        async with user_simulation(page) as user:
+            await user.open("/")
+            with user:
+                check(user, forms[-1])
+
+    asyncio.run(visit())
+
+
+def _widget(user: Any, path: str) -> Any:
+    """Return the control of a field."""
+    return next(iter(user.find(marker=path).elements))
+
+
+def test_form_renders_every_example_config() -> None:
+    """Check that the example configs render without problems."""
+
+    def check(user: Any, form: Any) -> None:
+        assert form.problems == {}
+
+    for value in (HOUSEHOLD, MARKET, *(event.config for event in SCENARIOS[0].events)):
+        _form(value, check, members=HOUSEHOLD.members)
+
+
+def test_rates_are_entered_as_percentages() -> None:
+    """Check that rates show and accept percentages with two decimals."""
+    changes: list[Any] = []
+
+    def check(user: Any, form: Any) -> None:
+        widget = _widget(user, "initial_rate")
+        assert widget.value == "4.50"
+        widget.set_value("5.126")
+        assert form.value.initial_rate == 0.0513
+        assert changes[-1] is form.value
+
+    _form(HOUSEHOLD.mortgage, check, on_change=changes.append)
+
+
+def test_months_use_the_calendar() -> None:
+    """Check calendar months and the month of each simulation year."""
+
+    def household(user: Any, form: Any) -> None:
+        widget = _widget(user, "emergency_fund.switch_month")
+        assert widget.value == "2035-03"
+        widget.set_value("2031-01")
+        assert form.value.emergency_fund.switch_month == 10
+        reset = _widget(user, "estate_charge.annual_reset_month")
+        assert reset.options[0] == "March"
+        assert reset.options[reset.value] == "July"
+
+    def job(user: Any, form: Any) -> None:
+        bonus = _widget(user, "bonus_month_of_year")
+        assert bonus.options[bonus.value] == "June"
+
+    def housing(user: Any, form: Any) -> None:
+        widget = _widget(user, "remortgage.offset_months")
+        assert widget.value == "2033-03"
+        widget.set_value("2033-05")
+        assert form.value.remortgage.offset_months == 26
+
+    _form(HOUSEHOLD, household)
+    _form(_event("job"), job)
+    _form(_event("housing"), housing, event_start=12)
+
+
+def test_out_of_limit_values_are_flagged() -> None:
+    """Check that invalid entries are flagged beside their field."""
+
+    def check(user: Any, form: Any) -> None:
+        widget = _widget(user, "cash_gbp")
+        widget.set_value("-5")
+        assert form.problems == {("cash_gbp",): "Must be at least 0."}
+        widget.set_value("abc")
+        assert form.problems == {("cash_gbp",): "Enter a number."}
+        assert form.value.cash_gbp == -5
+        widget.set_value("100")
+        assert form.problems == {}
+        assert form.value.cash_gbp == 100.0
+
+    _form(HOUSEHOLD.starting_balances, check)
+
+
+def test_visibility_follows_the_values() -> None:
+    """Check that fields that do not apply are hidden."""
+    goal = replace(_event("spending_goal"), kind="outflow")
+
+    def check(user: Any, form: Any) -> None:
+        target = form._controls[("target_gbp",)]
+        assert not target.element.visible
+        _widget(user, "kind").set_value("reserve")
+        assert target.element.visible
+
+    _form(goal, check)
+
+
+def test_tuples_and_undefined_fields_render() -> None:
+    """Check that tuple entries and undefined fields get controls."""
+
+    def market(user: Any, form: Any) -> None:
+        _widget(user, "cpi_path.3").set_value("2")
+        assert form.value.cpi_path[3] == 0.02
+
+    def new(user: Any, form: Any) -> None:
+        assert user.find("Travel cost")
+        _widget(user, "travel_cost_gbp").set_value("50")
+        assert form.value.travel_cost_gbp == 50.0
+
+    _form(MARKET, market)
+    _form(_New(), new)
+    _form(_Empty(), lambda user, form: user.find("There are no settings to edit here."))
