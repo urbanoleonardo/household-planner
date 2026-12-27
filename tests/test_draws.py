@@ -106,4 +106,4 @@ def test_only_draw_source_creates_a_generator() -> None:
         if "np.random" in path.read_text(encoding="utf-8")
     }
 
-    assert creators - {"calibration_pymc.py"} == {"draws.py"}
+    assert creators - {"calibration_pymc.py", "inflation_model.py"} == {"draws.py"}

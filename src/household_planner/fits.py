@@ -223,7 +223,7 @@ class SavedFit:
         model: Id of the model that was fitted.
         data: The data series the fit used.
         seed: Seed of the fit.
-        diagnostics: Sampler diagnostics.
+        diagnostics: Sampler diagnostics, or `None` for a fit computed without a sampler.
         draws: Draws of each parameter in the engine's units. The first axis is the draw, and
             the same index across parameters is one joint set of parameters.
         evidence_strength: One of `EVIDENCE_STRENGTHS`.
@@ -235,7 +235,7 @@ class SavedFit:
     model: str
     data: tuple[DataSource, ...]
     seed: int
-    diagnostics: Diagnostics
+    diagnostics: Diagnostics | None
     draws: Mapping[str, np.ndarray]
     evidence_strength: str
     validation: tuple[ValidationResult, ...]
@@ -248,7 +248,11 @@ class SavedFit:
             model=_text(self.model, "model"),
             data=_items(self.data, "data", DataSource),
             seed=_integer(self.seed, "seed"),
-            diagnostics=_section(Diagnostics, self.diagnostics, "diagnostics"),
+            diagnostics=(
+                None
+                if self.diagnostics is None
+                else _section(Diagnostics, self.diagnostics, "diagnostics")
+            ),
             draws=_named(self.draws, "draws", _array),
             evidence_strength=_choice(
                 self.evidence_strength, "evidence_strength", EVIDENCE_STRENGTHS
