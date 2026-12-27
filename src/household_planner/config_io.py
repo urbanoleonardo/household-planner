@@ -1,0 +1,103 @@
+"""Conversion of config inputs to plain mappings and their export to YAML."""
+
+from __future__ import annotations
+
+from dataclasses import fields, is_dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    ConfigError,
+    ConfigSet,
+    EventHousehold,
+    MarketPriors,
+    event_household_from_mapping,
+    market_priors_from_mapping,
+)
+
+__all__ = [
+    "event_household_from_mapping",
+    "event_household_to_mapping",
+    "market_priors_from_mapping",
+    "market_priors_to_mapping",
+    "write_config_set",
+]
+
+REPOSITORY_ROOT = DEFAULT_CONFIG_FOLDER.parent
+
+
+def _to_plain(value: Any) -> Any:
+    """Convert a config value to the plain form that YAML loading produces."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _to_plain(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, tuple | list):
+        return [_to_plain(item) for item in value]
+    if value is None or isinstance(value, str | int | float):
+        return value
+    raise TypeError(f"Cannot export config value of type {type(value).__name__}.")
+
+
+def event_household_to_mapping(household: EventHousehold) -> dict[str, Any]:
+    """Convert household inputs to a plain mapping with the layout of a household file."""
+    raw: dict[str, Any] = {}
+    for f in fields(household):
+        value = _to_plain(getattr(household, f.name))
+        if f.name == "household":
+            raw.update(value)
+        else:
+            raw[f.name] = value
+    return raw
+
+
+def market_priors_to_mapping(market: MarketPriors) -> dict[str, Any]:
+    """Convert market assumptions to a plain mapping with the layout of a market file."""
+    return _to_plain(market)
+
+
+def _check_outside_repository(path: Path) -> None:
+    """Raise if a path lies inside the repository."""
+    if path.resolve().is_relative_to(REPOSITORY_ROOT):
+        raise ConfigError(
+            f"{path}: configs cannot be written inside the repository {REPOSITORY_ROOT}. "
+            "Choose a folder outside it."
+        )
+
+
+def write_config_set(config: ConfigSet, folder: str | Path) -> tuple[Path, Path]:
+    """Write a config set as `household.yaml` and `market.yaml` in a folder.
+
+    The folder is created if needed, and existing files with those names are replaced.
+
+    Args:
+        config: The household and market inputs to write.
+        folder: A folder outside the repository.
+
+    Returns:
+        The paths of the household and market files.
+
+    Raises:
+        ConfigError: If the folder or one of its files is inside the repository, or the folder
+            holds an `example_` file that would clash with the written one.
+    """
+    folder = Path(folder).expanduser()
+    _check_outside_repository(folder)
+    contents = {
+        "household": event_household_to_mapping(config.household),
+        "market": market_priors_to_mapping(config.market),
+    }
+    texts: dict[Path, str] = {}
+    for kind, content in contents.items():
+        path = folder / f"{kind}.yaml"
+        _check_outside_repository(path)
+        if (folder / f"example_{kind}.yaml").exists():
+            raise ConfigError(f"{folder}: remove example_{kind}.yaml before writing {kind}.yaml.")
+        texts[path] = yaml.safe_dump(content, sort_keys=False, allow_unicode=True)
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for path, text in texts.items():
+        path.write_text(text, encoding="utf-8")
+    household_path, market_path = texts
+    return household_path, market_path
