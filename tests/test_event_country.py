@@ -68,6 +68,8 @@ def test_unknown_jurisdiction_is_rejected() -> None:
         ((_country("a", 1, None),), "no country event covers month 0"),
         ((_country("a", 0, 6), _country("b", 8, None)), "no country event covers month 6"),
         ((_country("a", 0, 12),), "no country event covers month 12"),
+        ((_country("a", 0, 12), _country("b", 30, None)), "no country event covers month 12"),
+        ((_country("a", HORIZON, None),), "no country event covers month 0"),
         ((_country("a", 0, None), _country("b", 6, None)), "overlaps"),
     ],
 )
@@ -80,3 +82,16 @@ def test_country_must_cover_each_month_once(events: tuple[EventConfig, ...], mes
 def test_country_may_end_at_the_horizon() -> None:
     """Check that a country event ending at the horizon covers it."""
     assert len(_resolve(_country("a", 0, HORIZON)).events) == 1
+
+
+def test_country_gap_after_the_horizon_is_allowed() -> None:
+    """Check that a gap after the simulated months is accepted."""
+    view = _resolve(_country("a", 0, HORIZON), _country("b", HORIZON + 6, HORIZON + 12))
+
+    assert [event.id for event in view.events] == ["a", "b"]
+
+
+def test_country_after_the_horizon_is_still_validated() -> None:
+    """Check that a later country event still needs a known jurisdiction."""
+    with pytest.raises(ConfigError, match="event 'b', config.jurisdiction"):
+        _resolve(_country("a", 0, HORIZON), _country("b", HORIZON + 6, None, "fr"))

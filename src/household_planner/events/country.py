@@ -73,6 +73,8 @@ class CountryPrimitive:
         )
         covered = 0
         for country in countries:
+            if covered >= scenario.horizon:
+                return
             if country.timing.start > covered:
                 raise scenario.error(
                     country.id, "timing.start", f"no country event covers month {covered}."
