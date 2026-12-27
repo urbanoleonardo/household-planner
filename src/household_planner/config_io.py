@@ -41,7 +41,10 @@ def _to_plain(value: Any) -> Any:
 
 
 def event_household_to_mapping(household: EventHousehold) -> dict[str, Any]:
-    """Convert household inputs to a plain mapping with the layout of a household file."""
+    """Convert household inputs to a plain mapping with the layout of a household file.
+
+    A current-month start stays `current`, and the simulation length is always written.
+    """
     raw: dict[str, Any] = {}
     for f in fields(household):
         value = _to_plain(getattr(household, f.name))

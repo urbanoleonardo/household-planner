@@ -85,7 +85,7 @@ def run_10y_sim(
     jurisdiction: Jurisdiction | None = None,
     use_rpi_estate_charge: bool = False,
     n_paths: int = 50_000,
-    months: int = 120,
+    months: int | None = None,
     seed: int = 2026,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
@@ -96,7 +96,7 @@ def run_10y_sim(
         jurisdiction: Country rules that replace those of the scenario's `country` events.
         use_rpi_estate_charge: Whether to add the estate charge on top of fixed bills.
         n_paths: Number of simulated paths.
-        months: Number of months to simulate.
+        months: Number of months to simulate. Defaults to the scenario's simulation length.
         seed: Seed for the random draws.
 
     Returns:
@@ -106,6 +106,8 @@ def run_10y_sim(
         ConfigError: If a run setting or input is invalid, the scenario's events are invalid,
             or no country event is present.
     """
+    if months is None:
+        months = scenario.period.months
     _check_run(scenario.name, n_paths, months, seed)
     check_market_priors(priors, scenario=scenario.name)
     check_starting_household(scenario.household, "household", scenario.name)

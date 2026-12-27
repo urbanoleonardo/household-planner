@@ -126,7 +126,7 @@ def test_mapping_conversion_does_not_change_its_input() -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        lambda raw: raw.pop("start_month"),
+        lambda raw: raw.pop("members"),
         lambda raw: raw["mortgage"].update(initial_rate="high"),
         lambda raw: raw["scenarios"][0]["events"][0]["config"].pop("member"),
         lambda raw: raw["scenarios"][0].update(overrides=None),
