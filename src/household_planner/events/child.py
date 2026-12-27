@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
+from household_planner.config import NON_NEGATIVE, check_event_values
 from household_planner.events.base import (
     Claim,
     EventConfig,
@@ -130,8 +131,10 @@ class ChildPrimitive:
         )
 
     def validate(self, event: ResolvedEvent[ChildConfig], scenario: ScenarioView) -> None:
-        """Check the ages and the members on leave."""
+        """Check the ages, amounts, and members on leave."""
         config = event.config
+        amounts = {f.name: NON_NEGATIVE for f in fields(config) if f.name.endswith("_gbp")}
+        check_event_values(config, amounts, scenario.name, event.id)
         for key in AGES:
             if getattr(config, key) < 0:
                 raise scenario.error(event.id, f"config.{key}", "must be 0 or more.")
@@ -142,6 +145,13 @@ class ChildPrimitive:
                 "must be after childcare_start_age_months.",
             )
         for i, leave in enumerate(config.parental_leave):
+            check_event_values(
+                leave,
+                {"months": NON_NEGATIVE, "unpaid_monthly_pay_gbp": NON_NEGATIVE},
+                scenario.name,
+                event.id,
+                f"config.parental_leave[{i}]",
+            )
             if leave.member not in scenario.members:
                 raise scenario.error(
                     event.id,

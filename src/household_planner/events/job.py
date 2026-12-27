@@ -8,6 +8,14 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
+from household_planner.config import (
+    MONTH_OF_YEAR,
+    NON_NEGATIVE,
+    POSITIVE,
+    SHARE,
+    Rule,
+    check_event_values,
+)
 from household_planner.events.base import (
     Claim,
     EventConfig,
@@ -68,6 +76,23 @@ class JobConfig:
     income_cap: IncomeCap
     pay_rules: str
     bonus_net_share: float
+
+
+RULES: dict[str, Rule] = {
+    "base_salary_gbp": NON_NEGATIVE,
+    "salary_growth_std": NON_NEGATIVE,
+    "bonus_target_pct": NON_NEGATIVE,
+    "bonus_std": NON_NEGATIVE,
+    "bonus_max_pct": NON_NEGATIVE,
+    "bonus_month_of_year": MONTH_OF_YEAR,
+    "employee_pension_pct": SHARE,
+    "employer_pension_pct": SHARE,
+    "paid_parental_leave_weeks": NON_NEGATIVE,
+    "rsu_total_usd": NON_NEGATIVE,
+    "rsu_cliff_months": NON_NEGATIVE,
+    "usd_to_gbp": POSITIVE,
+    "bonus_net_share": SHARE,
+}
 
 
 @dataclass(frozen=True)
@@ -232,8 +257,18 @@ class JobPrimitive:
         return (Claim(f"job:{event.config.member}"),)
 
     def validate(self, event: ResolvedEvent[JobConfig], scenario: ScenarioView) -> None:
-        """Check the pay rules and an enabled income cap's end."""
+        """Check the job's values, its pay rules, and an enabled income cap's end."""
         config = event.config
+        rules = RULES | {"rsu_vest_years": POSITIVE if config.rsu_total_usd > 0 else NON_NEGATIVE}
+        check_event_values(config, rules, scenario.name, event.id)
+        if config.income_cap.enabled:
+            check_event_values(
+                config.income_cap,
+                {"cap_gbp": NON_NEGATIVE},
+                scenario.name,
+                event.id,
+                "config.income_cap",
+            )
         if config.pay_rules not in PAY_RULES:
             raise scenario.error(event.id, "config.pay_rules", "must be full or flat_salary.")
         if config.pay_rules == "flat_salary":

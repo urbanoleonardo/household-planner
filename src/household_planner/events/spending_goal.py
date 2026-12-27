@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
+from household_planner.config import NON_NEGATIVE, check_event_values
 from household_planner.events.base import (
     Claim,
     EventConfig,
@@ -76,8 +77,14 @@ class SpendingGoalPrimitive:
         return ()
 
     def validate(self, event: ResolvedEvent[SpendingGoalConfig], scenario: ScenarioView) -> None:
-        """Check the goal's kind and that an outflow has no target."""
+        """Check the goal's kind and amounts, and that an outflow has no target."""
         config = event.config
+        check_event_values(
+            config,
+            {"monthly_gbp": NON_NEGATIVE, "target_gbp": NON_NEGATIVE},
+            scenario.name,
+            event.id,
+        )
         if config.kind not in KINDS:
             raise scenario.error(event.id, "config.kind", "must be outflow or reserve.")
         if config.kind == "outflow" and config.target_gbp != 0.0:
