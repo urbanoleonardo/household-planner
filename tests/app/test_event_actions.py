@@ -1,0 +1,194 @@
+"""Tests for adding and removing life events and parental leave entries."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+
+import pytest
+
+pytest.importorskip("nicegui")
+
+from nicegui.testing.user import User
+from nicegui.testing.user_simulation import user_simulation
+
+from app.adapter import load_inputs
+from app.edits import add_scenario
+from app.inputs import events
+from app.inputs.validation import check
+from app.layout import Shell
+from app.state import AppState
+from household_planner.config import ConfigSet
+from household_planner.events import REGISTRY
+from household_planner.events.base import TimingReference
+
+CONFIG = load_inputs()
+HOUSEHOLD = CONFIG.household
+FIRST = HOUSEHOLD.scenarios[0].name
+
+
+def _visit(check_: Callable[[User, Shell], Awaitable[None]], config: ConfigSet = CONFIG) -> None:
+    shells: list[Shell] = []
+    state = AppState(config, "Example", n_paths=5)
+
+    async def visit() -> None:
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
+            await user.open("/")
+            await check_(user, shells[-1])
+
+    asyncio.run(visit())
+
+
+def _empty() -> ConfigSet:
+    """Return the example with renamed people and no events."""
+    people = tuple(replace(m, id=f"person_{i}") for i, m in enumerate(HOUSEHOLD.household.members))
+    household = replace(
+        HOUSEHOLD,
+        household=replace(HOUSEHOLD.household, members=people),
+        shared_events=(),
+        scenarios=tuple(replace(s, events=(), remove_events=()) for s in HOUSEHOLD.scenarios),
+    )
+    return replace(CONFIG, household=household)
+
+
+def test_new_events_start_from_existing_ones() -> None:
+    """Check that a new event copies an existing event of its type under a new id."""
+    assert set(events.event_types()) == set(REGISTRY.config_types())
+    assert events.event_types()[:2] == ("job", "child")
+    goal = next(e for e in HOUSEHOLD.shared_events if e.type == "spending_goal")
+    new = events.new_event(HOUSEHOLD, FIRST, "spending_goal")
+    assert new.config == goal.config and new.timing == goal.timing
+    assert new.id == "spending_goal_1" and new.name == "New spending goal"
+    added = events.add_event(HOUSEHOLD, FIRST, new)
+    again = events.new_event(added, FIRST, "spending_goal")
+    assert again.id == "spending_goal_2" and again.name == "New spending goal 2"
+    assert events.new_event(HOUSEHOLD, FIRST, "child", frozenset({"child_2"})).id == "child_3"
+
+
+def test_new_events_fall_back_to_the_example_with_mapped_people() -> None:
+    """Check that an empty household gets example events for its own people."""
+    household = _empty().household
+    job = events.new_event(household, None, "job")
+    assert job.config.member == "person_0"
+    linked = next(e for e in HOUSEHOLD.scenarios[0].events if e.type == "job")
+    only = replace(household, scenarios=(replace(household.scenarios[0], events=(linked,)),))
+    copied = events.new_event(only, None, "job")
+    assert not isinstance(copied.config.income_cap.end, TimingReference)
+    household = events.add_event(household, None, job)
+    assert events.new_event(household, FIRST, "job").config.member == "person_1"
+    child = events.new_event(household, None, "child")
+    assert [leave.member for leave in child.config.parental_leave] == ["person_0"]
+    for kind in ("country", "child", "housing", "spending_goal"):
+        household = events.add_event(household, None, events.new_event(household, None, kind))
+    assert check(replace(CONFIG, household=household), [FIRST]) == []
+
+
+def test_housing_is_offered_once() -> None:
+    """Check that housing is unavailable once the scenario has one."""
+    assert events.unavailable(HOUSEHOLD, FIRST, "housing")
+    assert events.unavailable(HOUSEHOLD, None, "housing")
+    assert events.unavailable(HOUSEHOLD, FIRST, "job") is None
+    assert events.unavailable(_empty().household, FIRST, "housing") is None
+
+
+def test_removing_events_finds_links_and_clears_changes() -> None:
+    """Check that linked events are named and a removed shared event leaves no changes."""
+    assert events.dependents(HOUSEHOLD, None, "child_1")
+    assert events.dependents(HOUSEHOLD, None, "holiday") == []
+    child = next(e for e in HOUSEHOLD.shared_events if e.id == "child_1")
+    first, second, *rest = HOUSEHOLD.scenarios
+    changed = replace(
+        HOUSEHOLD,
+        scenarios=(
+            replace(first, events=(*first.events, child)),
+            replace(second, remove_events=("child_1",)),
+            *rest,
+        ),
+    )
+    removed = events.remove_event(changed, None, "child_1")
+    assert all(e.id != "child_1" for e in removed.shared_events)
+    assert all(e.id != "child_1" for s in removed.scenarios for e in s.events)
+    assert removed.scenarios[1].remove_events == ()
+
+
+def test_add_event_opens_the_editor() -> None:
+    """Check that Add event lists the types, disables housing, and opens the new event."""
+
+    async def visit(user: User, shell: Shell) -> None:
+        user.find(marker="add-event").click()
+        await user.should_see("Add a life event")
+        housing = next(iter(user.find(marker="add:housing").elements))
+        assert "disabled" in housing.props
+        user.find(marker="add:spending_goal").click()
+        await user.should_see("New spending goal")
+        user.find(marker="close-editor")
+        assert shell.state.config.household.scenarios[0].events[-1].id == "spending_goal_1"
+        assert shell.state.edited
+        user.find(marker="editor-reset-all").click()
+        assert shell.state.config == CONFIG
+
+    _visit(visit)
+
+
+def test_empty_timeline_offers_add_event() -> None:
+    """Check that an empty timeline can be filled from the app."""
+
+    async def visit(user: User, shell: Shell) -> None:
+        await user.should_see("Use Add event to add a country and a job.")
+        user.find(marker="add-event").click()
+        user.find(marker="add:country").click()
+        await user.should_see("New country")
+
+    _visit(visit, _empty())
+
+
+def test_delete_warns_about_links() -> None:
+    """Check that deleting a linked event warns and that shared events stay read-only."""
+
+    async def visit(user: User, shell: Shell) -> None:
+        user.find(marker="event:child_1").click()
+        await user.should_not_see("Delete event")
+        with user:
+            shell.select(None)
+        user.find(marker="event:child_1").click()
+        user.find(marker="remove-event").click()
+        await user.should_see("linked to this event")
+        user.find(marker="confirm-remove-event").click()
+        assert all(e.id != "child_1" for e in shell.state.config.household.shared_events)
+        assert check(shell.state.config, [FIRST])
+
+    _visit(visit)
+
+
+def test_parental_leave_entries() -> None:
+    """Check adding and removing parental leave entries."""
+
+    def leaves(shell: Shell) -> tuple:
+        child = next(e for e in shell.state.config.household.shared_events if e.id == "child_1")
+        return child.config.parental_leave
+
+    async def visit(user: User, shell: Shell) -> None:
+        with user:
+            shell.select(None)
+        user.find(marker="event:child_1").click()
+        user.find(marker="add-leave").click()
+        assert [leave.member for leave in leaves(shell)] == ["primary", "partner"]
+        await user.should_see("Everyone already has leave.")
+        user.find(marker="remove-leave:0").click()
+        assert [leave.member for leave in leaves(shell)] == ["partner"]
+        user.find(marker="remove-leave:0").click()
+        assert leaves(shell) == ()
+        user.find(marker="add-leave").click()
+        assert leaves(shell)[0].member == "primary"
+        user.find(marker="remove-leave:0").click()
+        user.find(marker="restore-leave").click()
+        assert shell.state.config == CONFIG
+
+    _visit(visit)
+
+
+def test_blank_scenario_takes_events() -> None:
+    """Check that a blank scenario can gain its own event."""
+    scenarios, name = add_scenario(HOUSEHOLD.scenarios)
+    household = replace(HOUSEHOLD, scenarios=scenarios)
+    added = events.add_event(household, name, events.new_event(household, name, "job"))
+    assert len(added.scenarios[-1].events) == 1

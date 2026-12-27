@@ -429,6 +429,18 @@ HIDDEN_VALUES: Mapping[tuple[type, str], Any] = {
 END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
 """Month fields that mark the first inactive month and may stay open."""
 
+EVENT_TYPES: Mapping[str, str] = {
+    "job": "One person's employment: pay, bonus, pension, and income cap.",
+    "child": "Birth, parental leave, childcare, and child savings.",
+    "spending_goal": "A monthly amount spent on a goal or saved toward a target.",
+    "housing": "Remortgaging and the budget for a future home.",
+    "country": "The tax and pension rules in force.",
+}
+"""Descriptions of the event types offered by Add event, in display order."""
+
+SINGLE_EVENT_TYPES = frozenset({"housing"})
+"""Event types a scenario can hold only once."""
+
 MILESTONE_LABELS: Mapping[str, str] = {
     "start": "Starts",
     "end": "Ends",
