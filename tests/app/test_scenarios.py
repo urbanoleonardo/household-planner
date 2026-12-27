@@ -17,6 +17,7 @@ from app.inputs.validation import check
 from app.layout import Shell
 from app.results.compare import REFERENCE_KEY
 from app.state import AppState
+from household_planner.events.base import TimingReference
 
 CONFIG = load_inputs()
 SCENARIOS = CONFIG.household.scenarios
@@ -183,6 +184,7 @@ def test_delete_asks_and_marks_results_stale() -> None:
 
 def test_horizon_message_reads_well() -> None:
     """Check the wording for a start outside the simulation."""
-    broken = replace_at(CONFIG, ("household", "shared_events", 3, "timing", "start"), 200)
+    start = TimingReference("country", "start", -1)
+    broken = replace_at(CONFIG, ("household", "shared_events", 3, "timing", "start"), start)
     (problem,) = check(broken, (FIRST,), CONFIG)
     assert problem.message.endswith("is outside the simulation.")

@@ -2,6 +2,7 @@
 
 import dataclasses
 import math
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,7 @@ from household_planner.config import (
     load_market_priors,
 )
 from household_planner.engine import run_10y_sim
+from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.result import SimulationResult
 
@@ -60,12 +62,53 @@ def test_engine_is_deterministic() -> None:
     assert first == second
 
 
-def test_engine_rejects_events_outside_horizon() -> None:
-    """Check that events beyond the simulated months raise a located error."""
-    with pytest.raises(ConfigError, match="outside the horizon") as caught:
-        run_10y_sim(SCENARIOS[0], MARKET, n_paths=5, months=12)
+@pytest.mark.parametrize("months", [1, 12, 240])
+@pytest.mark.parametrize("index", range(4))
+def test_engine_runs_other_lengths(index: int, months: int) -> None:
+    """Check that each example scenario runs for short and long simulations."""
+    result = run_10y_sim(SCENARIOS[index], MARKET, n_paths=10, months=months)
 
-    assert caught.value.scenario == SCENARIOS[0].name
+    assert math.isfinite(result.y10_p50)
+    assert (result.p_under_85 is None) == (months < 240)
+
+
+def _later(event: EventConfig[Any], start: int) -> EventConfig[Any]:
+    """Return a copy of an event that starts in a later month."""
+    return dataclasses.replace(event, id=f"late_{event.id}", timing=Timing(start, None))
+
+
+def test_events_after_the_horizon_change_no_output() -> None:
+    """Check that events starting after the simulated months leave every output unchanged."""
+    months = 24
+    scenario = SCENARIOS[0]
+    events = tuple(
+        dataclasses.replace(e, timing=Timing(e.timing.start, months))
+        if e.type in ("job", "country")
+        else e
+        for e in scenario.events
+        if e.type != "housing"
+    )
+    base = dataclasses.replace(scenario, events=events)
+    late = tuple(_later(e, months) for e in scenario.events)
+    extended = dataclasses.replace(scenario, events=(*events, *late))
+
+    assert run_10y_sim(extended, MARKET, n_paths=20, months=months) == run_10y_sim(
+        base, MARKET, n_paths=20, months=months
+    )
+
+
+def test_events_after_the_horizon_are_validated() -> None:
+    """Check that an invalid event after the simulated months is still rejected."""
+    scenario = SCENARIOS[0]
+    goal = next(e for e in scenario.events if e.type == "spending_goal")
+    late = _later(goal, 200)
+    late = dataclasses.replace(late, config=dataclasses.replace(goal.config, monthly_gbp=-1.0))
+
+    with pytest.raises(ConfigError) as caught:
+        run_10y_sim(
+            dataclasses.replace(scenario, events=(*scenario.events, late)), MARKET, n_paths=5
+        )
+    assert (caught.value.scenario, caught.value.event_id) == (scenario.name, late.id)
 
 
 def test_engine_requires_a_country_event() -> None:

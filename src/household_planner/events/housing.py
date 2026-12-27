@@ -262,10 +262,8 @@ class HousingPrimitive:
         ]
         for key, offset, what in checks:
             month = event.timing.start + offset
-            if not (event.timing.is_active(month) and month < scenario.horizon):
-                raise scenario.error(
-                    event.id, key, f"{what} must fall within the event and the horizon."
-                )
+            if not event.timing.is_active(month):
+                raise scenario.error(event.id, key, f"{what} must fall within the event.")
 
     def bind(self, event: ResolvedEvent[HousingConfig], run: RunContext) -> HousingInstance:
         """Declare the LTV pot."""

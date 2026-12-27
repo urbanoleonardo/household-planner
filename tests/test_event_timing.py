@@ -217,11 +217,34 @@ def test_invalid_references_are_rejected(reference: TimingReference, message: st
     assert "event 'job', config.income_cap.end" in str(error.value)
 
 
-@pytest.mark.parametrize("start", [-1, HORIZON, _ref("child_1", "childcare_end", 48)])
-def test_out_of_range_starts_are_rejected(start: Month) -> None:
-    """Check that a start must fall within the horizon."""
+@pytest.mark.parametrize("start", [-1, _ref("child_1", "start", -13)])
+def test_starts_before_month_zero_are_rejected(start: Month) -> None:
+    """Check that a start must not fall before the simulation."""
     with pytest.raises(TimingError, match="timing.start: month .* outside the horizon"):
         _resolve(_child(), _event("job", start=start))
+
+
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [(HORIZON, HORIZON), (HORIZON + 60, HORIZON + 60), (_ref("child_1", "childcare_end", 48), 120)],
+)
+def test_starts_after_the_horizon_are_accepted(start: Month, expected: int) -> None:
+    """Check that an event may start at or after the horizon."""
+    _, job = _resolve(_child(), _event("job", start=start)).events
+
+    assert job.timing.start == expected
+
+
+def test_links_to_events_after_the_horizon_resolve() -> None:
+    """Check that references to milestones of a later event still resolve."""
+    late = _event("late", start=HORIZON + 12, end=HORIZON + 24, milestones={"mid": 6})
+    linked = _event("linked", start=0, end=_ref("late", "mid", -20))
+
+    resolved = _resolve(linked, late)
+
+    assert resolved.events[0].timing.end == HORIZON - 2
+    assert resolved.events[1].timing.milestones["mid"] == HORIZON + 18
+    assert resolved.resolve_month(_ref("late", "end"), "linked", "config.cap_end") == 144
 
 
 @pytest.mark.parametrize("end", [10, 4, _ref("job", "start")])

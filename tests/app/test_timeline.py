@@ -111,6 +111,6 @@ def test_empty_timeline_says_what_to_do() -> None:
 
 def test_invalid_timing_is_reported() -> None:
     """Check that timing the engine cannot resolve is reported."""
-    broken = replace(_shared("holiday"), timing=Timing(500, None))
+    broken = replace(_shared("holiday"), timing=Timing(5, 3))
 
     _see(_with_scenario(events=(*FIRST.events, broken)), "The timeline cannot be shown")

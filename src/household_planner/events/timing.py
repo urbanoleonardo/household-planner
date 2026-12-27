@@ -137,8 +137,8 @@ class ResolvedEvents:
 def _check_range(
     resolver: _Resolver, event_id: str, start: int, end: int | None, horizon: int
 ) -> None:
-    """Raise if the start is outside the horizon or the end is not after the start."""
-    if not 0 <= start < horizon:
+    """Raise if the start is before month 0 or the end is not after the start."""
+    if start < 0:
         raise resolver.error(
             event_id, "timing.start", f"month {start} is outside the horizon 0 to {horizon - 1}."
         )
@@ -158,7 +158,7 @@ def resolve_timing(
 
     Args:
         events: The scenario's events in order.
-        horizon: Number of simulated months.
+        horizon: Number of simulated months. Events may start after it.
         scenario_name: Name of the scenario, used in errors.
         milestones: Returns each event's milestones as offsets from its start.
 
@@ -167,7 +167,7 @@ def resolve_timing(
 
     Raises:
         TimingError: If an id repeats, a reference is missing, cyclic, or points to an
-            open-ended end, a start is outside the horizon, or an end is not after its start.
+            open-ended end, a start is before month 0, or an end is not after its start.
     """
     resolver = _Resolver(events, scenario_name, milestones)
     resolved = []

@@ -131,7 +131,17 @@ def test_only_one_housing_event_is_allowed() -> None:
     ("event", "message"),
     [
         (_housing(end=100), "report months"),
-        (_housing(start=20), "report months"),
+        (_housing(end=20), "the remortgage"),
+        (_housing(start=HORIZON, end=HORIZON + 100), "report months"),
+        (
+            _housing(
+                config=dataclasses.replace(
+                    HOUSING,
+                    goal=dataclasses.replace(HOUSING.goal, report_offsets_months=(-1, 84, 108)),
+                )
+            ),
+            "report months",
+        ),
         (
             _housing(
                 config=dataclasses.replace(
@@ -154,6 +164,36 @@ def test_invalid_housing_is_rejected(event: EventConfig, message: str) -> None:
     """Check that out-of-range months and invalid settings are rejected."""
     with pytest.raises(ConfigError, match=message):
         _resolve(event)
+
+
+@pytest.mark.parametrize("start", [20, HORIZON, HORIZON + 12])
+def test_housing_months_may_fall_after_the_horizon(start: int) -> None:
+    """Check that the remortgage and budget checks may fall after the horizon."""
+    (event,) = _resolve(_housing(start=start)).events
+
+    assert event.timing.milestones["remortgage"] == start + 24
+
+
+@pytest.mark.parametrize(
+    ("months", "present"),
+    [
+        (24, ()),
+        (25, ("p_under_85", "pmt_p50")),
+        (85, ("p_under_85", "pmt_p50", "age6_house", "age7_house")),
+    ],
+)
+def test_housing_outputs_after_the_horizon_are_empty(months: int, present: tuple[str, ...]) -> None:
+    """Check that only housing outputs whose month is simulated are filled."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    events = (*[e for e in scenario.events if e.type != "housing"], _housing())
+
+    result = engine.run_10y_sim(
+        dataclasses.replace(scenario, events=events), market, n_paths=N_PATHS, months=months
+    )
+
+    for name in ("p_under_85", "pmt_p50", *HOUSE_REPORTS):
+        assert (getattr(result, name) is not None) == (name in present), name
 
 
 def test_without_housing_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
