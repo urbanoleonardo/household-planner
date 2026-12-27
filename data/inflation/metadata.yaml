@@ -1,0 +1,103 @@
+# Public ONS consumer price index series for the inflation pilot.
+# Each CSV holds the monthly index values exactly as published.
+# CDKO keeps its monthly values. Its annual values before 1947 are not stored.
+series:
+  D7BT:
+    name: CPI
+    title: "CPI INDEX 00: ALL ITEMS 2015=100"
+    file: d7bt.csv
+    unit: "Index, base year = 100"
+    frequency: monthly
+    source:
+      publisher: Office for National Statistics
+      dataset: MM23
+      series_id: D7BT
+      url: https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/d7bt/mm23
+    period:
+      start: "1988-01"
+      end: "2026-11"
+    observations: 467
+    release_date: "2026-12-16"
+    retrieval_date: "2026-12-27"
+    version: MM23-D7BT-2026-12-16
+    sha256: 7b67e57bf3bdabf173871555fb63619f63fc226c9b0d3436abeeaf365c762ae9
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: "Source: Office for National Statistics. © Crown copyright 2026."
+    note: "Index, 2015 = 100"
+  CHAW:
+    name: RPI
+    title: "RPI All Items Index: Jan 1987=100"
+    file: chaw.csv
+    unit: "Index, base year = 100"
+    frequency: monthly
+    source:
+      publisher: Office for National Statistics
+      dataset: MM23
+      series_id: CHAW
+      url: https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/chaw/mm23
+    period:
+      start: "1987-01"
+      end: "2026-11"
+    observations: 479
+    release_date: "2026-12-16"
+    retrieval_date: "2026-12-27"
+    version: MM23-CHAW-2026-12-16
+    sha256: 2d742c7c4a0228d4fed70b676f5523d20112003a3c2d90a77d972a6c40da9b8a
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: "Source: Office for National Statistics. © Crown copyright 2026."
+    note: "Not a National Statistic. Index, 1987 = 100"
+  L522:
+    name: CPIH
+    title: "CPIH INDEX 00: ALL ITEMS 2015=100"
+    file: l522.csv
+    unit: "Index, base year = 100"
+    frequency: monthly
+    source:
+      publisher: Office for National Statistics
+      dataset: MM23
+      series_id: L522
+      url: https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/l522/mm23
+    period:
+      start: "1988-01"
+      end: "2026-11"
+    observations: 467
+    release_date: "2026-12-16"
+    retrieval_date: "2026-12-27"
+    version: MM23-L522-2026-12-16
+    sha256: 48bea504e2dec04aaa215b3c4ed7536db5006d11b289443fe77a0a5e29c1531f
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: "Source: Office for National Statistics. © Crown copyright 2026."
+    note: "Index, 2015 = 100"
+  CDKO:
+    name: Long-run RPI
+    title: "Retail Prices Index: Long run series: 1800 to 2024: Jan 1974=100"
+    file: cdko.csv
+    unit: "Index, base year = 100"
+    frequency: monthly
+    source:
+      publisher: Office for National Statistics
+      dataset: MM23
+      series_id: CDKO
+      url: https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/cdko/mm23
+    period:
+      start: "1947-06"
+      end: "2026-11"
+    observations: 954
+    release_date: "2026-12-16"
+    retrieval_date: "2026-12-27"
+    version: MM23-CDKO-2026-12-16
+    sha256: 6604fd9667badf1451cc8a8af09f6d656442357716ea097c87913637fc455484
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: "Source: Office for National Statistics. © Crown copyright 2026."
