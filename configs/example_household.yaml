@@ -200,3 +200,36 @@ housing:
     move_fees_gbp: 8000.0
     # Three months at which the house budget is reported.
     budget_report_months: [72, 84, 108]
+
+# Scenarios to simulate and compare. Each scenario has the same keys.
+scenarios:
+  - # Label shown for this scenario. Each name must be unique.
+    name: Offer A with income cap
+    # Job to take: offer_a or offer_b.
+    offer_key: offer_a
+    # Whether to pay extra into the pension to keep income at or below ani_cap_gbp until
+    # childcare ends.
+    use_ani_cap: true
+    ani_cap_gbp: 70000.0
+    # Remortgage lump sum: lump_always always pays down to the target LTV, and
+    # lump_if_under_trigger pays only when the amount needed is at most lump_trigger_gbp.
+    ltv_mode: lump_if_under_trigger
+    lump_trigger_gbp: 8000.0
+  - name: Offer A without income cap
+    offer_key: offer_a
+    use_ani_cap: false
+    ani_cap_gbp: 70000.0
+    ltv_mode: lump_if_under_trigger
+    lump_trigger_gbp: 8000.0
+  - name: Offer B with income cap
+    offer_key: offer_b
+    use_ani_cap: true
+    ani_cap_gbp: 70000.0
+    ltv_mode: lump_if_under_trigger
+    lump_trigger_gbp: 8000.0
+  - name: Offer B without income cap
+    offer_key: offer_b
+    use_ani_cap: false
+    ani_cap_gbp: 70000.0
+    ltv_mode: lump_if_under_trigger
+    lump_trigger_gbp: 8000.0

@@ -10,6 +10,8 @@ from typing import Any, get_args, get_origin, get_type_hints
 
 import yaml
 
+DEFAULT_CONFIG_FOLDER = Path(__file__).resolve().parents[2] / "configs"
+
 
 class ConfigError(ValueError):
     """Raised when a config file is incomplete or malformed."""
@@ -204,6 +206,18 @@ class HousingConfig:
 
 
 @dataclass(frozen=True)
+class ScenarioConfig:
+    """One scenario to simulate for a household."""
+
+    name: str
+    offer_key: str
+    use_ani_cap: bool
+    ani_cap_gbp: float
+    ltv_mode: str
+    lump_trigger_gbp: float
+
+
+@dataclass(frozen=True)
 class HouseholdConfig:
     """All inputs read from one household file."""
 
@@ -216,6 +230,15 @@ class HouseholdConfig:
     savings_pot: SavingsPotConfig
     child: ChildConfig
     housing: HousingConfig
+    scenarios: tuple[ScenarioConfig, ...]
+
+
+@dataclass(frozen=True)
+class ConfigSet:
+    """The household and market inputs read from one folder."""
+
+    household: HouseholdConfig
+    market: MarketPriors
 
 
 def _read_yaml_mapping(path: Path) -> dict[Any, Any]:
@@ -365,4 +388,57 @@ def load_household(path: str | Path) -> HouseholdConfig:
         raise ConfigError(f"{path}: estate_charge.index_type must be rpi, cpi, or fixed_pct.")
     if len(household.housing.goal.budget_report_months) != 3:
         raise ConfigError(f"{path}: housing.goal.budget_report_months must have three months.")
+    _check_scenarios(household.scenarios, f"{path}: scenarios")
     return household
+
+
+def _check_scenarios(scenarios: tuple[ScenarioConfig, ...], where: str) -> None:
+    """Raise if there are no scenarios or a scenario has an invalid setting."""
+    if not scenarios:
+        raise ConfigError(f"{where} must list at least one scenario.")
+    names: set[str] = set()
+    for i, scenario in enumerate(scenarios):
+        item = f"{where}[{i}]"
+        if scenario.name in names:
+            raise ConfigError(f"{item}.name repeats an earlier scenario name.")
+        names.add(scenario.name)
+        if scenario.offer_key not in ("offer_a", "offer_b"):
+            raise ConfigError(f"{item}.offer_key must be offer_a or offer_b.")
+        if scenario.ltv_mode not in ("lump_always", "lump_if_under_trigger"):
+            raise ConfigError(f"{item}.ltv_mode must be lump_always or lump_if_under_trigger.")
+
+
+def _config_file(folder: Path, kind: str) -> Path:
+    """Return the `<kind>.yaml` or `example_<kind>.yaml` file in a folder."""
+    candidates = [folder / f"{kind}.yaml", folder / f"example_{kind}.yaml"]
+    found = [path for path in candidates if path.exists()]
+    if len(found) > 1:
+        raise ConfigError(f"{folder}: keep only one of {kind}.yaml and example_{kind}.yaml.")
+    if not found:
+        raise ConfigError(f"{folder}: no {kind}.yaml or example_{kind}.yaml file.")
+    return found[0]
+
+
+def load_config_set(folder: str | Path = DEFAULT_CONFIG_FOLDER) -> ConfigSet:
+    """Load the household and market files from one folder.
+
+    Each file is named `household.yaml` or `market.yaml`, or keeps the `example_` name used in
+    `configs/`.
+
+    Args:
+        folder: A local folder holding both files. Defaults to the repository's `configs/`.
+
+    Returns:
+        The household and market inputs.
+
+    Raises:
+        ConfigError: If the folder is missing, a file is missing or duplicated, or a file is
+            invalid.
+    """
+    folder = Path(folder).expanduser()
+    if not folder.is_dir():
+        raise ConfigError(f"{folder}: config folder not found.")
+    return ConfigSet(
+        household=load_household(_config_file(folder, "household")),
+        market=load_market_priors(_config_file(folder, "market")),
+    )
