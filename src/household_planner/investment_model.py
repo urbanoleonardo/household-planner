@@ -52,6 +52,7 @@ BACKTEST_START = 10
 HORIZONS = (1, 5)
 MEDIAN_TOLERANCE = 0.015
 EQUITY_MEDIAN_TOLERANCE = {5: 0.03, 10: 0.015}
+ACCEPTED_PREFIX = "Accepted limit:"
 TAIL_LIMIT = "Normal shocks understate extreme months."
 SPREAD_LIMIT = "Outcomes leaned above the forecast during a strong period for US stocks."
 SPREAD_CHECK = "Spread across the forecast distribution"
@@ -363,7 +364,7 @@ def _info(name: str, detail: str, value: float) -> ValidationResult:
 
 
 def _accepted(check: ValidationResult, limit: str) -> ValidationResult:
-    detail = f"{check.detail} Accepted limit: {limit}"
+    detail = f"{check.detail} {ACCEPTED_PREFIX} {limit}"
     return replace(check, status="warn", detail=detail)
 
 
@@ -905,7 +906,7 @@ def _levels(series: Series) -> tuple[Series, np.ndarray]:
 def _evidence(checks: list[ValidationResult], months: int, proxy: bool = False) -> str:
     if months < 15 * 12:
         return "limited"
-    failed = any(check.status == "fail" for check in checks)
+    failed = any(check.status == "fail" or ACCEPTED_PREFIX in check.detail for check in checks)
     return "strong" if months >= 30 * 12 and not failed and not proxy else "moderate"
 
 

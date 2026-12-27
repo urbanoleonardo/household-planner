@@ -377,6 +377,8 @@ def test_accepted_limits_become_warnings() -> None:
     assert [c.status for c in us] == ["warn", "warn", "warn", "fail"]
     assert other[2].status == "fail" and fat[1].status == "pass"
     assert "Accepted limit" in us[0].detail
+    assert im._evidence(us[:3], 400) == "moderate"
+    assert im._evidence(fat[1:2], 400) == "strong"
 
 
 def test_later_months_leave_earlier_forecasts_unchanged() -> None:

@@ -98,8 +98,9 @@ Annualized returns, p10 / p50 / p90:
 The long record for equity and bonds is after inflation, and the model is compared with it
 after removing 2% inflation. The bond ranges start from yields seen since 1990.
 
-Evidence is strong for developed equity, bonds, and USD/GBP, each with over 30 years of direct
-data, and moderate for US large-cap equity, which stands in for the S&P 500.
+Evidence is moderate for both equity indices, bonds, and USD/GBP. Each has over 30 years of
+data, but each also has an accepted limit, which counts as a failed check for evidence strength.
+US large-cap equity also stands in for the S&P 500.
 
 ## Validation
 
