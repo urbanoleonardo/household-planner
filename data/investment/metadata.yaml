@@ -1,0 +1,57 @@
+# Public investment series.
+# The CSV holds the last daily value of each complete month, in percent as published.
+# Series whose licences restrict redistribution are listed under `local` and are downloaded
+# outside the repository by `python -m household_planner.investment_model`.
+series:
+  IUDMNZC:
+    name: 10-year gilt yield
+    title: "Yield from British Government Securities, 10 year Nominal Zero Coupon"
+    file: iudmnzc.csv
+    unit: "Percent a year"
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUDMNZC
+      url: https://www.bankofengland.co.uk/boeapps/database/
+    period:
+      start: "1982-01"
+      end: "2026-11"
+    observations: 539
+    release_date: "2026-12-17"
+    retrieval_date: "2026-12-27"
+    version: BoE-IUDMNZC-2026-12-17
+    sha256: 8da47df0d0cb8528b4b418387a59b80296914bb440e406dba4017711f3748c8d
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: "Source: Bank of England. © Governor and Company of the Bank of England 2026."
+    note: "Month-end value of the daily series. The release date is the latest daily observation at retrieval."
+local:
+  us_large_cap:
+    source: Kenneth R. French Data Library, Portfolios Formed on ME, value-weighted Hi 30
+    file: Portfolios_Formed_on_ME_CSV.zip
+    url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Portfolios_Formed_on_ME_CSV.zip
+    columns: [Hi 30]
+    licence: "Copyright Eugene F. Fama and Kenneth R. French. Redistribution is not allowed."
+    licence_url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
+  developed:
+    source: Kenneth R. French Data Library, Developed 3 Factors, market return
+    file: Developed_3_Factors_CSV.zip
+    url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Developed_3_Factors_CSV.zip
+    columns: [Mkt-RF, RF]
+    licence: "Copyright Eugene F. Fama and Kenneth R. French. Redistribution is not allowed."
+    licence_url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
+  usd_gbp:
+    source: Bank of England XUDLUSS
+    file: XUDLUSS.csv
+    url: "https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=XUDLUSS&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N"
+    licence: "Includes LSEG and Bloomberg BFIX content. Redistribution needs permission."
+    licence_url: https://www.bankofengland.co.uk/statistics/details/further-details-about-spot-exchange-rates-data
+  macrohistory:
+    source: Jordà-Schularick-Taylor Macrohistory Database R6
+    file: JSTdatasetR6.xlsx
+    url: https://www.macrohistory.net/app/download/9834512569/JSTdatasetR6.xlsx
+    licence: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+    licence_url: https://www.macrohistory.net/database/licence-terms/
