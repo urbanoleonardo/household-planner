@@ -47,6 +47,8 @@ CSS = """
 """
 
 _OPEN: WeakKeyDictionary[Any, tuple[str | None, str]] = WeakKeyDictionary()
+ORIGINS: WeakKeyDictionary[Any, dict[str, str]] = WeakKeyDictionary()
+"""The loaded name of each renamed scenario, by shell."""
 _ERROR = re.compile(r"scenario '.*?', event '(?P<event>.*?)', (?P<key>[^:]+): (?P<problem>.*)")
 _SCROLL = """
 setTimeout(() => {
@@ -320,7 +322,8 @@ class _Editor:
         state = shell.state
         assert state.config is not None and state.baseline is not None
         self.calendar = calendar_of(state.config.household)
-        loaded = _own_events(state.baseline.household, state.selected)
+        origin = ORIGINS.get(shell, {}).get(state.selected, state.selected)
+        loaded = _own_events(state.baseline.household, origin)
         baseline = next((e for e in loaded if e.id == event.id), event)
         with box("hp-editor"):
             ui.html(CSS, sanitize=False, tag="style")

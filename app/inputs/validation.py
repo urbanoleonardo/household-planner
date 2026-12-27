@@ -190,7 +190,7 @@ def _limit(definition: FieldDef, value: Any, calendar: Calendar) -> str | None:
 def readable_message(message: str, root: Any, calendar: Calendar, names: dict[str, str]) -> str:
     """Replace raw months, config keys, and event ids in an engine message."""
     message = _MONTH.sub(lambda m: month_label(calendar.month_at(int(m[1]))), message)
-    message = re.sub(r"horizon 0 to \d+", "the simulation", message)
+    message = re.sub(r"horizon 0 to \d+", "simulation", message)
     for event_id, name in names.items():
         message = message.replace(f"'{event_id}'", f"'{name}'")
     labels: dict[str, str] = {}
