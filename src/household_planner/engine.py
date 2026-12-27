@@ -6,7 +6,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from household_planner.config import EmergencyFundConfig, MarketPriors
+from household_planner.config import (
+    ConfigError,
+    EmergencyFundConfig,
+    MarketPriors,
+    check_market_priors,
+    check_starting_household,
+)
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import MonthContext, Phase, RunContext
@@ -60,6 +66,19 @@ def _housing_outputs(reports: dict[str, float]) -> dict[str, float]:
     }
 
 
+def _check_run(name: str, n_paths: int, months: int, seed: int) -> None:
+    """Reject invalid run settings."""
+    for key, value in (("n_paths", n_paths), ("months", months)):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ConfigError(
+                f"scenario '{name}', {key}: must be a positive integer.", name, key=key
+            )
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ConfigError(
+            f"scenario '{name}', seed: must be a non-negative integer.", name, key="seed"
+        )
+
+
 def run_10y_sim(
     scenario: ResolvedScenario,
     priors: MarketPriors,
@@ -84,8 +103,12 @@ def run_10y_sim(
         The scenario name and its 12 summary outputs.
 
     Raises:
-        ConfigError: If the scenario's events are invalid or no country event is present.
+        ConfigError: If a run setting or input is invalid, the scenario's events are invalid,
+            or no country event is present.
     """
+    _check_run(scenario.name, n_paths, months, seed)
+    check_market_priors(priors, scenario=scenario.name)
+    check_starting_household(scenario.household, "household", scenario.name)
     view = scenario.view(months, REGISTRY)
     if not any(event.type == "country" for event in view.events):
         raise view.error("country", "type", "a country event is required.")

@@ -154,6 +154,75 @@ def _numbers(value: object, where: str) -> tuple[float, ...]:
     return tuple(_number(item, f"{where}[{i}]") for i, item in enumerate(value))
 
 
+Rule = tuple[Callable[[Any], bool], str]
+"""A check on one value and the problem reported when it fails."""
+
+POSITIVE: Rule = (lambda v: v > 0, "must be above 0.")
+NON_NEGATIVE: Rule = (lambda v: v >= 0, "must be 0 or more.")
+SHARE: Rule = (lambda v: 0 <= v <= 1, "must be between 0 and 1.")
+MONTH_OF_YEAR: Rule = (lambda v: 0 <= v <= 11, "must be between 0 and 11.")
+CORRELATION: Rule = (lambda v: -1 <= v <= 1, "must be between -1 and 1.")
+ORDERED: Rule = (lambda v: v[0] <= v[1], "must have the low value first.")
+
+
+def invalid_value(config: Any, rules: Mapping[str, Rule]) -> tuple[str, str] | None:
+    """Return the first field that breaks its rule and the problem, or `None`."""
+    for key, (check, problem) in rules.items():
+        if not check(getattr(config, key)):
+            return key, problem
+    return None
+
+
+def check_event_values(
+    config: Any, rules: Mapping[str, Rule], scenario: str, event_id: str, prefix: str = "config"
+) -> None:
+    """Check an event's values against its rules.
+
+    Raises:
+        ConfigError: If a value breaks its rule.
+    """
+    problem = invalid_value(config, rules)
+    if problem:
+        key = f"{prefix}.{problem[0]}"
+        message = f"scenario '{scenario}', event '{event_id}', {key}: {problem[1]}"
+        raise ConfigError(message, scenario, event_id, key)
+
+
+def check_market_priors(
+    priors: MarketPriors, where: str = "market", scenario: str | None = None
+) -> None:
+    """Check the ranges of the market assumptions.
+
+    Raises:
+        ConfigError: If a value is out of range.
+    """
+    names = [f.name for f in fields(MarketPriors)]
+    rules: dict[str, Rule] = {name: NON_NEGATIVE for name in names if name.endswith("_std")}
+    rules |= {name: ORDERED for name in names if name.endswith("_bounds")}
+    rules |= {
+        "macro_correlation": CORRELATION,
+        "isa_macro_loading": (
+            lambda v: abs(v * priors.macro_correlation) <= 1,
+            "times macro_correlation must be between -1 and 1.",
+        ),
+        "spillover_tax_rate": SHARE,
+        "min_remaining_term_months": POSITIVE,
+        "weeks_per_month": POSITIVE,
+        "isa_tail_df": (lambda v: v > 2, "must be above 2."),
+        "mortgage_rate_triangle": (
+            lambda v: v[0] <= v[1] <= v[2] and v[0] < v[2],
+            "must rise from low to high.",
+        ),
+        "mortgage_rate_mapping_bounds": (
+            lambda v: 0 <= v[0] <= v[1] <= 1,
+            "must be ordered and between 0 and 1.",
+        ),
+    }
+    problem = invalid_value(priors, rules)
+    if problem:
+        raise located_error(where, *problem, scenario=scenario)
+
+
 def load_market_priors(path: str | Path) -> MarketPriors:
     """Load market assumptions from a YAML file.
 
@@ -165,7 +234,7 @@ def load_market_priors(path: str | Path) -> MarketPriors:
 
     Raises:
         ConfigError: If the file is not a mapping, a key is missing or unknown, or a value has
-            the wrong type or shape.
+            the wrong type, shape, or range.
     """
     path = Path(path).expanduser()
     raw = _read_yaml_mapping(path)
@@ -187,7 +256,9 @@ def load_market_priors(path: str | Path) -> MarketPriors:
         else:
             values[key] = _number(raw[key], where)
 
-    return MarketPriors(**values)
+    priors = MarketPriors(**values)
+    check_market_priors(priors, str(path))
+    return priors
 
 
 def _boolean(value: object, where: str) -> bool:
@@ -550,6 +621,45 @@ def check_starting_household(
         raise located_error(
             where, "estate_charge.index_type", "must be rpi, cpi, or fixed_pct.", scenario
         )
+    sections: list[tuple[str, Any, dict[str, Rule]]] = [
+        (f"members.{member.id}", member, {"pension_gbp": NON_NEGATIVE})
+        for member in household.members
+    ]
+    sections += [
+        ("starting_balances", household.starting_balances, _non_negative(LiquidBalances)),
+        (
+            "spending",
+            household.spending,
+            _non_negative(SpendingConfig)
+            | {
+                "shock_max_gbp": (
+                    lambda v: v >= household.spending.shock_min_gbp,
+                    "must be at least shock_min_gbp.",
+                )
+            },
+        ),
+        ("emergency_fund", household.emergency_fund, _non_negative(EmergencyFundConfig)),
+        (
+            "estate_charge",
+            household.estate_charge,
+            {"initial_monthly_gbp": NON_NEGATIVE, "annual_reset_month": MONTH_OF_YEAR},
+        ),
+        (
+            "mortgage",
+            household.mortgage,
+            _non_negative(LoanConfig)
+            | {"purchase_price_gbp": POSITIVE, "remaining_months": POSITIVE},
+        ),
+    ]
+    for prefix, section, rules in sections:
+        problem = invalid_value(section, rules)
+        if problem:
+            raise located_error(where, f"{prefix}.{problem[0]}", problem[1], scenario)
+
+
+def _non_negative(cls: type) -> dict[str, Rule]:
+    """Return a non-negative rule for every field of a dataclass."""
+    return {f.name: NON_NEGATIVE for f in fields(cls)}
 
 
 MortgageState = LoanConfig

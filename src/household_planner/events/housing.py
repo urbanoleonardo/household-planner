@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
+from household_planner.config import NON_NEGATIVE, POSITIVE, SHARE, check_event_values
 from household_planner.events.base import (
     Claim,
     EventConfig,
@@ -219,6 +220,31 @@ class HousingPrimitive:
                 event.id, "type", f"only one housing event is allowed; '{others[0]}' also exists."
             )
         remortgage, goal = event.config.remortgage, event.config.goal
+        check_event_values(
+            remortgage,
+            {
+                "offset_months": NON_NEGATIVE,
+                "ltv_pot_monthly_gbp": NON_NEGATIVE,
+                "target_ltv": SHARE,
+                "interval_months": POSITIVE,
+                "lump_trigger_gbp": NON_NEGATIVE,
+            },
+            scenario.name,
+            event.id,
+            "config.remortgage",
+        )
+        check_event_values(
+            goal,
+            {
+                "contingency_gbp": NON_NEGATIVE,
+                "max_monthly_mortgage_gbp": NON_NEGATIVE,
+                "mortgage_term_months": POSITIVE,
+                "move_fees_gbp": NON_NEGATIVE,
+            },
+            scenario.name,
+            event.id,
+            "config.goal",
+        )
         if remortgage.ltv_mode not in LTV_MODES:
             raise scenario.error(
                 event.id,
