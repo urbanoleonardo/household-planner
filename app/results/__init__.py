@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.results import table
+from app.results import charts, table
 from app.style import box, text
 
 if TYPE_CHECKING:
     from app.layout import Shell
 
-SECTIONS: list[Callable[[Shell], None]] = [table.render]
+SECTIONS: list[Callable[[Shell], None]] = [charts.render_wealth, table.render, charts.render_others]
 """Builders of the sections shown once a run has results."""
 
 

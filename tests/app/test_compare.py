@@ -207,15 +207,17 @@ def test_card_names_a_differing_reference_check_month(
 ) -> None:
     """Check that a card shows the reference's check month when it differs."""
     outputs = tuple(
-        replace(o, check_month=60, label="House budget at month 60") if o.key == "age6_house" else o
+        replace(o, check_month=60, check_date="Jan 2035", label="House budget in Jan 2035")
+        if o.key == "age6_house"
+        else o
         for o in runs[1].outputs
     )
     state = _state(config, (runs[0], replace(runs[1], outputs=outputs)))
-    base_month = next(o.check_month for o in runs[0].outputs if o.key == "age6_house")
+    base_date = next(o.check_date for o in runs[0].outputs if o.key == "age6_house")
 
     async def check(user: User, shell: Shell) -> None:
         card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))
-        assert "House budget at month 60" in _texts(card)
-        assert f"vs month {base_month}" in _texts(card)
+        assert "House budget in Jan 2035" in _texts(card)
+        assert f"vs {base_date}" in _texts(card)
 
     _visit(state, check)

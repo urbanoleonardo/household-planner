@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import calendar as month_names
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
+from household_planner.calendar import CalendarMonth
 from household_planner.config import MarketPriors
 from household_planner.events.housing import HOUSE_REPORTS, HousingPrimitive
 from household_planner.events.scenario import ResolvedScenario
@@ -60,6 +62,8 @@ class Output:
         value: The engine's value, or `None` when the output is empty.
         check_month: Month of a house budget check, counted from 0 at the start of the
             simulation, or `None` for other outputs and scenarios without housing.
+        check_date: The same check month as a calendar month, such as `Jan 2036`.
+        threshold: The LTV threshold in percent for the LTV chance, or `None` otherwise.
     """
 
     key: str
@@ -67,6 +71,13 @@ class Output:
     basis: Basis
     value: int | float | None
     check_month: int | None = None
+    check_date: str | None = None
+    threshold: float | None = None
+
+
+def month_label(month: CalendarMonth) -> str:
+    """Return a calendar month such as `Jan 2030`."""
+    return f"{month_names.month_abbr[month.month]} {month.year}"
 
 
 def _check_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
@@ -101,7 +112,9 @@ def describe_outputs(
     outputs = []
     for key, label, basis in _OUTPUTS:
         month = months.get(key)
-        when = checks.get(key, "") if month is None else f"at month {month}"
+        date = None if month is None else month_label(scenario.calendar.month_at(month))
+        when = checks.get(key, "") if date is None else f"in {date}"
         text = label.format(ltv=ltv, when=when)
-        outputs.append(Output(key, text, basis, getattr(result, key), month))
+        threshold = ltv if "{ltv" in label else None
+        outputs.append(Output(key, text, basis, getattr(result, key), month, date, threshold))
     return tuple(outputs)
