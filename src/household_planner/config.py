@@ -6,7 +6,8 @@ import math
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
-from typing import Any, get_args, get_origin, get_type_hints
+from types import NoneType, UnionType
+from typing import Any, Union, get_args, get_origin, get_type_hints
 
 import yaml
 
@@ -14,7 +15,25 @@ DEFAULT_CONFIG_FOLDER = Path(__file__).resolve().parents[2] / "configs"
 
 
 class ConfigError(ValueError):
-    """Raised when a config file is incomplete or malformed."""
+    """Raised when a config file is incomplete or malformed.
+
+    Attributes:
+        scenario: Name of the scenario the error is in, if any.
+        event_id: Id of the event the error is in, if any.
+        key: Config key the error is about, if known.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        scenario: str | None = None,
+        event_id: str | None = None,
+        key: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.scenario = scenario
+        self.event_id = event_id
+        self.key = key
 
 
 @dataclass(frozen=True)
@@ -354,8 +373,26 @@ _SCALAR_PARSERS: dict[type, Callable[[object, str], Any]] = {
 }
 
 
+def _load_union(options: tuple[Any, ...], raw: object, where: str) -> Any:
+    """Convert a YAML value to the matching option of a union, such as an optional month."""
+    choices = [option for option in options if option is not NoneType]
+    if raw is None and len(choices) < len(options):
+        return None
+    if len(choices) == 1:
+        return _load_value(choices[0], raw, where)
+    for option in choices:
+        if is_dataclass(option) and isinstance(raw, dict):
+            return _load_section(option, raw, where)
+    scalars = [option for option in choices if option in _SCALAR_PARSERS]
+    if len(scalars) == 1 and len(scalars) + 1 == len(choices):
+        return _SCALAR_PARSERS[scalars[0]](raw, where)
+    raise TypeError(f"No config parser for union {options}.")
+
+
 def _load_value(field_type: Any, raw: object, where: str) -> Any:
     """Convert a YAML value to the type of a config field."""
+    if get_origin(field_type) in (Union, UnionType):
+        return _load_union(get_args(field_type), raw, where)
     if is_dataclass(field_type):
         return _load_section(field_type, raw, where)
     if get_origin(field_type) is tuple:
@@ -461,3 +498,287 @@ def load_config_set(folder: str | Path = DEFAULT_CONFIG_FOLDER) -> ConfigSet:
         household=load_household(_config_file(folder, "household")),
         market=load_market_priors(_config_file(folder, "market")),
     )
+
+
+@dataclass(frozen=True)
+class MemberConfig:
+    """One adult in the household."""
+
+    id: str
+    name: str
+    pension_gbp: float
+
+
+@dataclass(frozen=True)
+class LiquidBalances:
+    """Cash and ISA balances at the start of the simulation."""
+
+    cash_gbp: float
+    isa_gbp: float
+
+
+@dataclass(frozen=True)
+class LoanConfig:
+    """The existing mortgage at the start of the simulation."""
+
+    purchase_price_gbp: float
+    current_balance_gbp: float
+    initial_rate: float
+    remaining_months: int
+    monthly_payment_gbp: float
+
+
+@dataclass(frozen=True)
+class StartingHousehold:
+    """The household's situation at month 0 and its baseline spending."""
+
+    members: tuple[MemberConfig, ...]
+    starting_balances: LiquidBalances
+    spending: SpendingConfig
+    emergency_fund: EmergencyFundConfig
+    estate_charge: EstateChargeSettings
+    mortgage: LoanConfig
+
+
+@dataclass(frozen=True)
+class Override:
+    """A replacement for one scalar value of the starting household."""
+
+    key: str
+    value: float | int | bool | str
+
+
+@dataclass(frozen=True)
+class EventScenario:
+    """One scenario as written in an event-based household file."""
+
+    name: str
+    events: tuple[Any, ...]
+    remove_events: tuple[str, ...]
+    overrides: tuple[Override, ...]
+
+
+@dataclass(frozen=True)
+class EventHousehold:
+    """All inputs read from one event-based household file."""
+
+    household: StartingHousehold
+    shared_events: tuple[Any, ...]
+    scenarios: tuple[EventScenario, ...]
+
+
+@dataclass(frozen=True)
+class EventSchema:
+    """The dataclasses used to build events.
+
+    Attributes:
+        event: Envelope with `id`, `type`, `name`, `timing`, and `config`.
+        timing: Timing dataclass of the envelope.
+        configs: Config dataclass of each event type.
+    """
+
+    event: type[Any]
+    timing: type[Any]
+    configs: Mapping[str, type[Any]]
+
+
+def located_error(
+    where: str,
+    key: str,
+    problem: str,
+    scenario: str | None = None,
+    event_id: str | None = None,
+) -> ConfigError:
+    """Build a config error that names and records its scenario, event, and key."""
+    parts = [where]
+    if scenario is not None:
+        parts.append(f"scenario '{scenario}'")
+    if event_id is not None:
+        parts.append(f"event '{event_id}'")
+    return ConfigError(f"{', '.join(parts)}, {key}: {problem}", scenario, event_id, key)
+
+
+def _relocate(
+    error: ConfigError, where: str, key: str, scenario: str | None, event_id: str | None
+) -> ConfigError:
+    """Turn an error from the generic loader into a located error."""
+    message = str(error)
+    location, _, problem = message.partition(": ")
+    if problem.startswith(("missing required key", "unknown key")):
+        name = problem.partition(": ")[2].split(",")[0].rstrip(".")
+        full = f"{location}.{name}" if location else name
+        return located_error(where, full, problem, scenario, event_id)
+    location, _, problem = message.partition(" must be ")
+    return located_error(where, location or key, f"must be {problem}", scenario, event_id)
+
+
+def _located_value(
+    field_type: Any,
+    raw: object,
+    key: str,
+    where: str,
+    scenario: str | None = None,
+    event_id: str | None = None,
+) -> Any:
+    """Load a value and report any error with its location."""
+    try:
+        return _load_value(field_type, raw, key)
+    except ConfigError as error:
+        raise _relocate(error, where, key, scenario, event_id) from error
+
+
+def _located_mapping(
+    raw: object,
+    keys: Collection[str],
+    key: str,
+    where: str,
+    scenario: str | None = None,
+    event_id: str | None = None,
+) -> dict[str, Any]:
+    """Check a mapping's keys and report any error with its location."""
+    if not isinstance(raw, dict):
+        raise located_error(where, key, "must be a mapping of config keys.", scenario, event_id)
+    prefix = f"{key}." if key else ""
+    for name in keys:
+        if name not in raw:
+            raise located_error(
+                where, f"{prefix}{name}", "missing required key.", scenario, event_id
+            )
+    for name in raw:
+        if name not in keys:
+            raise located_error(where, f"{prefix}{name}", "unknown key.", scenario, event_id)
+    return raw
+
+
+def _located_list(raw: object, key: str, where: str, scenario: str | None = None) -> list[Any]:
+    """Check that a value is a list."""
+    if not isinstance(raw, list):
+        raise located_error(where, key, "must be a list.", scenario)
+    return raw
+
+
+def _load_events(
+    raw: object, key: str, schema: EventSchema, where: str, scenario: str | None = None
+) -> tuple[Any, ...]:
+    """Load a list of events, choosing each config dataclass by the event's type."""
+    events = []
+    seen: set[str] = set()
+    for i, item in enumerate(_located_list(raw, key, where, scenario)):
+        label = f"{key}[{i}]"
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip():
+            label = item["id"]
+        item = _located_mapping(
+            item, ("id", "type", "name", "timing", "config"), "", where, scenario, label
+        )
+        event_id = _located_value(str, item["id"], "id", where, scenario, label)
+        if event_id in seen:
+            raise located_error(where, "id", "repeats an earlier event id.", scenario, event_id)
+        seen.add(event_id)
+        type_name = _located_value(str, item["type"], "type", where, scenario, event_id)
+        if type_name not in schema.configs:
+            raise located_error(
+                where, "type", f"unknown event type '{type_name}'.", scenario, event_id
+            )
+        events.append(
+            schema.event(
+                id=event_id,
+                type=type_name,
+                name=_located_value(str, item["name"], "name", where, scenario, event_id),
+                timing=_located_value(
+                    schema.timing, item["timing"], "timing", where, scenario, event_id
+                ),
+                config=_located_value(
+                    schema.configs[type_name], item["config"], "config", where, scenario, event_id
+                ),
+            )
+        )
+    return tuple(events)
+
+
+def _load_override(raw: object, key: str, where: str, scenario: str) -> Override:
+    """Load one override, keeping its raw scalar value for later checking."""
+    raw = _located_mapping(raw, ("key", "value"), key, where, scenario)
+    target = _located_value(str, raw["key"], f"{key}.key", where, scenario)
+    value = raw["value"]
+    if not isinstance(value, float | int | bool | str):
+        raise located_error(where, f"{key}.value", "must be a single value.", scenario)
+    return Override(target, value)
+
+
+def _load_event_scenario(raw: object, key: str, schema: EventSchema, where: str) -> EventScenario:
+    """Load one scenario of an event-based household file."""
+    name = raw.get("name") if isinstance(raw, dict) else None
+    label = name if isinstance(name, str) and name.strip() else key
+    raw = _located_mapping(raw, ("name", "events", "remove_events", "overrides"), "", where, label)
+    name = _located_value(str, raw["name"], "name", where, label)
+    overrides = _located_list(raw["overrides"], "overrides", where, name)
+    return EventScenario(
+        name=name,
+        events=_load_events(raw["events"], "events", schema, where, name),
+        remove_events=_located_value(
+            tuple[str, ...], raw["remove_events"], "remove_events", where, name
+        ),
+        overrides=tuple(
+            _load_override(item, f"overrides[{i}]", where, name) for i, item in enumerate(overrides)
+        ),
+    )
+
+
+def load_value(field_type: Any, raw: object, key: str, where: str, scenario: str) -> Any:
+    """Load one config value of a scenario and report any error with its location."""
+    return _located_value(field_type, raw, key, where, scenario)
+
+
+def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehold:
+    """Load a household file in the event-based format.
+
+    Args:
+        path: Path to the YAML file, inside or outside the repository.
+        schema: The event envelope, timing, and config dataclasses.
+
+    Returns:
+        The starting household, the shared events, and the scenarios.
+
+    Raises:
+        ConfigError: If the file is invalid. The error records its scenario, event, and key.
+    """
+    path = Path(path).expanduser()
+    where = str(path)
+    sections = [f.name for f in fields(StartingHousehold)]
+    raw = _located_mapping(
+        _read_yaml_mapping(path), (*sections, "shared_events", "scenarios"), "", where
+    )
+    hints = get_type_hints(StartingHousehold)
+    household = StartingHousehold(
+        **{name: _located_value(hints[name], raw[name], name, where) for name in sections}
+    )
+    if not household.members:
+        raise located_error(where, "members", "must list at least one member.")
+    ids = [member.id for member in household.members]
+    if len(set(ids)) != len(ids):
+        raise located_error(where, "members", "member ids must be unique.")
+    check_starting_household(household, where)
+
+    shared = _load_events(raw["shared_events"], "shared_events", schema, where, "shared_events")
+    items = _located_list(raw["scenarios"], "scenarios", where)
+    if not items:
+        raise located_error(where, "scenarios", "must list at least one scenario.")
+    scenarios = tuple(
+        _load_event_scenario(item, f"scenarios[{i}]", schema, where) for i, item in enumerate(items)
+    )
+    names: set[str] = set()
+    for scenario in scenarios:
+        if scenario.name in names:
+            raise located_error(where, "name", "repeats an earlier scenario name.", scenario.name)
+        names.add(scenario.name)
+    return EventHousehold(household, shared, scenarios)
+
+
+def check_starting_household(
+    household: StartingHousehold, where: str, scenario: str | None = None
+) -> None:
+    """Check the values of a starting household."""
+    if household.estate_charge.index_type not in ("rpi", "cpi", "fixed_pct"):
+        raise located_error(
+            where, "estate_charge.index_type", "must be rpi, cpi, or fixed_pct.", scenario
+        )
