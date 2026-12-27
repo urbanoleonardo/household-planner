@@ -8,6 +8,8 @@ from typing import Any
 from household_planner.config import HouseholdConfig, ScenarioConfig
 from household_planner.events import PrimitiveRegistry
 from household_planner.events.base import EventConfig, Timing
+from household_planner.events.country import CountryConfig
+from household_planner.events.spending_goal import SpendingGoalConfig
 
 
 @dataclass(frozen=True)
@@ -33,15 +35,29 @@ def legacy_events(household: HouseholdConfig, scenario: ScenarioConfig) -> tuple
     jobs = household.jobs
     offer = {"offer_a": jobs.offer_a, "offer_b": jobs.offer_b}[scenario.offer_key]
     goals = tuple(
-        _event(f"goal_{i}", "spending_goal", pot.name, pot, end=pot.active_until_month)
+        EventConfig(
+            f"goal_{i}",
+            "spending_goal",
+            pot.name,
+            Timing(0, pot.active_until_month),
+            SpendingGoalConfig("outflow", pot.monthly_gbp, 0.0),
+        )
         for i, pot in enumerate(household.goal_pots)
+        if pot.active_until_month > 0
     )
+    savings = household.savings_pot
     return (
-        _event("country", "country", "United Kingdom", "uk"),
+        EventConfig("country", "country", "United Kingdom", Timing(0, None), CountryConfig("uk")),
         _event("partner_job", "job", jobs.partner.name, jobs.partner),
         _event("child_1", "child", "Child", household.child, start=household.child.birth_month),
         *goals,
-        _event("savings_pot", "spending_goal", "Savings pot", household.savings_pot),
+        EventConfig(
+            "savings_pot",
+            "spending_goal",
+            "Savings pot",
+            Timing(0, None),
+            SpendingGoalConfig("reserve", savings.max_monthly_gbp, savings.target_gbp),
+        ),
         _event("home", "housing", "Home", (household.housing, scenario)),
         _event("primary_job", "job", offer.name, (offer, scenario)),
     )

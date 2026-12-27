@@ -6,6 +6,8 @@ from collections.abc import Iterable
 from typing import Any
 
 from household_planner.events.base import Primitive
+from household_planner.events.country import CountryPrimitive
+from household_planner.events.spending_goal import SpendingGoalPrimitive
 
 
 class PrimitiveRegistry:
@@ -45,5 +47,5 @@ class PrimitiveRegistry:
         return {name: primitive.config_type for name, primitive in self._primitives.items()}
 
 
-REGISTRY = PrimitiveRegistry()
+REGISTRY = PrimitiveRegistry([CountryPrimitive(), SpendingGoalPrimitive()])
 """The primitives available to scenarios."""
