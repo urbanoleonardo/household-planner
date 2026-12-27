@@ -1,13 +1,18 @@
 # Household inputs for the household planner.
 #
 # These values are invented examples. To use your own, copy this file to a folder outside the
-# repository and replace the values. Every key is required.
+# repository and replace the values. Every key is required except start_month and
+# simulation_months.
 #
 # Amounts ending in _gbp are pounds. Percentages and rates are decimals (0.05 means 5%).
 # Months count from the start of the simulation.
 
-# Calendar month of simulation month 0, written as YYYY-MM. Every scenario shares it.
+# Calendar month of simulation month 0, written as YYYY-MM, or current for the current month.
+# A file without it uses the current month. Every scenario shares it.
 start_month: "2030-01"
+
+# Number of simulated months, from 1 to 600. A file without it simulates 120 months.
+simulation_months: 120
 
 # Adults in the household. Each has a unique id, a label, and a starting pension.
 members:
