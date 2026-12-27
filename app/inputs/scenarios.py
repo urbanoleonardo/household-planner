@@ -290,8 +290,12 @@ def render(shell: Shell) -> None:
 
         def act(action: Callable[[Shell, str], None]) -> None:
             current = commit()
-            if current is not None:
-                action(shell, current)
+            if current is None:
+                current = shell.state.selected
+                if current is None:
+                    return
+                entry.set_value(current)
+            action(shell, current)
 
         entry.on("focus", begin)
         entry.on_value_change(commit)

@@ -112,6 +112,25 @@ def test_rename_rejects_a_taken_name() -> None:
     _visit(visit)
 
 
+def test_actions_use_the_kept_name_after_an_invalid_one() -> None:
+    """Check that Duplicate and Delete act on the kept name after an invalid entry."""
+
+    async def visit(user: User, shell: Shell) -> None:
+        entry = next(iter(user.find(marker="scenario-name").elements))
+        with user:
+            entry.set_value(SECOND)
+        user.find(marker="delete-scenario").click()
+        await user.should_see(f"Delete {FIRST}?")
+        assert entry.value == FIRST
+        user.find("Cancel").click()
+        with user:
+            entry.set_value("")
+        user.find(marker="duplicate-scenario").click()
+        assert shell.state.selected == f"{FIRST} copy"
+
+    _visit(visit)
+
+
 def test_typed_name_is_kept_when_switching_scenarios() -> None:
     """Check that a typed name is applied when another scenario is selected."""
 
