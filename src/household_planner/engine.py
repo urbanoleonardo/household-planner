@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from household_planner.config import HouseholdConfig, MarketPriors, ScenarioConfig
+from household_planner.draws import DrawSource
 from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.jurisdictions.uk import UKJurisdiction
@@ -55,7 +56,7 @@ def run_10y_sim(
     if any(not 0 <= month < months for month in report_months):
         raise ValueError("House budget report months must fall within the simulated months.")
 
-    rng = np.random.default_rng(seed)
+    draws = DrawSource(seed, n_paths)
     jur = jurisdiction or UKJurisdiction()
 
     mort_bal = np.full(n_paths, mortgage.current_balance_gbp)
@@ -98,7 +99,7 @@ def run_10y_sim(
     isa_df = priors.isa_tail_df
     isa_tail_scale = np.sqrt(isa_df / (isa_df - 2.0))
     isa_loading = priors.isa_macro_loading * corr
-    z_macro = rng.normal(0.0, 1.0, size=n_paths)
+    z_macro = draws.normal("macro.shared", 0.0, 1.0)
     cash_isa_rate = max(
         priors.cash_isa_rate_floor,
         priors.central_bank_rate_initial + priors.cash_isa_tracker_spread,
@@ -111,25 +112,33 @@ def run_10y_sim(
 
     for m in range(months):
         yr = min(m // 12, len(priors.cpi_path) - 1)
-        z_cpi = corr * z_macro + np.sqrt(1.0 - corr**2) * rng.normal(0.0, 1.0, n_paths)
+        z_cpi = corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal("macro.cpi", 0.0, 1.0)
         cpi_yr = np.clip(priors.cpi_path[yr] + priors.cpi_std * z_cpi, *priors.cpi_bounds)
         cpi_m = (1.0 + cpi_yr) ** (1.0 / 12.0) - 1.0
         cpi_cum *= 1.0 + cpi_m
 
         if m == remort_m:
-            z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * rng.normal(0.0, 1.0, n_paths)
+            z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
+                "housing.valuation", 0.0, 1.0
+            )
             home_val = mortgage.purchase_price_gbp * np.clip(
                 priors.remortgage_valuation_mean + priors.remortgage_valuation_std * z_val,
                 *priors.remortgage_valuation_bounds,
             )
         elif m > remort_m and (m - remort_m) % 12 == 0:
             home_val *= np.clip(
-                rng.normal(priors.home_value_growth_mean, priors.home_value_growth_std, n_paths),
+                draws.normal(
+                    "housing.home_value_growth",
+                    priors.home_value_growth_mean,
+                    priors.home_value_growth_std,
+                ),
                 *priors.home_value_growth_bounds,
             )
 
         if m > 0 and m % 12 == 0:
-            gross *= 1.0 + rng.normal(offer.salary_growth_mean, offer.salary_growth_std, n_paths)
+            gross *= 1.0 + draws.normal(
+                "job.salary_growth", offer.salary_growth_mean, offer.salary_growth_std
+            )
 
         if m >= remort_m and (m - remort_m) % remortgage.interval_months == 0:
             if m == remort_m:
@@ -148,7 +157,9 @@ def run_10y_sim(
                 cash_isa[:] = 0.0
 
             ltv = mort_bal / home_val
-            z_rate = corr * z_macro + np.sqrt(1.0 - corr**2) * rng.normal(0.0, 1.0, n_paths)
+            z_rate = corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
+                "housing.mortgage_rate", 0.0, 1.0
+            )
             u_rate = np.clip(
                 1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate)),
                 *priors.mortgage_rate_mapping_bounds,
@@ -176,8 +187,8 @@ def run_10y_sim(
             and (m % 12 == 0)
         ):
             multiplier = np.clip(
-                rng.normal(
-                    priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std, n_paths
+                draws.normal(
+                    "job.rsu", priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std
                 ),
                 *priors.rsu_value_multiplier_bounds,
             )
@@ -187,7 +198,7 @@ def run_10y_sim(
 
         bonus = (
             np.clip(
-                rng.normal(offer.bonus_target_pct, offer.bonus_std, n_paths),
+                draws.normal("job.bonus", offer.bonus_target_pct, offer.bonus_std),
                 0.0,
                 offer.bonus_max_pct,
             )
@@ -196,7 +207,7 @@ def run_10y_sim(
         )
         partner_bonus = (
             np.clip(
-                rng.normal(partner.bonus_target_pct, partner.bonus_std, n_paths),
+                draws.normal("job.bonus", partner.bonus_target_pct, partner.bonus_std),
                 0.0,
                 partner.bonus_max_pct,
             )
@@ -251,7 +262,8 @@ def run_10y_sim(
 
         living = np.maximum(
             spending.living_floor_monthly_gbp,
-            living * (1.0 + cpi_m) + rng.normal(0.0, spending.living_noise_std_gbp, n_paths),
+            living * (1.0 + cpi_m)
+            + draws.normal("spending.living", 0.0, spending.living_noise_std_gbp),
         )
         pot_outflow = spending.discretionary_monthly_gbp * cpi_cum + sum(
             pot.monthly_gbp for pot in household.goal_pots if m < pot.active_until_month
@@ -269,9 +281,9 @@ def run_10y_sim(
         elif m >= child.childcare_end_month:
             child_m = child.after_childcare_monthly_gbp * cpi_cum
 
-        shock = (rng.random(n_paths) < (spending.shock_annual_probability / 12.0)) * rng.uniform(
-            spending.shock_min_gbp, spending.shock_max_gbp, n_paths
-        )
+        shock = (
+            draws.random("spending.shock") < (spending.shock_annual_probability / 12.0)
+        ) * draws.uniform("spending.shock_size", spending.shock_min_gbp, spending.shock_max_gbp)
 
         mort_bal = np.maximum(
             0.0, mort_bal - np.maximum(0.0, mort_pmt - mort_bal * (mort_rate / 12.0))
@@ -307,11 +319,13 @@ def run_10y_sim(
         cash_isa = cash_isa * (1.0 + r_cash_isa_m) + cash_isa_add
         savings_pot = np.minimum(savings.target_gbp, savings_pot + savings_add)
 
-        z_t = rng.standard_t(df=isa_df, size=n_paths) / isa_tail_scale
+        z_t = draws.standard_t("macro.isa", isa_df) / isa_tail_scale
         z_isa = -isa_loading * z_macro + np.sqrt(1.0 - isa_loading**2) * z_t
         r_isa = priors.isa_return_mean / 12.0 + (priors.isa_return_std / np.sqrt(12.0)) * z_isa
-        r_pen = rng.normal(
-            priors.pension_return_mean / 12.0, priors.pension_return_std / np.sqrt(12.0), n_paths
+        r_pen = draws.normal(
+            "macro.pension",
+            priors.pension_return_mean / 12.0,
+            priors.pension_return_std / np.sqrt(12.0),
         )
         isa = np.maximum(0.0, isa * (1.0 + r_isa) + to_isa)
         child_savings = np.maximum(0.0, child_savings * (1.0 + r_isa) + child_savings_add)
