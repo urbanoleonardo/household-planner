@@ -5,7 +5,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from household_planner import engine
+from household_planner import engine, spending
 from household_planner.config import ConfigSet, HouseholdConfig, load_config_set
 from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
 from household_planner.result import SimulationResult
@@ -36,7 +36,7 @@ def config() -> ConfigSet:
 
 @pytest.fixture
 def charges(monkeypatch: pytest.MonkeyPatch) -> dict[int, np.ndarray]:
-    """Wrap the engine's estate-charge step and record its output by month."""
+    """Wrap the estate-charge step used by `spending` and record its output by month."""
     recorded: dict[int, np.ndarray] = {}
 
     def record(
@@ -50,7 +50,7 @@ def charges(monkeypatch: pytest.MonkeyPatch) -> dict[int, np.ndarray]:
         recorded[month_idx] = result.copy()
         return result
 
-    monkeypatch.setattr(engine, "step_estate_charge", record)
+    monkeypatch.setattr(spending, "step_estate_charge", record)
     return recorded
 
 

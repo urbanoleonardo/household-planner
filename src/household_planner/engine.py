@@ -6,10 +6,11 @@ import numpy as np
 
 from household_planner.config import HouseholdConfig, MarketPriors, ScenarioConfig
 from household_planner.draws import DrawSource
-from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.jurisdictions.uk import UKJurisdiction
+from household_planner.macro import Macro, cash_isa_monthly_rate
 from household_planner.result import SimulationResult
+from household_planner.spending import Spending
 from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
 
 
@@ -45,9 +46,7 @@ def run_10y_sim(
     offer = {"offer_a": jobs.offer_a, "offer_b": jobs.offer_b}[scenario.offer_key]
     partner = jobs.partner
     balances = household.starting_balances
-    spending = household.spending
     emergency = household.emergency_fund
-    estate = household.estate_charge
     savings = household.savings_pot
     child = household.child
     mortgage = household.housing.mortgage
@@ -74,22 +73,10 @@ def run_10y_sim(
     partner_pension = np.full(n_paths, balances.partner_pension_gbp)
 
     gross = np.full(n_paths, offer.base_salary_gbp)
-    living = np.full(n_paths, spending.living_monthly_gbp)
-    fixed_bills = np.full(n_paths, spending.fixed_bills_monthly_gbp)
-    estate_charge = np.full(n_paths, estate.initial_monthly_gbp)
-    estate_cfg = EstateChargeConfig(
-        initial_monthly_gbp=estate.initial_monthly_gbp,
-        index_type=estate.index_type,
-        fixed_annual_pct=estate.fixed_annual_pct,
-        annual_reset_month=estate.annual_reset_month,
-    )
-    wedge_cfg = RpiWedgeConfig(
-        wedge_pre_2030=priors.rpi_wedge_pre_reform,
-        wedge_post_2030=priors.rpi_wedge_post_reform,
-        reform_month_offset=priors.rpi_reform_month_offset,
+    spending = Spending(
+        household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
     )
 
-    cpi_cum = np.ones(n_paths)
     home_val = np.full(n_paths, mortgage.purchase_price_gbp)
     cash_stress = np.zeros(n_paths, dtype=bool)
     snapshots: dict[int, float] = {}
@@ -97,26 +84,17 @@ def run_10y_sim(
     pmt_p50 = mortgage.monthly_payment_gbp
 
     corr = priors.macro_correlation
-    isa_df = priors.isa_tail_df
-    isa_tail_scale = np.sqrt(isa_df / (isa_df - 2.0))
-    isa_loading = priors.isa_macro_loading * corr
-    z_macro = draws.normal("macro.shared", 0.0, 1.0)
-    cash_isa_rate = max(
-        priors.cash_isa_rate_floor,
-        priors.central_bank_rate_initial + priors.cash_isa_tracker_spread,
-    )
-    r_cash_isa_m = (1.0 + cash_isa_rate) ** (1.0 / 12.0) - 1.0
+    macro = Macro(priors, draws, n_paths)
+    z_macro = macro.shared_shock
+    r_cash_isa_m = cash_isa_monthly_rate(priors)
     reserve = emergency.later_target_gbp + goal.contingency_gbp
     remort_m = mortgage.remortgage_month_offset
     leave_end = child.birth_month + child.parental_leave_months
     paid_months = offer.paid_parental_leave_weeks / priors.weeks_per_month
 
     for m in range(months):
-        yr = min(m // 12, len(priors.cpi_path) - 1)
-        z_cpi = corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal("macro.cpi", 0.0, 1.0)
-        cpi_yr = np.clip(priors.cpi_path[yr] + priors.cpi_std * z_cpi, *priors.cpi_bounds)
-        cpi_m = (1.0 + cpi_yr) ** (1.0 / 12.0) - 1.0
-        cpi_cum *= 1.0 + cpi_m
+        inflation = macro.inflation(m)
+        cpi_cum = inflation.cumulative
 
         if m == remort_m:
             z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
@@ -254,19 +232,9 @@ def run_10y_sim(
             partner_employee_yr + partner.base_salary_gbp * partner.employer_pension_pct
         ) / 12.0
 
-        fixed_bills *= 1.0 + cpi_m * priors.fixed_bills_cpi_multiplier
-        if use_rpi_estate_charge:
-            estate_charge = step_estate_charge(estate_charge, cpi_yr, m, estate_cfg, wedge_cfg)
-            bills_outflow = fixed_bills + estate_charge
-        else:
-            bills_outflow = fixed_bills
-
-        living = np.maximum(
-            spending.living_floor_monthly_gbp,
-            living * (1.0 + cpi_m)
-            + draws.normal("spending.living", 0.0, spending.living_noise_std_gbp),
-        )
-        pot_outflow = spending.discretionary_monthly_gbp * cpi_cum + sum(
+        bills_outflow = spending.bills(m, inflation)
+        living = spending.living(inflation)
+        pot_outflow = spending.discretionary(inflation) + sum(
             pot.monthly_gbp for pot in household.goal_pots if m < pot.active_until_month
         )
 
@@ -282,9 +250,7 @@ def run_10y_sim(
         elif m >= child.childcare_end_month:
             child_m = child.after_childcare_monthly_gbp * cpi_cum
 
-        shock = (
-            draws.random("spending.shock") < (spending.shock_annual_probability / 12.0)
-        ) * draws.uniform("spending.shock_size", spending.shock_min_gbp, spending.shock_max_gbp)
+        shock = spending.shock()
 
         mort_bal = np.maximum(
             0.0, mort_bal - np.maximum(0.0, mort_pmt - mort_bal * (mort_rate / 12.0))
@@ -320,14 +286,8 @@ def run_10y_sim(
         cash_isa = cash_isa * (1.0 + r_cash_isa_m) + cash_isa_add
         savings_pot = np.minimum(savings.target_gbp, savings_pot + savings_add)
 
-        z_t = draws.standard_t("macro.isa", isa_df) / isa_tail_scale
-        z_isa = -isa_loading * z_macro + np.sqrt(1.0 - isa_loading**2) * z_t
-        r_isa = priors.isa_return_mean / 12.0 + (priors.isa_return_std / np.sqrt(12.0)) * z_isa
-        r_pen = draws.normal(
-            "macro.pension",
-            priors.pension_return_mean / 12.0,
-            priors.pension_return_std / np.sqrt(12.0),
-        )
+        r_isa = macro.isa_return()
+        r_pen = macro.pension_return()
         isa = np.maximum(0.0, isa * (1.0 + r_isa) + to_isa)
         child_savings = np.maximum(0.0, child_savings * (1.0 + r_isa) + child_savings_add)
         pension = np.maximum(0.0, pension * (1.0 + r_pen) + pension_m)
