@@ -2,18 +2,63 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import numpy as np
 
-from household_planner.config import HouseholdConfig, MarketPriors, ScenarioConfig
+from household_planner.config import (
+    EmergencyFundConfig,
+    HouseholdConfig,
+    MarketPriors,
+    ScenarioConfig,
+)
 from household_planner.draws import DrawSource
+from household_planner.events import REGISTRY
+from household_planner.events.base import MonthContext, Phase, RunContext
+from household_planner.events.legacy import built_events, legacy_events
+from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
-from household_planner.macro import Macro, cash_isa_monthly_rate
+from household_planner.macro import Inflation, Macro, cash_isa_monthly_rate
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
 from household_planner.spending import Spending
 from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
+
+HOUSE_REPORTS = ("age6_house", "age7_house", "age9_house")
+"""Result fields for the house budgets, in report order."""
+
+
+@dataclass
+class RunState:
+    """State shared by the core loop and every event instance of one run.
+
+    Attributes:
+        household: Household balances.
+        draws: The run's draw source.
+        priors: Market assumptions.
+        macro: Inflation and investment returns.
+        jurisdiction: Active country rules.
+        emergency: Emergency fund targets.
+        reports: Values recorded for the result.
+    """
+
+    household: HouseholdState
+    draws: DrawSource
+    priors: MarketPriors
+    macro: Macro
+    jurisdiction: Jurisdiction
+    emergency: EmergencyFundConfig
+    reports: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class MonthState:
+    """State of one simulated month."""
+
+    ledger: Ledger
+    inflation: Inflation
 
 
 def run_10y_sim(
@@ -83,10 +128,6 @@ def run_10y_sim(
         household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
     )
 
-    snapshots: dict[int, float] = {}
-    p_under_85 = 0.0
-    pmt_p50 = mortgage.monthly_payment_gbp
-
     corr = priors.macro_correlation
     macro = Macro(priors, draws, n_paths)
     z_macro = macro.shared_shock
@@ -96,10 +137,19 @@ def run_10y_sim(
     leave_end = child.birth_month + child.parental_leave_months
     paid_months = offer.paid_parental_leave_weeks / priors.weeks_per_month
 
+    events = built_events(legacy_events(household, scenario), REGISTRY)
+    view = resolve_scenario(events, months, scenario.name, state.members, REGISTRY)
+    run = RunState(state, draws, priors, macro, jur, emergency)
+    run.reports.update(p_under_85=0.0, pmt_p50=mortgage.monthly_payment_gbp)
+    timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
+
     for m in range(months):
         ledger = Ledger()
         inflation = macro.inflation(m)
         cpi_cum = inflation.cumulative
+        context = MonthContext(m, MonthState(ledger, inflation))
+
+        timeline.step(Phase.HOME_VALUE, context)
 
         if m == remort_m:
             z_val = -corr * z_macro + np.sqrt(1.0 - corr**2) * draws.normal(
@@ -119,11 +169,13 @@ def run_10y_sim(
                 *priors.home_value_growth_bounds,
             )
 
+        timeline.step(Phase.PAY_GROWTH, context)
         if m > 0 and m % 12 == 0:
             gross *= 1.0 + draws.normal(
                 "job.salary_growth", offer.salary_growth_mean, offer.salary_growth_std
             )
 
+        timeline.step(Phase.FINANCING, context)
         if m >= remort_m and (m - remort_m) % remortgage.interval_months == 0:
             if m == remort_m:
                 needed = np.maximum(0.0, loan.balance - remortgage.target_ltv * state.home_value)
@@ -164,8 +216,11 @@ def run_10y_sim(
                 )
                 ledger.reports["pmt_p50"] = float(np.percentile(loan.payment, 50))
 
+        timeline.step(Phase.PLANS, context)
         cap_active = scenario.use_ani_cap and (m < child.childcare_end_month)
         ledger.facts["income_cap_active"] = cap_active
+
+        timeline.step(Phase.INCOME, context)
         rsu_vest_gbp = np.zeros(n_paths)
         if (
             offer.rsu_total_usd > 0
@@ -248,6 +303,8 @@ def run_10y_sim(
         ledger.add_outflow(Outflow.BILLS, spending.bills(m, inflation))
         ledger.add_outflow(Outflow.LIVING, spending.living(inflation))
         ledger.add_outflow(Outflow.DISCRETIONARY, spending.discretionary(inflation))
+
+        timeline.step(Phase.SPENDING, context)
         for pot in household.goal_pots:
             if m < pot.active_until_month:
                 ledger.add_outflow(Outflow.OUTFLOW_GOALS, pot.monthly_gbp)
@@ -275,6 +332,8 @@ def run_10y_sim(
         loan.remaining_months = np.maximum(0.0, loan.remaining_months - 1.0)
         ledger.add_outflow(Outflow.MORTGAGE, loan.payment)
 
+        timeline.step(Phase.SAVING, context)
+
         ledger.add_transfer("ltv_pot", mortgage.ltv_pot_monthly_gbp if m < remort_m else 0.0)
         ledger.add_transfer(
             "child_savings", child.savings_monthly_gbp if m >= child.savings_start_month else 0.0
@@ -287,8 +346,8 @@ def run_10y_sim(
         )
 
         settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m)
-        p_under_85 = ledger.reports.get("p_under_85", p_under_85)
-        pmt_p50 = ledger.reports.get("pmt_p50", pmt_p50)
+
+        timeline.step(Phase.REPORT, context)
         if m in report_months:
             r_m = loan.rate / 12.0
             term = goal.mortgage_term_months
@@ -309,17 +368,21 @@ def run_10y_sim(
                 + float(np.percentile(state.liquid_wealth() / cpi_cum, 50))
                 - reserve
             )
-            snapshots[m] = solve_max_house(
+            budget = solve_max_house(
                 float(np.percentile(max_loan, 50)), usable, goal.move_fees_gbp, jur
             )
+            for name, month in zip(HOUSE_REPORTS, report_months, strict=True):
+                if month == m:
+                    ledger.reports[name] = budget
+        run.reports.update(ledger.reports)
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
     tot_real = liq_real + pen_real
     return SimulationResult(
         name=scenario.name,
-        p_under_85=round(p_under_85, 1),
-        pmt_p50=round(pmt_p50),
+        p_under_85=round(run.reports["p_under_85"], 1),
+        pmt_p50=round(run.reports["pmt_p50"]),
         y10_liq=round(float(np.percentile(liq_real, 50))),
         y10_pen=round(float(np.percentile(pen_real, 50))),
         y10_jisa=round(float(np.percentile(child_savings.balance / cpi_cum, 50))),
@@ -327,7 +390,7 @@ def run_10y_sim(
         y10_p50=round(float(np.percentile(tot_real, 50))),
         y10_p90=round(float(np.percentile(tot_real, 90))),
         crunch_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
-        age6_house=round(snapshots[report_months[0]]),
-        age7_house=round(snapshots[report_months[1]]),
-        age9_house=round(snapshots[report_months[2]]),
+        age6_house=round(run.reports["age6_house"]),
+        age7_house=round(run.reports["age7_house"]),
+        age9_house=round(run.reports["age9_house"]),
     )
