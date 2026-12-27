@@ -1,21 +1,37 @@
 """Tests for the yearly inflation model on synthetic data."""
 
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
+from household_planner.fits import Diagnostics, read_fit, write_fit
 from household_planner.inflation_model import (
+    AR1_NORMAL,
     CPI_PRIOR,
+    INDEPENDENT,
     PRE_REFORM_GAP_PRIOR,
+    Backtest,
     Series,
     average_rate,
+    backtest,
+    backtest_checks,
+    crps,
     expected_next,
     fit_ar1,
     fit_independent,
+    fit_inflation,
+    fixed_assumption_paths,
+    predictive_checks,
+    prefer_fat_tails,
+    sampler_check,
     simulate,
     yearly_rates,
 )
+
+PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
 
 def _synthetic(years: int, seed: int = 0, mean=0.025, persistence=0.5, scale=0.015) -> np.ndarray:
@@ -104,3 +120,82 @@ def test_simulation_matches_its_parameters() -> None:
     assert paths[-1].mean() == pytest.approx(0.03, abs=0.0005)
     assert paths[-1].std() == pytest.approx(0.01 / np.sqrt(1 - 0.36), rel=0.03)
     assert average_rate(np.array([[0.1], [0.1]]))[0] == pytest.approx(0.1)
+
+
+def test_crps_matches_a_known_value() -> None:
+    """Check the forecast score on a two-point sample."""
+    assert crps(np.array([0.0, 2.0]), 1.0) == pytest.approx(0.5)
+
+
+def test_predictive_checks_flag_a_wrong_model() -> None:
+    """Check that a model with far too little spread fails the spread check."""
+    rates = _synthetic(30, seed=7)
+    draws = fit_ar1(rates, CPI_PRIOR, 1_000, seed=8)
+    narrow = draws | {"shock_scale": draws["shock_scale"] / 10}
+
+    assert predictive_checks(rates, draws, seed=9)[0].status == "pass"
+    assert predictive_checks(rates, narrow, seed=9)[0].status == "fail"
+
+
+def test_backtest_scores_every_benchmark() -> None:
+    """Check that the backtest scores the model and each benchmark."""
+    fixed = fixed_assumption_paths(PRIORS, 5, 500, seed=10)
+    result = backtest(
+        _synthetic(20, seed=11), lambda p, s: fit_ar1(p, CPI_PRIOR, 500, s), fixed, 12, 500
+    )
+
+    assert fixed.shape == (5, 500)
+    assert result.forecasts == 10
+    assert set(result.scores) == {
+        "model",
+        "historical distribution",
+        "historical mean",
+        "random walk",
+        "fixed assumptions",
+    }
+    assert len(backtest_checks(result)) == 6
+
+
+def test_fat_tails_need_a_clear_gain() -> None:
+    """Check that fat tails are kept only with a clear gain and no extra failures."""
+    normal = (Backtest({"model": 1.0}, {}, 10), [])
+    small = (Backtest({"model": 0.98}, {}, 10), [])
+    large = (Backtest({"model": 0.9}, {}, 10), [])
+    failing = (large[0], [sampler_check(Diagnostics(1.2, 100, 3))])
+
+    assert not prefer_fat_tails(normal, small)
+    assert prefer_fat_tails(normal, large)
+    assert not prefer_fat_tails(normal, failing)
+
+
+def test_fit_inflation_saves_three_fits(tmp_path: Path) -> None:
+    """Check that the full fit produces saveable fits for CPI and both gaps."""
+    cpi = _synthetic(60, seed=13)
+    rng = np.random.default_rng(14)
+    series = {
+        "D7BT": _series(cpi),
+        "CHAW": _series(cpi + rng.normal(0.009, 0.01, cpi.size)),
+        "L522": _series(cpi + rng.normal(0.0, 0.004, cpi.size)),
+        "CDKO": _series(cpi),
+    }
+    fits, backtests = fit_inflation(series, PRIORS, n_draws=500, seed=15)
+
+    assert set(fits) == {"cpi", "rpi_gap_pre_reform", "rpi_gap_post_reform"}
+    assert fits["cpi"].model in (AR1_NORMAL, INDEPENDENT)
+    assert fits["cpi"].model in backtests
+    assert fits["rpi_gap_pre_reform"].model == INDEPENDENT
+    for driver, fit in fits.items():
+        assert fit.diagnostics is None and fit.validation
+        assert read_fit(write_fit(fit, tmp_path / f"{driver}.json")) == fit
+
+
+def test_fat_tailed_fit_returns_draws_and_diagnostics() -> None:
+    """Check that the PyMC alternative returns draws and sampler diagnostics."""
+    pytest.importorskip("pymc", reason="requires the calibration extra")
+    from household_planner.calibration_pymc import fit_fat_tailed_ar1
+
+    draws, diagnostics = fit_fat_tailed_ar1(_synthetic(30), CPI_PRIOR, n_draws=40, seed=16, tune=20)
+
+    assert set(draws) == {"mean", "persistence", "shock_scale", "tail_df"}
+    assert all(values.shape == (40,) for values in draws.values())
+    assert diagnostics.max_r_hat > 0
