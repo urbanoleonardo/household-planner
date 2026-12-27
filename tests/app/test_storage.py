@@ -256,3 +256,35 @@ def test_dialog_exports_and_reports_errors(
         assert state.config is config
 
     _visit(state, check)
+
+
+def test_open_dialog_follows_the_run(
+    state: Any, config: ConfigSet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that an open dialog updates after a run and exports the current results."""
+    from nicegui import ui
+
+    downloads: dict[str, str] = {}
+    monkeypatch.setattr(
+        ui.download, "content", lambda content, name, _: downloads.update({name: content})
+    )
+    runs = tuple(run_scenarios(config, n_paths=5))
+
+    async def check(user: Any, shell: Any) -> None:
+        state.running, state.current = True, state.scenario_names[0]
+        shell.runner.total = len(runs)
+        user.find("Save & export").click()
+        await user.should_see("Results can be exported once the run finishes.")
+        assert "disabled" in _find(user, "load-baseline").props
+
+        state.running, state.results, state.ran_with = False, runs, config
+        with user:
+            shell.refresh_results()
+        assert "disabled" not in _find(user, "load-baseline").props
+        assert "disabled" not in next(iter(user.find("Results (CSV)").elements)).props
+
+        state.results = runs[1:]
+        user.find("Results (CSV)").click()
+        assert downloads["results.csv"] == results_csv(runs[1:])
+
+    _visit(state, check)

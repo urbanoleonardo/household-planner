@@ -94,6 +94,7 @@ class Shell:
         with self.results:
             results.render(self)
             self.runner.update_results()
+        self.saver.refresh()
 
     async def start_run(self) -> None:
         """Simulate the included scenarios in the background and show the results."""

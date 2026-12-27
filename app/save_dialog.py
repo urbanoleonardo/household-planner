@@ -110,8 +110,20 @@ class SaveDialog:
                 button("Close", self._dialog.close)
             self._status = text("", "hp-dialog-status").props("role=status")
             self._save_part()
-            self._sets_part()
-            self._export_part()
+            self._sets = box("hp-dialog-part")
+            self._exports = box("hp-dialog-part")
+        self._show_run_parts()
+
+    def _show_run_parts(self) -> None:
+        for part, draw in ((self._sets, self._sets_part), (self._exports, self._export_part)):
+            part.clear()
+            with part:
+                draw()
+
+    def refresh(self) -> None:
+        """Update an open dialog after the run state changes."""
+        if self._dialog.value and not self._sets.is_deleted:
+            self._show_run_parts()
 
     def _save_part(self) -> None:
         with box("hp-dialog-part"):
@@ -130,22 +142,21 @@ class SaveDialog:
             )
 
     def _sets_part(self) -> None:
-        with box("hp-dialog-part"):
-            text("Saved sets", tag="h3")
-            with box():
-                self._row(self.baseline_name, "Baseline")
-                try:
-                    entries = self.store.sets()
-                except STORAGE_ERRORS as error:
-                    text(f"Could not read the saved sets: {error}", "hp-dialog-status hp-error")
-                    return
-                for index, entry in enumerate(entries):
-                    when = f"Saved {entry.saved_at:%d %b %Y, %H:%M}"
-                    self._row(entry.name, when, str(index))
-                if not entries:
-                    text(EMPTY_LIST, "hp-muted").style("padding-top: 8px")
-            if self.state.running:
-                text("Wait for the run to finish before loading a set.", "hp-muted")
+        text("Saved sets", tag="h3")
+        with box():
+            self._row(self.baseline_name, "Baseline")
+            try:
+                entries = self.store.sets()
+            except STORAGE_ERRORS as error:
+                text(f"Could not read the saved sets: {error}", "hp-dialog-status hp-error")
+                return
+            for index, entry in enumerate(entries):
+                when = f"Saved {entry.saved_at:%d %b %Y, %H:%M}"
+                self._row(entry.name, when, str(index))
+            if not entries:
+                text(EMPTY_LIST, "hp-muted").style("padding-top: 8px")
+        if self.state.running:
+            text("Wait for the run to finish before loading a set.", "hp-muted")
 
     def _row(self, name: str, detail: str, key: str | None = None) -> None:
         with box("hp-saved"):
@@ -163,19 +174,24 @@ class SaveDialog:
                 remove.mark(f"delete-{key}")
 
     def _export_part(self) -> None:
-        with box("hp-dialog-part"):
-            text("Export", tag="h3")
-            with box("hp-exports"):
-                config = self._config()
-                self._export("Household (YAML)", "household.yaml", partial(household_yaml, config))
-                self._export("Market (YAML)", "market.yaml", partial(market_yaml, config))
-                csv_text = partial(results_csv, self.state.results)
-                results = self._export("Results (CSV)", "results.csv", csv_text)
-            if not self.state.results:
-                results.props("disabled")
-                text("Run a simulation to export results.", "hp-muted")
-            elif self.shell.runner.stale_reason:
-                text("Results are out of date. The export holds the results shown.", "hp-muted")
+        text("Export", tag="h3")
+        with box("hp-exports"):
+            self._export(
+                "Household (YAML)", "household.yaml", lambda: household_yaml(self._config())
+            )
+            self._export("Market (YAML)", "market.yaml", lambda: market_yaml(self._config()))
+            results = self._export(
+                "Results (CSV)", "results.csv", lambda: results_csv(self.state.results)
+            )
+        if not self.state.results:
+            results.props("disabled")
+            hint = "Results can be exported once the run finishes."
+            text(
+                hint if self.state.running else "Run a simulation to export results.",
+                "hp-muted",
+            )
+        elif self.shell.runner.stale_reason:
+            text("Results are out of date. The export holds the results shown.", "hp-muted")
 
     def _confirm(self, title: str, message: str, label: str, action: Callable[[], None]) -> None:
         self._body.clear()
