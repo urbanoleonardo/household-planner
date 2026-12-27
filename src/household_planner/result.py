@@ -14,6 +14,30 @@ class OutputBasis(StrEnum):
     NOMINAL = "nominal"
     TODAYS_MONEY = "todays_money"
     PERCENTAGE = "percentage"
+    SHARE_OF_FUTURES = "share_of_futures"
+
+
+@dataclass(frozen=True)
+class MonthlyRange:
+    """The 10th, 50th, and 90th percentiles of a metric in each simulated month."""
+
+    group: str
+    basis: OutputBasis
+    p10: tuple[float, ...]
+    p50: tuple[float, ...]
+    p90: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class MonthlyShare:
+    """A single share for each simulated month, on a 0 to 100 scale."""
+
+    group: str
+    basis: OutputBasis
+    values: tuple[float, ...]
+
+
+MonthlyMetric = MonthlyRange | MonthlyShare
 
 
 @dataclass(frozen=True)
@@ -22,6 +46,7 @@ class SimulationResult:
 
     Money outputs are whole pounds, and percentages are on a 0 to 100 scale. `OUTPUT_BASIS`
     labels each output. Housing outputs are `None` when a scenario has no housing event.
+    `monthly` holds the monthly metrics by name when the run asked for them.
     """
 
     name: str
@@ -37,6 +62,7 @@ class SimulationResult:
     age6_house: int | None = None
     age7_house: int | None = None
     age9_house: int | None = None
+    monthly: Mapping[str, MonthlyMetric] | None = None
 
 
 OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(

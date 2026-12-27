@@ -20,12 +20,12 @@ def test_result_keeps_existing_output_names() -> None:
     names = [f.name for f in dataclasses.fields(SimulationResult)]
 
     assert names[0] == "name"
-    assert set(names[1:]) == {*WEALTH, "crunch_pct", *HOUSING}
+    assert set(names[1:]) == {*WEALTH, "crunch_pct", *HOUSING, "monthly"}
 
 
 def test_every_output_has_a_basis() -> None:
     """Check that each output is labeled as nominal, today's money, or a percentage."""
-    outputs = {f.name for f in dataclasses.fields(SimulationResult)} - {"name"}
+    outputs = {f.name for f in dataclasses.fields(SimulationResult)} - {"name", "monthly"}
 
     assert set(OUTPUT_BASIS) == outputs
     assert all(isinstance(basis, OutputBasis) for basis in OUTPUT_BASIS.values())
