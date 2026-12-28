@@ -21,6 +21,7 @@ from app.models.driver import (
 from app.models.inflation import INFLATION
 from app.models.investments import INVESTMENTS
 from app.models.rates_housing import RATES_HOUSING
+from household_planner.correlations import DRIVER as CORRELATIONS
 from household_planner.fits import SavedFit
 from household_planner.house_prices import HousePriceProcess
 
@@ -66,6 +67,7 @@ def _other_page(fits: tuple[SavedFit, ...]) -> Fitted:
 def _others(fits: Mapping[str, SavedFit]) -> dict[str, tuple[SavedFit, ...]]:
     """Group the saved fits that no tab shows by their Overview driver."""
     claimed = {name for tab in TABS for name in (*tab.fits, *(d.id for d in tab.drivers))}
+    claimed.add(CORRELATIONS)
     groups: dict[str, tuple[SavedFit, ...]] = {}
     for name, fit in fits.items():
         group = _group(name)

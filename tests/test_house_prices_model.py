@@ -39,7 +39,8 @@ from household_planner.house_prices_model import (
     simulate_growth,
     splice,
 )
-from household_planner.inflation_model import Series, expected_next, fit_ar1, load_series
+from household_planner.inflation_model import Series, expected_next, load_series
+from household_planner.model_helpers import fit_ar1
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 ROOT = f"{UNITED_KINGDOM}.all"

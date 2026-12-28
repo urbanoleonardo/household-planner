@@ -12,9 +12,15 @@ import numpy as np
 import pytest
 
 from household_planner.calendar import CalendarMonth
-from household_planner.config import DEFAULT_CONFIG_FOLDER
+from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.config_io import REPOSITORY_ROOT
+from household_planner.engine import run_simulation
+from household_planner.events.scenario import load_scenarios
 from household_planner.fits import FitError, SavedFit, read_fit, write_fit
+from household_planner.house_prices import HousePriceProcess
+from household_planner.macro import YEARLY_AR1
+from household_planner.market_paths import HOUSE_PRICES_REAL
+from household_planner.result import MarketPath
 
 EXAMPLE_PATH = DEFAULT_CONFIG_FOLDER / "example_fit.json"
 FIT = read_fit(EXAMPLE_PATH)
@@ -35,7 +41,7 @@ def test_example_fit_records_every_part() -> None:
     """Check that the synthetic example holds each part of a saved fit."""
     (source,) = FIT.data
 
-    assert (FIT.driver, FIT.model, FIT.seed) == ("cpi", "synthetic_yearly_ar1", 2026)
+    assert (FIT.driver, FIT.model, FIT.seed) == (HousePriceProcess.drivers[0], YEARLY_AR1, 2026)
     assert source.source.startswith("Synthetic")
     assert (source.start, source.end) == (CalendarMonth(2025, 12), CalendarMonth(2029, 12))
     assert source.release_date == date(2030, 1, 15)
@@ -45,12 +51,30 @@ def test_example_fit_records_every_part() -> None:
     assert FIT.draws["mean"][0] == 0.022
     assert FIT.evidence_strength == "moderate"
     assert [check.status for check in FIT.validation] == ["pass", "warn"]
-    assert FIT.initial_state["cpi"] == 0.03
+    assert FIT.initial_state["real_growth"] == 0.03
+
+
+def test_engine_runs_with_the_example_fit() -> None:
+    """Check that the engine runs the example scenario with only the example fit."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+
+    result = run_simulation(
+        scenario, market, n_paths=8, months=13, fits={FIT.driver: FIT}, market_paths="paths"
+    )
+
+    assert result.market_paths is not None
+    growth = result.market_paths[HOUSE_PRICES_REAL]
+    assert isinstance(growth, MarketPath)
+    assert growth.values.shape == (13, 8)
+    assert np.all(np.isfinite(growth.values))
+    assert np.all(growth.values[0] == growth.values[11])
+    assert np.any(growth.values[12] != growth.values[11])
 
 
 def test_written_fit_reloads_unchanged(tmp_path: Path) -> None:
     """Check that a fit written outside the repository reloads unchanged."""
-    path = write_fit(FIT, tmp_path / "fits" / "cpi.json")
+    path = write_fit(FIT, tmp_path / "fits" / "house_prices.json")
 
     assert read_fit(str(path)) == FIT
     assert json.loads(path.read_text(encoding="utf-8")) == _raw()
