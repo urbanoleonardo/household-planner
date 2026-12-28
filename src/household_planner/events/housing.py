@@ -31,7 +31,7 @@ from household_planner.tax_and_mortgage import (
 if TYPE_CHECKING:
     from household_planner.engine import MonthState, RunState
 
-HOUSE_REPORTS = ("age6_house", "age7_house", "age9_house")
+HOUSE_REPORTS = ("home_budget_1", "home_budget_2", "home_budget_3")
 """Result fields for the house budgets, in report order."""
 LTV_MODES = ("lump_always", "lump_if_under_trigger")
 LTV_POT = "ltv_pot"
@@ -177,10 +177,10 @@ class HousingInstance:
             np.maximum(loan.remaining_months, priors.min_remaining_term_months),
         )
         if month == self._first:
-            ledger.reports["p_under_85"] = float(
+            ledger.reports["ltv_within_threshold_pct"] = float(
                 np.mean(ltv <= priors.ltv_report_threshold) * 100.0
             )
-            ledger.reports["pmt_p50"] = _median(loan.payment)
+            ledger.reports["remortgage_payment_p50"] = _median(loan.payment)
 
     def _fixed_rate(self, ltv: np.ndarray) -> np.ndarray:
         """Draw a mortgage rate from the fixed assumptions."""

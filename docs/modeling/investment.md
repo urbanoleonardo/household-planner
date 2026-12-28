@@ -172,7 +172,7 @@ spread, with nearly the same forecast score. The normal versions are kept.
 
 ## In the engine
 
-`run_10y_sim` runs these processes when `fits` holds the `equity_us_large_cap`,
+`run_simulation` runs these processes when `fits` holds the `equity_us_large_cap`,
 `equity_developed`, `equity_correlation`, `bond_returns`, and `usd_gbp` fits. Without them it
 keeps the fixed assumptions.
 

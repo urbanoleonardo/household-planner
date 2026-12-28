@@ -8,7 +8,7 @@ import pytest
 
 from household_planner import engine
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.ledger import HouseholdState, Ledger, Mortgage
 from household_planner.monthly import (
@@ -34,12 +34,12 @@ def _stressed() -> ResolvedScenario:
 
 
 def _run(months: int, scenario: ResolvedScenario = SCENARIO, n_paths: int = 20) -> SimulationResult:
-    return run_10y_sim(scenario, MARKET, n_paths=n_paths, months=months, seed=7, monthly=True)
+    return run_simulation(scenario, MARKET, n_paths=n_paths, months=months, seed=7, monthly=True)
 
 
 def test_monthly_metrics_are_optional() -> None:
     """Check that monthly metrics appear only on request and leave the summaries unchanged."""
-    plain = run_10y_sim(SCENARIO, MARKET, n_paths=20, months=24, seed=7)
+    plain = run_simulation(SCENARIO, MARKET, n_paths=20, months=24, seed=7)
     detailed = _run(24)
 
     assert plain.monthly is None
@@ -69,14 +69,14 @@ def test_every_month_has_each_metric(months: int) -> None:
 
     total = metrics["total_wealth"]
     assert (total.p10[-1], total.p50[-1], total.p90[-1]) == (
-        result.y10_p10,
-        result.y10_p50,
-        result.y10_p90,
+        result.end_wealth_p10,
+        result.end_wealth_p50,
+        result.end_wealth_p90,
     )
-    assert metrics["accessible_savings"].p50[-1] == result.y10_liq
-    assert metrics["pension"].p50[-1] == result.y10_pen
-    assert metrics["child_savings"].p50[-1] == result.y10_jisa
-    assert share.values[-1] == result.crunch_pct
+    assert metrics["accessible_savings"].p50[-1] == result.end_liquid
+    assert metrics["pension"].p50[-1] == result.end_pension
+    assert metrics["child_savings"].p50[-1] == result.end_child_savings
+    assert share.values[-1] == result.low_cash_pct
 
 
 def test_low_cash_share_rises_over_time() -> None:
@@ -85,7 +85,7 @@ def test_low_cash_share_rises_over_time() -> None:
 
     values = result.monthly[LOW_CASH].values
     assert 0 < values[-1] <= 100
-    assert values[-1] == result.crunch_pct
+    assert values[-1] == result.low_cash_pct
 
 
 def test_emergency_cash_is_deflated_cash(monkeypatch: pytest.MonkeyPatch) -> None:

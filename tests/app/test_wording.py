@@ -100,7 +100,7 @@ def test_outputs_are_grouped_by_question(runs: tuple[ScenarioResult, ...]) -> No
     assert headings[Group.SWING][0] == "How far total wealth could swing"
     assert headings[Group.HOUSING][0] == "Typical housing costs and budget"
     assert headings[Group.RISKS] == ("Risks and chances", "share of simulated futures")
-    payment = next(o for o in outputs if o.key == "pmt_p50")
+    payment = next(o for o in outputs if o.key == "remortgage_payment_p50")
     assert payment.group is Group.HOUSING and payment.label.endswith("(in future pounds)")
 
 
@@ -122,11 +122,11 @@ def test_labels_come_from_the_config_of_the_run(config: ConfigSet) -> None:
     a = {o.key: o for o in one.outputs}
     b = {o.key: o for o in two.outputs}
 
-    assert a["y10_p50"].period == ("Mar 2031", "Feb 2041")
-    assert a["crunch_pct"].label == "Chance cash runs below £4,500 at some point"
-    assert b["crunch_pct"].label == "Chance cash runs below £3,000 at some point"
-    assert "80.00%" in a["p_under_85"].label
-    assert "warning level" in row_label([a["crunch_pct"], b["crunch_pct"]], 0)
+    assert a["end_wealth_p50"].period == ("Mar 2031", "Feb 2041")
+    assert a["low_cash_pct"].label == "Chance cash runs below £4,500 at some point"
+    assert b["low_cash_pct"].label == "Chance cash runs below £3,000 at some point"
+    assert "80.00%" in a["ltv_within_threshold_pct"].label
+    assert "warning level" in row_label([a["low_cash_pct"], b["low_cash_pct"]], 0)
 
 
 def test_results_page_wording(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
@@ -182,12 +182,12 @@ def test_chart_titles_follow_the_reference(
 def test_wealth_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
     """Check the wealth comparison, the pessimistic caveat, and a single scenario."""
     a, b = charts.series_of(_state(config, runs))[:2]
-    a = _with(a, y10_p50=800_000, y10_p10=500_000)
-    b = _with(b, y10_p50=700_000, y10_p10=400_000)
+    a = _with(a, end_wealth_p50=800_000, end_wealth_p10=500_000)
+    b = _with(b, end_wealth_p50=700_000, end_wealth_p10=400_000)
 
     assert charts.wealth_title([a, b], a.name) == f"{a.name} typically ends £100k ahead of {b.name}"
     assert charts.wealth_title([a, b], b.name) == f"{b.name} typically ends £100k behind {a.name}"
-    safer = _with(b, y10_p10=600_000)
+    safer = _with(b, end_wealth_p10=600_000)
     assert charts.wealth_title([a, safer], a.name).endswith(
         f", but {b.name} holds up better in a pessimistic future"
     )
@@ -199,21 +199,21 @@ def test_other_chart_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...])
     a, b = charts.series_of(_state(config, runs))[:2]
     a = _with(
         a,
-        y10_liq=300_000,
-        crunch_pct=1.0,
-        p_under_85=80,
-        age6_house=600_000,
-        age7_house=800_000,
-        age9_house=900_000,
+        end_liquid=300_000,
+        low_cash_pct=1.0,
+        ltv_within_threshold_pct=80,
+        home_budget_1=600_000,
+        home_budget_2=800_000,
+        home_budget_3=900_000,
     )
     b = _with(
         b,
-        y10_liq=200_000,
-        crunch_pct=4.2,
-        p_under_85=90,
-        age6_house=500_000,
-        age7_house=600_000,
-        age9_house=850_000,
+        end_liquid=200_000,
+        low_cash_pct=4.2,
+        ltv_within_threshold_pct=90,
+        home_budget_1=500_000,
+        home_budget_2=600_000,
+        home_budget_3=850_000,
     )
     pair = [a, b]
 
@@ -229,7 +229,7 @@ def test_other_chart_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...])
         f"{a.name} reaches your £750k target by Jan 2037, before {b.name}"
     )
     assert charts.house_title(pair, b.name, (750_000, 850_000)).endswith(f"after {a.name}")
-    threshold = charts.percent(a.outputs["p_under_85"].threshold or 0)
+    threshold = charts.percent(a.outputs["ltv_within_threshold_pct"].threshold or 0)
     assert charts.remortgage_title(pair, a.name) == (
         f"{a.name} has an 80.00% chance of a loan-to-value at or below {threshold}, "
         f"against 90.00% for {b.name}"
@@ -237,7 +237,7 @@ def test_other_chart_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...])
     assert charts.stress_title(pair, a.name) == (
         f"{b.name} is more likely to run low on cash than {a.name} (4.20% against 1.00%)"
     )
-    calm = [_with(a, crunch_pct=0), _with(b, crunch_pct=0)]
+    calm = [_with(a, low_cash_pct=0), _with(b, low_cash_pct=0)]
     assert charts.stress_title(calm, a.name) == "No scenario runs low on cash"
 
     for title in (
@@ -315,7 +315,7 @@ def test_csv_keeps_the_group_context(runs: tuple[ScenarioResult, ...]) -> None:
     """Check that each exported result names its group."""
     rows = {row["output"]: row for row in csv.DictReader(io.StringIO(results_csv(runs[:1])))}
 
-    assert rows["y10_p50"]["group"] == "Typical outcome in Dec 2039 (median, today's money)"
-    assert rows["y10_p10"]["group"] == "How far total wealth could swing (today's money)"
-    assert rows["pmt_p50"]["group"] == "Typical housing costs and budget (median)"
-    assert rows["crunch_pct"]["group"] == "Risks and chances (share of simulated futures)"
+    assert rows["end_wealth_p50"]["group"] == "Typical outcome in Dec 2039 (median, today's money)"
+    assert rows["end_wealth_p10"]["group"] == "How far total wealth could swing (today's money)"
+    assert rows["remortgage_payment_p50"]["group"] == "Typical housing costs and budget (median)"
+    assert rows["low_cash_pct"]["group"] == "Risks and chances (share of simulated futures)"

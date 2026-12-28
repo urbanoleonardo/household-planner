@@ -76,29 +76,29 @@ _GROUPS: Mapping[Group, tuple[str, str]] = MappingProxyType(
 )
 
 _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
-    ("y10_p50", "Total wealth", Basis.TODAYS_MONEY, Group.TYPICAL),
-    ("y10_liq", "Accessible savings", Basis.TODAYS_MONEY, Group.TYPICAL),
-    ("y10_pen", "Pension", Basis.TODAYS_MONEY, Group.TYPICAL),
-    ("y10_jisa", "Child savings (not in total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
-    ("y10_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
-    ("y10_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),
-    ("age6_house", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
-    ("age7_house", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
-    ("age9_house", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
+    ("end_wealth_p50", "Total wealth", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("end_liquid", "Accessible savings", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("end_pension", "Pension", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("end_child_savings", "Child savings (not in total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("end_wealth_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
+    ("end_wealth_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),
+    ("home_budget_1", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
+    ("home_budget_2", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
+    ("home_budget_3", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
     (
-        "pmt_p50",
+        "remortgage_payment_p50",
         "Monthly mortgage payment after the first remortgage (in future pounds)",
         Basis.NOMINAL,
         Group.HOUSING,
     ),
     (
-        "crunch_pct",
+        "low_cash_pct",
         "Chance cash runs below £{cash:,.0f} at some point",
         Basis.PERCENTAGE,
         Group.RISKS,
     ),
     (
-        "p_under_85",
+        "ltv_within_threshold_pct",
         "Chance loan-to-value is at or below {ltv:.2f}% at the first remortgage",
         Basis.PERCENTAGE,
         Group.RISKS,
@@ -165,7 +165,10 @@ def _housing_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
             months = {
                 key: start + offset for key, offset in zip(HOUSE_REPORTS, offsets, strict=True)
             }
-            return months | {"p_under_85": remortgage, "pmt_p50": remortgage}
+            return months | {
+                "ltv_within_threshold_pct": remortgage,
+                "remortgage_payment_p50": remortgage,
+            }
     return {}
 
 
@@ -188,7 +191,7 @@ def describe_outputs(
     period = (month_label(calendar.start), month_label(calendar.month_at(horizon - 1)))
     ltv = market.ltv_report_threshold * 100.0
     cash = scenario.household.emergency_fund.cash_stress_threshold_gbp
-    thresholds = {"p_under_85": ltv, "crunch_pct": cash}
+    thresholds = {"ltv_within_threshold_pct": ltv, "low_cash_pct": cash}
     checks = {key: f"(check {i})" for i, key in enumerate(HOUSE_REPORTS, start=1)}
     outputs = []
     for key, label, basis, _ in _OUTPUTS:

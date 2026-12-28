@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigError, load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.housing import LTV_POT
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
@@ -39,7 +39,7 @@ MAPS = [f.name for f in fields(MonthTrace) if f.name not in ("month", "cpi_cum",
 
 def _run(scenario: ResolvedScenario = SCENARIO, **settings: Any) -> SimulationResult:
     options = {"n_paths": 20, "months": 30, "seed": 7, "per_path": True} | settings
-    return run_10y_sim(scenario, MARKET, **options)
+    return run_simulation(scenario, MARKET, **options)
 
 
 def _traced(scenario: ResolvedScenario = SCENARIO, **settings: Any) -> list[MonthTrace]:

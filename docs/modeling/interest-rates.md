@@ -157,7 +157,7 @@ months since 1997.
 
 ## In the engine
 
-`run_10y_sim` runs this process when `fits` holds the `bank_rate`, `mortgage_spread`,
+`run_simulation` runs this process when `fits` holds the `bank_rate`, `mortgage_spread`,
 `ltv_premium`, and `savings_spread` fits. Without them it keeps the fixed assumptions.
 
 - Each path takes one set of fitted parameters for each fit and starts from the latest observed

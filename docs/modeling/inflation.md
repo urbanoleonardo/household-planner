@@ -92,7 +92,7 @@ divergences). The normal version is kept.
 
 ## In the engine
 
-`run_10y_sim` runs this process when `fits` holds the `cpi`, `rpi_gap_pre_reform`, and
+`run_simulation` runs this process when `fits` holds the `cpi`, `rpi_gap_pre_reform`, and
 `rpi_gap_post_reform` fits. Without them it keeps the fixed assumptions.
 
 - Each path takes one set of fitted parameters and starts from the latest observed value.

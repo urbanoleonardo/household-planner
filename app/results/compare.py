@@ -14,11 +14,18 @@ REFERENCE_KEY = "reference"
 """The display setting that holds the name of the reference scenario."""
 
 MAIN_MEASURES: frozenset[str] = frozenset(
-    {"y10_p50", "y10_liq", "y10_pen", "y10_p10", "age6_house", "crunch_pct"}
+    {
+        "end_wealth_p50",
+        "end_liquid",
+        "end_pension",
+        "end_wealth_p10",
+        "home_budget_1",
+        "low_cash_pct",
+    }
 )
 """Outputs shown on a mobile scenario card before it is expanded."""
 
-LOWER_IS_BETTER: frozenset[str] = frozenset({"pmt_p50", "crunch_pct"})
+LOWER_IS_BETTER: frozenset[str] = frozenset({"remortgage_payment_p50", "low_cash_pct"})
 """Outputs for which a smaller value is the better result."""
 
 RATE_NOTE = (

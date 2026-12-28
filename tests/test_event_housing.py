@@ -111,7 +111,7 @@ def test_remortgage_schedule_example() -> None:
 
     assert refinanced == [24, 60, 96]
     assert saved == [(month, [400.0]) for month in range(24)]
-    assert set(reports) == {"p_under_85", "pmt_p50", *HOUSE_REPORTS}
+    assert set(reports) == {"ltv_within_threshold_pct", "remortgage_payment_p50", *HOUSE_REPORTS}
     assert list(state.accounts) == [LTV_POT, ISA]
 
 
@@ -178,8 +178,16 @@ def test_housing_months_may_fall_after_the_horizon(start: int) -> None:
     ("months", "present"),
     [
         (24, ()),
-        (25, ("p_under_85", "pmt_p50")),
-        (85, ("p_under_85", "pmt_p50", "age6_house", "age7_house")),
+        (25, ("ltv_within_threshold_pct", "remortgage_payment_p50")),
+        (
+            85,
+            (
+                "ltv_within_threshold_pct",
+                "remortgage_payment_p50",
+                "home_budget_1",
+                "home_budget_2",
+            ),
+        ),
     ],
 )
 def test_housing_outputs_after_the_horizon_are_empty(months: int, present: tuple[str, ...]) -> None:
@@ -188,11 +196,11 @@ def test_housing_outputs_after_the_horizon_are_empty(months: int, present: tuple
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     events = (*[e for e in scenario.events if e.type != "housing"], _housing())
 
-    result = engine.run_10y_sim(
+    result = engine.run_simulation(
         dataclasses.replace(scenario, events=events), market, n_paths=N_PATHS, months=months
     )
 
-    for name in ("p_under_85", "pmt_p50", *HOUSE_REPORTS):
+    for name in ("ltv_within_threshold_pct", "remortgage_payment_p50", *HOUSE_REPORTS):
         assert (getattr(result, name) is not None) == (name in present), name
 
 
@@ -210,7 +218,7 @@ def test_without_housing_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(engine, "settle", record)
 
-    result = engine.run_10y_sim(
+    result = engine.run_simulation(
         dataclasses.replace(scenario, events=events), market, n_paths=N_PATHS
     )
 
@@ -218,5 +226,5 @@ def test_without_housing_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPat
     loan = states[-1].mortgage
     np.testing.assert_array_equal(loan.rate, np.full(N_PATHS, mortgage.initial_rate))
     np.testing.assert_array_equal(loan.payment, np.full(N_PATHS, mortgage.monthly_payment_gbp))
-    for name in ("p_under_85", "pmt_p50", *HOUSE_REPORTS):
+    for name in ("ltv_within_threshold_pct", "remortgage_payment_p50", *HOUSE_REPORTS):
         assert getattr(result, name) is None, name

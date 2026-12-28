@@ -22,7 +22,7 @@ from household_planner.config import (
 )
 from household_planner.config_io import event_household_from_mapping, event_household_to_mapping
 from household_planner.draws import DrawSource
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, RunContext, Timing
 from household_planner.events.job import IncomeCap, JobInstance
@@ -433,14 +433,14 @@ def test_partial_periods_match_a_longer_run() -> None:
 
 def test_engine_uses_investment_fits_and_mixes() -> None:
     """Check that the engine runs investment fits with the household's mixes."""
-    fixed = run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=24)
-    fitted = run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=24, fits=_steady())
+    fixed = run_simulation(SCENARIO, PRIORS, n_paths=20, months=24)
+    fitted = run_simulation(SCENARIO, PRIORS, n_paths=20, months=24, fits=_steady())
     bonds = (Holding(BOND_INDEX, 1.0),)
     mixed = replace(SCENARIO, household=_household(bonds, primary=bonds, partner=bonds))
 
     assert fitted != fixed
-    assert run_10y_sim(mixed, PRIORS, n_paths=20, months=24, fits=_steady()) != fitted
-    assert run_10y_sim(mixed, PRIORS, n_paths=20, months=24) == fixed
+    assert run_simulation(mixed, PRIORS, n_paths=20, months=24, fits=_steady()) != fitted
+    assert run_simulation(mixed, PRIORS, n_paths=20, months=24) == fixed
 
 
 def _yearly(driver: str, mean: float, state: str | None = None, **extra: Any) -> SavedFit:
@@ -502,9 +502,9 @@ def test_engine_runs_every_fitted_process_together(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(Macro, "isa_return", recorded_isa)
     monkeypatch.setattr(engine, "settle", recording)
-    result = run_10y_sim(SCENARIO, PRIORS, n_paths=8, months=25, fits=fits)
+    result = run_simulation(SCENARIO, PRIORS, n_paths=8, months=25, fits=fits)
 
-    assert np.isfinite(result.y10_p50)
+    assert np.isfinite(result.end_wealth_p50)
     expected = {process.name for process in macro.FITTED_PROCESSES} - {"driver_correlations"}
     assert seen[0]["processes"] == expected
     start = SCENARIO.household.mortgage.purchase_price_gbp

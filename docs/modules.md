@@ -35,7 +35,7 @@ Stage 1 (`calibration_pymc.py`) writes saved draws. Stage 2 (`engine.py`) only r
 
 ### `src/household_planner/engine.py`
 
-Stage 2 Monte Carlo. `run_10y_sim` checks its inputs and runs the core loop: each month it draws
+Stage 2 Monte Carlo. `run_simulation` checks its inputs and runs the core loop: each month it draws
 inflation, calls the event timeline at each phase, records baseline spending, amortizes the
 mortgage, and settles the ledger. It never imports PyMC.
 
