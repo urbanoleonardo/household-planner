@@ -11,7 +11,13 @@ from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.engine import run_10y_sim
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.ledger import HouseholdState, Ledger, Mortgage
-from household_planner.monthly import LOW_CASH, WEALTH_METRICS, MonthlyRecorder
+from household_planner.monthly import (
+    FLOW_METRICS,
+    HOME_METRICS,
+    LOW_CASH,
+    WEALTH_METRICS,
+    MonthlyRecorder,
+)
 from household_planner.result import MonthlyRange, MonthlyShare, OutputBasis, SimulationResult
 
 SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
@@ -47,7 +53,7 @@ def test_every_month_has_each_metric(months: int) -> None:
     result = _run(months, _stressed())
     metrics = result.monthly
 
-    assert set(metrics) == {*WEALTH_METRICS, LOW_CASH}
+    assert set(metrics) == {*WEALTH_METRICS, *FLOW_METRICS, *HOME_METRICS, LOW_CASH}
     for name in WEALTH_METRICS:
         metric = metrics[name]
         assert isinstance(metric, MonthlyRange)
@@ -114,7 +120,7 @@ def test_recorder_keeps_only_summaries() -> None:
 
     tracemalloc.start()
     for _ in range(24):
-        recorder.record(state, cpi)
+        recorder.record(state, cpi, Ledger())
     kept, _ = tracemalloc.get_traced_memory()
     tracemalloc.stop()
 

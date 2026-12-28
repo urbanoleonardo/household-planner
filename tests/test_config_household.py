@@ -18,6 +18,7 @@ from household_planner.config import (
     MemberConfig,
     SpendingConfig,
     StartingHousehold,
+    is_optional,
     load_event_household,
 )
 from household_planner.events import REGISTRY
@@ -54,6 +55,9 @@ def test_example_household_loads() -> None:
     raw = _example_raw()
 
     sections = _as_lists(dataclasses.asdict(household))
+    for item in dataclasses.fields(SpendingConfig):
+        if is_optional(item):
+            assert sections["spending"].pop(item.name) is None
     assert sections == {name: raw[name] for name in sections}
     assert [member.id for member in household.members] == ["primary", "partner"]
 
@@ -86,6 +90,9 @@ def test_example_uses_only_event_format_sections() -> None:
 def test_household_config_has_no_defaults(cls: type) -> None:
     """Check that every household value must be supplied."""
     for field in dataclasses.fields(cls):
+        if is_optional(field):
+            assert field.default is None, field.name
+            continue
         assert field.default is dataclasses.MISSING, field.name
         assert field.default_factory is dataclasses.MISSING, field.name
 

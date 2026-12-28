@@ -140,9 +140,9 @@ two conflict.
   `pytest`, `ruff`, `marimo`, and the `hatchling` build backend.
 - Ask before rewriting docs outside a workstream's owned files. After a substantive change, ask
   whether docs should be updated.
-- Agents may commit, push, and open PRs. Agents may merge a PR when its reviewer did not need to
-  ping the user and the PR is mergeable. If the reviewer needed to ping the user, the user
-  decides whether to merge.
+- Agents may commit, push, and open PRs. Merge a PR without asking when its reviewer did not need
+  to ping the user and the PR is mergeable, following the PR review rules below. If the reviewer
+  needed to ping the user, the user decides whether to merge.
 
 ## Communication
 
@@ -162,7 +162,43 @@ two conflict.
 - Dependent PRs are stacked on the PR they need, foundation first, and each stays independently
   reviewable. Independent PRs branch from `main`.
 - Every PR passes `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pytest`.
-- Product manager and UX agents review product and UX implementations before merge.
-- Every PR is reviewed by a fresh reviewer. An agent may merge the PR when that reviewer did not
-  need to ping the user and the PR is mergeable. If the reviewer needed to ping the user, the
-  user decides whether to merge.
+
+## PR review
+
+- The author finishes local checks and any browser verification before opening the PR. As soon
+  as the PR opens, the author reports the PR link, the handoff path, and the model it ran on to
+  the coordinator, without waiting for CI. After pushing fixes, the author reports again right
+  away.
+- The coordinator picks the review lane from the changed files and starts every review at the
+  same time, while CI runs.
+  - **Routine:** only `app/`, `tests/app/`, or docs outside `docs/modeling/`. One reviewer does a
+    combined product and code review. A UX agent reviews alongside it when the PR changes the
+    user experience.
+  - **High risk:** anything else, including `src/`, `configs/`, `data/`, `docs/modeling/`, the
+    engine tests, `tests/golden_baseline.json`, tooling, CI, and dependency files. A product
+    manager agent and the code reviewer review separately. Add the data scientist for a
+    rebaseline, the tester for rebaselines, tax and pension logic, and calibration, and the UX
+    agent when the PR changes the user experience.
+- Prototypes without a PR get product manager and UX reviews.
+- Every PR is reviewed by a fresh reviewer on a different, low-cost model family from its author.
+  Check which model the author actually ran on before choosing the reviewer's model.
+- The reviewer checks that the PR meets its Linear issue, follows this file and the agent-kit
+  guidelines, keeps personal data out of the repository, and is consistent with
+  `tests/golden_baseline.json`. The reviewer also reads any tester, product manager, and UX
+  reports already available.
+- On a routine PR, the combined reviewer also checks the intended product outcome and that the
+  change remains generic to any user and scenario. It relies on CI for lint and the test suite
+  and leaves the browser walkthrough to the UX agent. It checks the app in a browser only when
+  no UX review runs.
+- The author fixes all clear findings in one round. The agents that raised them recheck in
+  parallel. Any other reviewer checks only the new changes when those touch its area; otherwise
+  its approval stands.
+- Ping the user only when the PR changes the baseline or a modeling assumption, touches tax or
+  pension logic, adds a dependency, or leaves an unresolved disagreement. Do not ping when
+  existing tax logic is only moved and both the golden baseline and private v3 results match
+  exactly. Otherwise mark the PR ready to merge.
+- Merge only after every review has passed and CI is green on the final head. When the reviewer
+  did not need to ping the user and the PR is mergeable, merge it without asking. The coordinator
+  merges it or tells the author to merge it. If the reviewer needed to ping the user, the user
+  decides whether to merge.
+- The reviewer, product manager, UX, and tester agents do not push or merge.

@@ -79,7 +79,8 @@ def test_results_equal_engine(config: ConfigSet) -> None:
 
     assert [run.name for run in runs] == [s.name for s in chosen]
     for run, scenario in zip(runs, chosen, strict=True):
-        assert run.result == run_10y_sim(scenario, config.market, n_paths=20, seed=7)
+        expected = run_10y_sim(scenario, config.market, n_paths=20, seed=7, monthly=True)
+        assert run.result == expected
         for output in run.outputs:
             assert output.value == getattr(run.result, output.key)
 

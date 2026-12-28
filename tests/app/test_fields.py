@@ -14,7 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app.inputs.fields import FIELDS, Kind, field_def, readable
 from app.inputs.form import Form
 from household_planner.calendar import Calendar, CalendarMonth
-from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
+from household_planner.config import DEFAULT_CONFIG_FOLDER, GrowthSetting, load_market_priors
 from household_planner.events.scenario import load_scenarios
 
 SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
@@ -178,3 +178,17 @@ def test_tuples_and_undefined_fields_render() -> None:
     _form(MARKET, market)
     _form(_New(), new)
     _form(_Empty(), lambda user, form: user.find("There are no settings to edit here."))
+
+
+def test_growth_settings_render_only_when_set() -> None:
+    """Check that optional growth settings appear only when a config sets them."""
+
+    def unset(user: Any, form: Any) -> None:
+        assert not any(path[0] == "living_growth" for path in form._controls)
+
+    def present(user: Any, form: Any) -> None:
+        assert form.problems == {}
+        assert _widget(user, "living_growth.rate").value == "1.00"
+
+    _form(HOUSEHOLD.spending, unset)
+    _form(replace(HOUSEHOLD.spending, living_growth=GrowthSetting("linked", 0.01)), present)

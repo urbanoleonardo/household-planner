@@ -41,7 +41,7 @@ mortgage, and settles the ledger. It never imports PyMC.
 - **Owner:** B3 Engine and baseline, then C1 General engine core, C12 Life-event primitives, and
   C8 Shared random paths and richer outputs.
 - **Inputs:** a `ResolvedScenario`, market assumptions, an optional `Jurisdiction` override, a
-  path count, a horizon, and a seed. Optionally, saved Stage 1 draws.
+  path count, a horizon, and a seed. Optionally, saved fits by economic driver in `fits`.
 - **Outputs:** a `SimulationResult`.
 
 ### `src/household_planner/draws.py`
@@ -55,11 +55,15 @@ The single source of random draws for a run. Each draw is requested with a sourc
 
 ### `src/household_planner/macro.py`
 
-CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns.
+CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. With saved
+inflation fits, `InflationProcess` runs the yearly CPI and RPI processes described in
+`docs/modeling/inflation.md`. Later fitted processes join `FITTED_PROCESSES`.
 
 - **Owner:** C1 General engine core, then C9 Market and inflation dynamics and C5 Calibration.
-- **Inputs:** market assumptions and the draw source.
-- **Outputs:** monthly inflation and returns for each path.
+- **Inputs:** market assumptions and the draw source. Optionally, saved fits and the simulation
+  calendar.
+- **Outputs:** monthly inflation and returns for each path, with monthly and trailing 12-month
+  RPI when inflation fits are given.
 
 ### `src/household_planner/spending.py`
 
