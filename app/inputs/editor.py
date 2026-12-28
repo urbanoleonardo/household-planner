@@ -108,6 +108,19 @@ def milestone_label(name: str) -> str:
     return MILESTONE_LABELS.get(name, readable(name))
 
 
+def _editor_problem(
+    error: ConfigError,
+    household: EventHousehold,
+    events: tuple[EventConfig[Any], ...],
+    calendar: Calendar,
+) -> str:
+    """Return a plain editor problem, including income-cap and budget-check wording."""
+    from app.inputs.validation import plain_event_error
+
+    plain = plain_event_error(error, household, events, calendar)
+    return plain if plain is not None else describe(error, events)
+
+
 def describe(error: ConfigError, events: tuple[EventConfig[Any], ...]) -> str:
     """Describe an event error with the event's name and the field's label."""
     match = _ERROR.search(str(error))
@@ -182,6 +195,7 @@ class _EventForm(EditableForm):
         self._editor = editor
         self._ends: dict[Path, tuple[ui.input, ui.checkbox]] = {}
         self._hints: dict[Path, ui.label] = {}
+        self._born: dict[Path, ui.label] = {}
         self._syncing = False
         state = editor.shell.state
         assert state.config is not None
@@ -209,6 +223,11 @@ class _EventForm(EditableForm):
                 hint = text("", "hp-muted hp-last-month")
             hint.move(control.element, 2)
             self._hints[path] = hint
+        if len(path) == 4 and path[1] == "income_caps" and path[3] == "start":
+            with control.element:
+                born = text("", "hp-muted hp-before-birth")
+            born.move(control.element, 2)
+            self._born[path] = born
         return control
 
     def _widget(self, path: Path, definition: FieldDef, kind: Kind, value: Any) -> ui.element:
@@ -311,6 +330,13 @@ class _EventForm(EditableForm):
             else:
                 last = month_label(self._calendar.month_at(month - 1))
                 hint.set_text(f"Last active month: {last}")
+        birth = self._editor.start()
+        for path, hint in self._born.items():
+            month = self._editor.month(value_at(self.value, path), path)
+            if birth is not None and month is not None and month < birth:
+                hint.set_text("Starts before the child is born.")
+            else:
+                hint.set_text("")
 
     def lock(self) -> None:
         """Make every control read-only."""
@@ -453,7 +479,7 @@ class _Editor:
                 events = resolved.events
             except ConfigError as error:
                 if error.event_id in (None, self.event.id):
-                    return describe(error, events)
+                    return _editor_problem(error, source, events, self.calendar)
                 if error.key and "current_job" in error.key:
                     return str(error)
         scenario = ResolvedScenario(
@@ -467,7 +493,7 @@ class _Editor:
             scenario.view(self.period.months)
         except ConfigError as error:
             if error.event_id in (None, self.event.id):
-                return describe(error, events)
+                return _editor_problem(error, source, events, self.calendar)
             if error.key and "current_job" in (error.key or ""):
                 return str(error)
         return ""

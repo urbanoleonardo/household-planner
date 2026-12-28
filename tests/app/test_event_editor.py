@@ -115,6 +115,8 @@ def test_milestones_and_linked_timing() -> None:
         user.find(marker="event:child_1").click()
         await user.should_see("Linked: First child, childcare ends")
         await user.should_see("Last active month: Dec 2035")
+        await user.should_see("Yearly income cap")
+        await user.should_see("Starts before the child is born.")
         _set(user, "config.income_caps.0.cap_gbp", "60000")
         (cap,) = _event(state, "child_1").config.income_caps
         assert cap.end == CONFIG.household.shared_events[0].config.income_caps[0].end
@@ -149,6 +151,9 @@ def test_hidden_settings_take_the_values_the_engine_requires() -> None:
         user.find(marker="Shared setup").click()
         user.find(marker="setup-tab:events").click()
         user.find(marker="event:home").click()
+        await user.should_see("Mortgage")
+        await user.should_see("Moving costs")
+        await user.should_see("Budget checks")
         _set(user, "config.mortgage_term_months", "240")
         assert _event(state, "home").config.mortgage_term_months == 240
         user.find(marker="reset:config.mortgage_term_months").click()

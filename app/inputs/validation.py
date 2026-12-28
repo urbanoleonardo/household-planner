@@ -34,6 +34,8 @@ from household_planner.config import (
     check_starting_household,
 )
 from household_planner.events.base import EventConfig, TimingReference
+from household_planner.events.child import ChildConfig
+from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 
@@ -328,12 +330,22 @@ class _Checker:
             if message is not None:
                 self.add(self.field(scope, area, root, path, message))
 
-    def engine(self, scope: str | None, area: str, root: Any, error: ConfigError) -> None:
+    def engine(
+        self,
+        scope: str | None,
+        area: str,
+        root: Any,
+        error: ConfigError,
+        names_from: str | None = None,
+    ) -> None:
         path = _path(root, error.key)
         if path is not None and not _applies(root, path):
             return
-        names = {e.id: e.name for e in editor.known_events(self.household, scope)}
+        names = _plain_names(self.household, scope if names_from is None else names_from)
         message = readable_message(_detail(error), root, self.calendar, names)
+        rewritten, path = _plain_fields(error, self.household, root, path, names)
+        if rewritten is not None:
+            message = rewritten
         if (
             isinstance(root, EventConfig)
             and isinstance(root.config, JobConfig)
@@ -378,6 +390,12 @@ class _Checker:
 _LEAVE_OVERLAP = re.compile(
     r"overlaps event '(?P<other>[^']+)' on resource 'leave:(?P<member>[^']+)'"
 )
+_CAP_OVERLAP = re.compile(
+    r"overlaps (?P<key>config\.income_caps\[\d+\]) of event '(?P<other>[^']+)' for the same member\."
+)
+_CAP_FLAT = re.compile(r"cannot cap income while event '(?P<job>[^']+)' uses flat_salary\.")
+_CAP_INDEX = re.compile(r"config\.income_caps\[(?P<index>\d+)\]")
+_CURRENT_JOB_ID = re.compile(r"^members\.(?P<member>[^.]+)\.current_job$")
 _CURRENT_JOB = re.compile(r"^members\.(?P<member>[^.]+)\.current_job(?:\.(?P<field>.+))?$")
 _OVERRIDE_INDEX = re.compile(r"^overrides\[(\d+)\]")
 
@@ -545,8 +563,113 @@ def check(
                 checker.scenario_problem(scenario.name, "Life events", _detail(error))
                 continue
             scope = _scope_of(household, scenario.name, event.id)
-            checker.engine(scope, EVENT, event, error)
+            checker.engine(scope, EVENT, event, error, names_from=scenario.name)
     return list(checker.found.values())
+
+
+def _plain_names(household: EventHousehold, scenario: str | None = None) -> dict[str, str]:
+    """Return event and current-job names for plain problem messages."""
+    names = {event.id: event.name for event in editor.known_events(household, scenario)}
+    if not names:
+        names = {event.id: event.name for event in household.shared_events}
+        if scenario is not None:
+            chosen = next((item for item in household.scenarios if item.name == scenario), None)
+            if chosen is not None:
+                for event in chosen.events:
+                    names[event.id] = event.name
+    for member in household.household.members:
+        if member.current_job is not None:
+            names[f"members.{member.id}.current_job"] = f"{member.name}'s current job"
+    return names
+
+
+def _member_name(household: EventHousehold, member_id: str) -> str:
+    return next(
+        (member.name for member in household.household.members if member.id == member_id),
+        member_id,
+    )
+
+
+def _plain_fields(
+    error: ConfigError,
+    household: EventHousehold,
+    root: Any,
+    path: Path | None,
+    names: dict[str, str],
+) -> tuple[str | None, Path | None]:
+    """Return a plain income-cap or budget-check message, if this error has one."""
+    text_ = str(error)
+    if isinstance(root, EventConfig) and isinstance(root.config, ChildConfig):
+        match = _CAP_INDEX.search(error.key or "")
+        cap = None
+        if match is not None:
+            index = int(match["index"])
+            if index < len(root.config.income_caps):
+                cap = root.config.income_caps[index]
+        who = _member_name(household, cap.member) if cap is not None else ""
+        overlap = _CAP_OVERLAP.search(text_)
+        if overlap is not None:
+            other_event = names.get(overlap["other"], overlap["other"])
+            other_index = int(overlap["key"].rsplit("[", 1)[1][:-1]) + 1
+            if overlap["other"] == root.id:
+                return f"Overlaps income cap {other_index} for {who}.", path
+            return f"Overlaps {other_event}'s income cap for {who}.", path
+        flat = _CAP_FLAT.search(text_)
+        if flat is not None:
+            job = names.get(flat["job"], flat["job"])
+            current = _CURRENT_JOB_ID.match(flat["job"])
+            if current is not None:
+                job = f"{_member_name(household, current['member'])}'s current job"
+            return (
+                f"{job} uses flat salary in these months, so an income cap cannot apply.",
+                path,
+            )
+        if cap is not None and "unknown member" in text_:
+            return "Choose a person in the household.", path
+    if isinstance(root, EventConfig) and isinstance(root.config, NewHomeConfig):
+        detail = _detail(error)
+        if "must fall before the new home starts" in detail:
+            return "Must be before the move.", path
+        if detail == "must be unique.":
+            return "Must be a different month from the other check.", path
+        if "at most two" in detail:
+            return "Use at most two earlier checks.", path
+    return None, path
+
+
+def plain_event_error(
+    error: ConfigError,
+    household: EventHousehold,
+    events: tuple[EventConfig[Any], ...],
+    calendar: Calendar,
+) -> str | None:
+    """Return a plain income-cap or budget-check problem, or `None` for other errors."""
+    located = _located(error)
+    root = next((event for event in events if event.id == located.event_id), None)
+    if root is None:
+        root = next(
+            (
+                event
+                for event in (
+                    *household.shared_events,
+                    *(e for s in household.scenarios for e in s.events),
+                )
+                if event.id == located.event_id
+            ),
+            None,
+        )
+    if root is None:
+        return None
+    names = {event.id: event.name for event in events}
+    for member in household.household.members:
+        if member.current_job is not None:
+            names[f"members.{member.id}.current_job"] = f"{member.name}'s current job"
+    path = _path(root, located.key)
+    rewritten, _ = _plain_fields(located, household, root, path, names)
+    if rewritten is None:
+        return None
+    label = _field_label(root, path) if path is not None else readable(located.key or "event")
+    return f"{root.name}, {label}: {rewritten}"
 
 
 def _root(config: ConfigSet, scope: str | None, area: str, event_id: str | None) -> Any:
