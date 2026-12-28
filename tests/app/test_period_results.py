@@ -52,7 +52,11 @@ def _shortened(
     when = {"p_under_85": remortgage, "pmt_p50": remortgage}
     checks = (start + offset for offset in offsets)
     when |= dict(zip(("age6_house", "age7_house", "age9_house"), checks, strict=True))
-    result = replace(run.result, **{key: None for key, month in when.items() if month >= months})
+    result = replace(
+        run.result,
+        monthly=None,
+        **{key: None for key, month in when.items() if month >= months},
+    )
     with monkeypatch.context() as patch:
         patch.setattr(ResolvedScenario, "view", lambda self, horizon: view(self, 120))
         outputs = describe_outputs(result, scenario, config.market, months)
@@ -195,6 +199,7 @@ def test_missing_housing_keeps_its_message(
     bare = replace(household.scenarios[1], remove_events=("home",))
     mixed = replace(config, household=replace(household, scenarios=(bare,)))
     (without,) = run_scenarios(mixed, n_paths=5)
+    without = replace(without, result=replace(without.result, monthly=None))
     short = _shortened(config, runs[0], 12, monkeypatch)
 
     async def check(user: User, shell: Shell) -> None:
