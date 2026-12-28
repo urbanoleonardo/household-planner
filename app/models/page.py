@@ -19,7 +19,7 @@ STATUS = {
     "pass": "Checks passed",
     "warn": "Passed with warnings",
     "fail": "Checks failed",
-    "": "Not checked yet",
+    "": "No checks",
 }
 CHECK = {"pass": "Passed", "warn": "Warning", "fail": "Failed"}
 NOT_YET = "Shown once a saved fit for this driver is available."
@@ -53,7 +53,7 @@ def range_text(values: Range) -> str:
 def fixed_text(values: Range | None) -> str:
     """Describe the configured assumption of a driver without a fit."""
     if values is None:
-        return "The simulation has no separate assumption for this driver yet."
+        return "The simulation has no separate assumption for this driver."
     limits = "" if values.low is None else f", from {range_text(values)}"
     return f"The simulation uses a fixed assumption of {rate(values.typical)}{limits}."
 
@@ -162,7 +162,7 @@ def _futures(
             return
         futures = fitted.futures
         if futures is None:
-            text("No simulated futures are available for this driver yet.", "hp-muted")
+            text("No simulated futures are available for this driver.", "hp-muted")
             return
         last = futures.bands[:, -1]
         when = month_label(futures.months[-1])
