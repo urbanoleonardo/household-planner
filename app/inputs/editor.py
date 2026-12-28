@@ -347,7 +347,8 @@ class _Editor:
             with box():
                 self._title = text(event.name, "hp-editor-title", "h3")
                 where = "Shared setup" if state.selected is None else state.selected
-                text(f"{readable(event.type)} · {where}", "hp-muted")
+                kind = "New job" if event.type == "job" else readable(event.type)
+                text(f"{kind} · {where}", "hp-muted")
             if readonly:
                 text(
                     "This event is shared by every scenario. Open it in Shared setup to edit it.",
@@ -361,6 +362,9 @@ class _Editor:
             ).mark("after-end")
             self._milestones = box("hp-card")
             self.form = _EventForm(self, baseline, event)
+            from app.inputs.job import decorate_event
+
+            decorate_event(shell, self.form, event)
             self._milestones.move(target_index=-1)
         if readonly:
             self.form.lock()
@@ -429,11 +433,31 @@ class _Editor:
     def _check(self) -> str:
         """Return the engine's problem with this event, if any."""
         state = self.shell.state
+        assert state.config is not None
         source = timing_source(state)
         events = self._events()
+        household = source.household
+        if state.selected is not None:
+            chosen = next(s for s in state.config.household.scenarios if s.name == state.selected)
+            try:
+                (resolved,) = resolve_scenarios(
+                    replace(
+                        state.config.household,
+                        household=household,
+                        scenarios=(chosen,),
+                    ),
+                    current_month=state.current_month,
+                )
+                household = resolved.household
+                events = resolved.events
+            except ConfigError as error:
+                if error.event_id in (None, self.event.id):
+                    return describe(error, events)
+                if error.key and "current_job" in error.key:
+                    return str(error)
         scenario = ResolvedScenario(
             state.selected or "Shared setup",
-            source.household,
+            household,
             events,
             self.calendar,
             self.period.months,
@@ -443,9 +467,14 @@ class _Editor:
         except ConfigError as error:
             if error.event_id in (None, self.event.id):
                 return describe(error, events)
+            if error.key and "current_job" in (error.key or ""):
+                return str(error)
         return ""
 
     def _refresh(self) -> None:
+        from app.inputs.job import decorate_event
+
+        decorate_event(self.shell, self.form, self.event)
         self._title.set_text(self.event.name)
         problem = self._check()
         self._problem.set_text(problem)

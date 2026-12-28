@@ -385,33 +385,12 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     },
     Timing: {"": {"start": _month("Starts", low=0), "end": _month("Ends", above=0)}},
     JobConfig: {
-        "Pay": {
+        "Job": {
             "member": _MEMBER,
             "base_salary_gbp": _money("Base salary", "£ per year"),
+            "growth": _section("Yearly growth"),
             "salary_growth_mean": _rate("Salary growth", visible=_original_pay),
-            "salary_growth_std": _spread("Salary growth variation", visible=_has_growth),
-            "growth": _section("Pay growth"),
         },
-        "Bonus": {
-            "bonus_target_pct": _rate("Target bonus", "% of salary", low=0),
-            "bonus_variation": _switch("Vary the bonus each year", visible=_bonus_choice),
-            "bonus_std": _spread(
-                "Bonus variation",
-                "% of salary",
-                visible=lambda j: _has_bonus(j) and bonus_varies(j),
-            ),
-            "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0, visible=_has_bonus),
-            "bonus_month_of_year": _yearly("Bonus paid in", visible=_has_bonus),
-            "bonus_net_share": _share(
-                "Bonus kept after tax", "% of bonus", visible=lambda j: not _full(j)
-            ),
-        },
-        "Pension": {
-            "employee_pension_pct": _share("Employee contribution"),
-            "employer_pension_pct": _share("Employer contribution"),
-            "salary_sacrifice": _switch("Salary sacrifice"),
-        },
-        "Parental leave": {"paid_parental_leave_weeks": _count("Fully paid leave", "weeks")},
         "Share awards (RSUs)": {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),
             "rsu_vest_years": _count("Vesting period", "years", visible=_has_rsu),
@@ -426,15 +405,38 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             ),
             "rsu_company_std": _spread("Company-specific RSU variation", visible=_has_rsu),
         },
-        "Advanced": {
+        "Annual bonus": {
+            "bonus_target_pct": _rate("Share of salary", "% of salary", low=0),
+            "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0, visible=_has_bonus),
+            "bonus_month_of_year": _yearly("Paid in", visible=_has_bonus),
+        },
+        "More details": {
+            "employee_pension_pct": _share("Employee contribution"),
+            "employer_pension_pct": _share("Employer contribution"),
+            "salary_sacrifice": _switch("Salary sacrifice"),
+            "paid_parental_leave_weeks": _count("Fully paid parental leave", "weeks"),
+            "salary_growth_std": _spread("Salary growth variation", visible=_has_growth),
+            "bonus_variation": _switch("Vary the bonus each year", visible=_bonus_choice),
+            "bonus_std": _spread(
+                "Bonus variation",
+                "% of salary",
+                visible=lambda j: _has_bonus(j) and bonus_varies(j),
+            ),
             "pay_rules": _choice(
                 "Pay rules",
                 {
                     "full": "Salary growth, bonus, and RSUs",
                     "flat_salary": "Flat salary (no growth or RSUs)",
                 },
-            )
+            ),
+            "bonus_net_share": _share(
+                "Bonus kept after tax", "% of bonus", visible=lambda j: not _full(j)
+            ),
         },
+    },
+    config.CurrentJob: {
+        "": {"config": _section("Job")},
+        "Job": {"end": _month("Leaves this job", low=1, optional=True)},
     },
     config.GrowthSetting: {
         "": {
@@ -532,7 +534,7 @@ COLLAPSED_GROUPS = frozenset(
         "Starting balances",
         "Estate charge",
         "Share awards (RSUs)",
-        "Advanced",
+        "More details",
         SURPRISES,
     }
 )
@@ -560,7 +562,7 @@ END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
 """Month fields that mark the first inactive month and may stay open."""
 
 EVENT_TYPES: Mapping[str, str] = {
-    "job": "One person's employment: pay, bonus, and pension.",
+    "job": "Replaces one person's job from its start month.",
     "child": "Birth, parental leave, childcare, income caps, and child savings.",
     "new_home": "The budget for a planned new home.",
 }

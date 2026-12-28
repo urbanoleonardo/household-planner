@@ -373,6 +373,11 @@ def render(shell: Shell) -> None:
         shell.refresh_inputs()
         shell.refresh_banner()
 
+    from app.inputs import job
+
+    if state.selected is None and job.render_open(shell):
+        return
+
     with box("hp-inputs-head") as head:
         text("Starting setup" if state.selected is None else "Inputs edited", tag="h3")
         reset = button("Reset all edits", reset_all).mark("reset-all")
@@ -411,7 +416,7 @@ def render(shell: Shell) -> None:
         _toggle(reset, state.edited)
         shell.refresh_banner()
 
-    EditableForm(
+    form = EditableForm(
         shell,
         "household",
         baseline.household.household,
@@ -421,6 +426,7 @@ def render(shell: Shell) -> None:
         notes={"Estate charge": ESTATE_NOTE},
         summaries=setup_summaries(config.household.household, calendar),
     )
+    job.attach_rows(shell, form)
     ui.run_javascript(KEEP_IN_PLACE)
 
 
