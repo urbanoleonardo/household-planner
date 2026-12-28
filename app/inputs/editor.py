@@ -171,7 +171,9 @@ def open_event(shell: Shell, event_id: str | None) -> None:
 class _EventForm(EditableForm):
     """The edit form of one event."""
 
-    def __init__(self, editor: _Editor, baseline: EventConfig[Any], value: EventConfig[Any]):
+    def __init__(
+        self, editor: _Editor, baseline: EventConfig[Any], value: EventConfig[Any]
+    ) -> None:
         self._editor = editor
         self._ends: dict[Path, tuple[ui.input, ui.checkbox]] = {}
         self._hints: dict[Path, ui.label] = {}
