@@ -588,14 +588,7 @@ def _move_spending_goals(config: EventHousehold, where: str) -> EventHousehold:
                     event.id,
                 )
             done = next(item for item in timing.events if item.id == event.id)
-            if event.config.kind == "outflow" and done.timing.start != 0:
-                raise located_error(
-                    where, "timing.start", "must be month 0.", scenario.name, event.id
-                )
-            if event.config.kind not in ("outflow", "reserve"):
-                raise located_error(
-                    where, "config.kind", "must be outflow or reserve.", scenario.name, event.id
-                )
+            _check_legacy_goal(event, done.timing.start, where, scenario.name)
             goals[event.id] = replace(event, timing=Timing(done.timing.start, done.timing.end))
         rewritten.append(kept)
         versions.append(goals)
@@ -610,10 +603,7 @@ def _move_spending_goals(config: EventHousehold, where: str) -> EventHousehold:
                 (*config.shared_events,), config.simulation_months, "shared_events", where
             )
             done = next(item for item in timing.events if item.id == event.id)
-            if event.config.kind == "outflow" and done.timing.start != 0:
-                raise located_error(
-                    where, "timing.start", "must be month 0.", "shared_events", event.id
-                )
+            _check_legacy_goal(event, done.timing.start, where, "shared_events")
             bases[event.id] = replace(event, timing=Timing(done.timing.start, done.timing.end))
 
     items = tuple(
@@ -662,6 +652,18 @@ def _move_spending_goals(config: EventHousehold, where: str) -> EventHousehold:
     return replace(
         config, household=household, shared_events=shared_events, scenarios=tuple(scenarios)
     )
+
+
+def _check_legacy_goal(event: EventConfig[Any], start: int, where: str, scenario: str) -> None:
+    """Refuse an earlier spending goal the current format cannot represent."""
+    if event.config.kind not in ("outflow", "reserve"):
+        raise located_error(where, "config.kind", "must be outflow or reserve.", scenario, event.id)
+    if event.config.kind == "outflow" and start != 0:
+        raise located_error(where, "timing.start", "must be month 0.", scenario, event.id)
+    if event.config.kind == "outflow" and event.config.target_gbp != 0.0:
+        raise located_error(
+            where, "config.target_gbp", "must be 0 for an outflow.", scenario, event.id
+        )
 
 
 def _month(value: object) -> int | None:

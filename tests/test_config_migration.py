@@ -629,3 +629,34 @@ def test_unconvertible_goals_are_refused(change: Any, event_id: str, key: str) -
 
     error = caught.value
     assert error.event_id == event_id and error.key == key
+
+
+@pytest.mark.parametrize("where", ["shared", "replacement", "unused"])
+def test_outflow_target_is_refused(where: str) -> None:
+    """Check that an earlier outflow with a non-zero target is refused and named."""
+    raw = _earlier()
+    holiday = next(event for event in raw["shared_events"] if event["id"] == "holiday")
+    if where == "shared":
+        holiday["config"]["target_gbp"] = 5.0
+        scenario = raw["scenarios"][0]["name"]
+    elif where == "replacement":
+        changed = copy.deepcopy(holiday)
+        changed["config"]["target_gbp"] = 5.0
+        raw["scenarios"][1]["events"].append(changed)
+        scenario = raw["scenarios"][1]["name"]
+    else:
+        holiday["config"]["target_gbp"] = 5.0
+        for item in raw["scenarios"]:
+            item["remove_events"] = ["holiday"]
+        scenario = "shared_events"
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert (error.scenario, error.event_id, error.key) == (
+        scenario,
+        "holiday",
+        "config.target_gbp",
+    )
+    assert "must be 0 for an outflow" in str(error)
