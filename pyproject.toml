@@ -1,7 +1,7 @@
 [project]
 name = "household-planner"
 version = "0.1.0"
-description = "Country-extensible 10-year household wealth, remortgage, and tax-policy simulator"
+description = "Monte Carlo simulator for comparing household financial scenarios built from life events"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
@@ -10,8 +10,8 @@ dependencies = [
 
 [project.optional-dependencies]
 calibration = [
-    "pymc>=5.16",
-    "arviz>=0.19",
+    "pymc>=6",
+    "arviz>=1",
 ]
 dev = [
     "pytest>=8.0",
