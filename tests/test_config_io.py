@@ -27,7 +27,6 @@ from household_planner.config_io import (
 )
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
-from household_planner.events.country import CountryConfig
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 CONFIG = load_config_set(SCHEMA)
@@ -188,8 +187,8 @@ class _Extra:
 
 
 @dataclasses.dataclass(frozen=True)
-class _ExtendedCountry(CountryConfig):
-    """A country config with new fields."""
+class _Extended:
+    """An invented event config with new fields."""
 
     extra: _Extra
     extras: tuple[_Extra, ...]
@@ -197,13 +196,18 @@ class _ExtendedCountry(CountryConfig):
 
 def test_new_fields_are_exported_without_changes(tmp_path: Path) -> None:
     """Check that fields added to a config dataclass are exported and reloaded."""
-    schema = dataclasses.replace(
-        SCHEMA, configs=dict(SCHEMA.configs) | {"country": _ExtendedCountry}
-    )
+    schema = dataclasses.replace(SCHEMA, configs=dict(SCHEMA.configs) | {"extended": _Extended})
     raw = event_household_to_mapping(CONFIG.household)
     extra = {"amounts": [1.5, 2.0], "end": None}
-    country = next(event for event in raw["shared_events"] if event["type"] == "country")
-    country["config"] |= {"extra": extra, "extras": [extra]}
+    raw["shared_events"].append(
+        {
+            "id": "extended",
+            "type": "extended",
+            "name": "Extended",
+            "timing": {"start": 0, "end": None},
+            "config": {"extra": extra, "extras": [extra]},
+        }
+    )
     config = ConfigSet(event_household_from_mapping(raw, schema), CONFIG.market)
 
     write_config_set(config, tmp_path)

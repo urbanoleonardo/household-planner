@@ -11,7 +11,6 @@ import yaml
 from household_planner import config
 from household_planner.config import ConfigError
 from household_planner.events.base import Timing, TimingReference
-from household_planner.events.country import CountryConfig
 from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 
@@ -77,6 +76,7 @@ def _raw() -> dict[str, Any]:
     """Return an invented event-based household file."""
     return {
         "start_month": "2030-01",
+        "country": "uk",
         "members": [
             {"id": "primary", "name": "Primary", "pension_gbp": 20000.0},
             {"id": "partner", "name": "Partner", "pension_gbp": 10000.0},
@@ -112,7 +112,6 @@ def _raw() -> dict[str, Any]:
             "monthly_payment_gbp": 1200.0,
         },
         "shared_events": [
-            _event("country", "country", {"jurisdiction": "uk"}),
             _event("child_1", "child", CHILD, start=6),
             _goal("holiday", 100.0, end=12),
             _goal("gifts", 50.0),
@@ -146,20 +145,19 @@ def test_loads_events_with_null_and_timing_references(tmp_path: Path) -> None:
     """Check that events load with their own config types, null ends, and references."""
     raw = _raw()
     reference = {"event": "child_1", "milestone": "start", "offset_months": 2}
-    raw["shared_events"][3]["timing"]["start"] = reference
+    raw["shared_events"][2]["timing"]["start"] = reference
 
     (scenario,) = _load(tmp_path, raw)
     events = {event.id: event for event in scenario.events}
 
-    assert events["country"].config == CountryConfig("uk")
-    assert events["country"].timing == Timing(0, None)
+    assert events["primary_job"].timing == Timing(0, None)
     assert events["gifts"].timing.start == TimingReference("child_1", "start", 2)
     job = events["primary_job"].config
     assert isinstance(job, JobConfig)
     assert job.income_cap.end == TimingReference("child_1", "childcare_end", 0)
     assert events["child_1"].config.parental_leave[0].months == 6
     assert scenario.members == ("primary", "partner")
-    assert len(scenario.view(120).events) == 5
+    assert len(scenario.view(120).events) == 4
 
 
 def test_scenario_replaces_removes_and_overrides(tmp_path: Path) -> None:
@@ -179,8 +177,8 @@ def test_scenario_replaces_removes_and_overrides(tmp_path: Path) -> None:
 
     base, changed = _load(tmp_path, raw)
 
-    assert [event.id for event in changed.events] == ["country", "child_1", "holiday", "car"]
-    assert changed.events[2].config.monthly_gbp == 300.0
+    assert [event.id for event in changed.events] == ["child_1", "holiday", "car"]
+    assert changed.events[1].config.monthly_gbp == 300.0
     assert changed.household.spending.discretionary_monthly_gbp == 250.0
     assert changed.household.members[1].pension_gbp == 15000.0
     assert base.household.spending.discretionary_monthly_gbp == 200.0
@@ -216,7 +214,7 @@ def test_event_errors_record_their_location(tmp_path: Path, change: Any, key: st
 def test_shared_event_errors_record_their_location(tmp_path: Path) -> None:
     """Check that errors in shared events are located too."""
     raw = _raw()
-    raw["shared_events"][1]["config"]["parental_leave"][0]["months"] = 1.5
+    raw["shared_events"][0]["config"]["parental_leave"][0]["months"] = 1.5
 
     error = _error(tmp_path, raw)
 

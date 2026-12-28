@@ -122,7 +122,7 @@ def test_different_events_share_market_and_spending_draws(record: Any) -> None:
     """Check that scenarios with different events get the same market and spending draws."""
     scenario = SCENARIOS[0]
     reduced = dataclasses.replace(
-        scenario, events=tuple(e for e in scenario.events if e.type in ("country", "child"))
+        scenario, events=tuple(e for e in scenario.events if e.type == "child")
     )
     full, fewer = record(scenario), record(reduced)
 

@@ -502,10 +502,18 @@ class LoanConfig:
     property_type: str | None = None
 
 
+COUNTRIES = ("uk",)
+"""Keys of the countries whose rules the simulator has, matching `jurisdictions.JURISDICTIONS`."""
+
+
 @dataclass(frozen=True)
 class StartingHousehold:
-    """The household's situation at month 0 and its baseline spending."""
+    """The household's situation at month 0 and its baseline spending.
 
+    `country` is the registry key of the country rules used for the whole simulation.
+    """
+
+    country: str
     members: tuple[MemberConfig, ...]
     starting_balances: LiquidBalances
     spending: SpendingConfig
@@ -845,6 +853,11 @@ def check_starting_household(
     household: StartingHousehold, where: str, scenario: str | None = None
 ) -> None:
     """Check the values of a starting household."""
+    if household.country not in COUNTRIES:
+        known = ", ".join(COUNTRIES)
+        raise located_error(
+            where, "country", f"unknown country '{household.country}'; use {known}.", scenario
+        )
     if household.estate_charge.index_type not in ("rpi", "cpi", "fixed_pct"):
         raise located_error(
             where, "estate_charge.index_type", "must be rpi, cpi, or fixed_pct.", scenario

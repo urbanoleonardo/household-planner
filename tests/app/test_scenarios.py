@@ -184,7 +184,7 @@ def test_delete_asks_and_marks_results_stale() -> None:
 
 def test_horizon_message_reads_well() -> None:
     """Check the wording for a start outside the simulation."""
-    start = TimingReference("country", "start", -1)
-    broken = replace_at(CONFIG, ("household", "shared_events", 3, "timing", "start"), start)
+    start = TimingReference("partner_job", "start", -1)
+    broken = replace_at(CONFIG, ("household", "shared_events", 2, "timing", "start"), start)
     (problem,) = check(broken, (FIRST,), CONFIG)
     assert problem.message.endswith("is outside the simulation.")

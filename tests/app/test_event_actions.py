@@ -77,7 +77,7 @@ def test_new_events_fall_back_to_the_example_with_mapped_people() -> None:
     assert events.new_event(household, FIRST, "job").config.member == "person_1"
     child = events.new_event(household, None, "child")
     assert [leave.member for leave in child.config.parental_leave] == ["person_0"]
-    for kind in ("country", "child", "housing", "spending_goal"):
+    for kind in ("child", "housing", "spending_goal"):
         household = events.add_event(household, None, events.new_event(household, None, kind))
     assert check(replace(CONFIG, household=household), [FIRST]) == []
 
@@ -133,10 +133,10 @@ def test_empty_timeline_offers_add_event() -> None:
     """Check that an empty timeline can be filled from the app."""
 
     async def visit(user: User, shell: Shell) -> None:
-        await user.should_see("Use Add event to add a country and a job.")
+        await user.should_see("Use Add event to add a job.")
         user.find(marker="add-event").click()
-        user.find(marker="add:country").click()
-        await user.should_see("New country")
+        user.find(marker="add:job").click()
+        await user.should_see("New job")
 
     _visit(visit, _empty())
 

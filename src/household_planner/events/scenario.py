@@ -90,6 +90,11 @@ def _apply_override(
     """Apply one override to the starting household."""
     key = f"overrides[{index}].key"
     parts = override.key.split(".")
+    if parts[0] == "country":
+        if len(parts) != 1:
+            raise located_error(where, key, "use country.", scenario)
+        country = load_value(str, override.value, f"overrides[{index}].value", where, scenario)
+        return replace(household, country=country)
     if parts[0] == "members":
         if len(parts) != 3 or parts[2] != "pension_gbp":
             raise located_error(where, key, "use members.<id>.pension_gbp.", scenario)

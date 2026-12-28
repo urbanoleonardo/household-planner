@@ -380,10 +380,6 @@ def check(
             if (scope, event.id) not in seen:
                 seen.add((scope, event.id))
                 checker.limits(scope, EVENT, event)
-        if not any(event.type == "country" for event in resolved.events):
-            checker.scenario_problem(
-                scenario.name, "Country", "A country event is required for every scenario."
-            )
         try:
             resolved.view(resolved.simulation_months)
         except ConfigError as caught:

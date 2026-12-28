@@ -14,6 +14,9 @@ start_month: "2030-01"
 # Number of simulated months, from 1 to 600. A file without it simulates 120 months.
 simulation_months: 120
 
+# Country whose tax and pension rules apply for the whole simulation. Only uk is available.
+country: uk
+
 # Adults in the household. Each has a unique id, a label, and a starting pension.
 members:
   - {id: primary, name: Primary earner, pension_gbp: 40000.0}
@@ -77,15 +80,6 @@ mortgage:
 # run to the end. A month can also refer to another event: {event: id, milestone: name,
 # offset_months: 0}.
 shared_events:
-  # Country rules for the whole simulation.
-  - id: country
-    type: country
-    name: United Kingdom
-    timing: {start: 0, end: null}
-    config:
-      # Country rules. Only uk is available.
-      jurisdiction: uk
-
   # Partner's job. Every job has the same keys.
   - id: partner_job
     type: job
@@ -243,7 +237,7 @@ scenarios:
     # Ids of shared events to leave out.
     remove_events: []
     # Changes to starting values, such as {key: spending.living_monthly_gbp, value: 1000.0}
-    # or {key: members.primary.pension_gbp, value: 50000.0}.
+    # or {key: members.primary.pension_gbp, value: 50000.0} or {key: country, value: uk}.
     overrides: []
 
   - name: Offer A without income cap
