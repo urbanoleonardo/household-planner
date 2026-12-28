@@ -3,6 +3,7 @@
 import asyncio
 import csv
 import io
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -106,6 +107,66 @@ def test_failed_save_keeps_the_earlier_set(
     monkeypatch.undo()
     assert store.load("Plan")[0] == config
     assert [path.name for path in store.folder.iterdir()] == ["set-plan"]
+
+
+def _write_earlier_set(folder: Path) -> None:
+    """Write an earlier-format saved set into a store folder."""
+    import yaml
+
+    from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
+    from household_planner.config_io import market_priors_to_mapping
+    from tests.test_config_migration import _earlier
+
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "household.yaml").write_text(yaml.safe_dump(_earlier()), encoding="utf-8")
+    market = market_priors_to_mapping(
+        load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    )
+    del market["usd_to_gbp"]
+    (folder / "market.yaml").write_text(yaml.safe_dump(market), encoding="utf-8")
+    (folder / SETTINGS_FILE).write_text(
+        json.dumps({"name": "Old plan", "display_settings": {"house_budget_target": [1.0]}}),
+        encoding="utf-8",
+    )
+
+
+def test_earlier_saved_set_opens_converted_in_memory(store: Store, config: ConfigSet) -> None:
+    """Check that an earlier saved set loads converted and its files stay unchanged."""
+    folder = store.folder / "set-old-plan"
+    _write_earlier_set(folder)
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+
+    loaded, settings = store.load("Old plan")
+
+    assert loaded == config
+    assert settings == {"house_budget_target": [1.0]}
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
+
+    store.save("Old plan", loaded, settings, overwrite=True)
+    assert "country:" in (folder / "household.yaml").read_text(encoding="utf-8")
+    assert store.load("Old plan")[0] == config
+
+
+def test_unconvertible_saved_set_reports_the_reason(store: Store, config: ConfigSet) -> None:
+    """Check that a saved set that cannot be converted names the problem."""
+    import yaml
+
+    from tests.test_config_migration import _earlier
+
+    folder = store.folder / "set-old-plan"
+    _write_earlier_set(folder)
+    raw = _earlier()
+    raw["members"][1]["id"] = "part.ner"
+    next(event for event in raw["shared_events"] if event["id"] == "partner_job")["config"][
+        "member"
+    ] = "part.ner"
+    (folder / "household.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="cannot convert this saved set") as caught:
+        store.load("Old plan")
+    assert "part.ner" in str(caught.value)
+    store.save("Current", config, {})
+    assert store.load("Current")[0] == config
 
 
 def test_exports(config: ConfigSet, tmp_path: Path) -> None:
@@ -254,6 +315,33 @@ def test_dialog_exports_and_reports_errors(
         user.find(marker="load-0").click()
         await user.should_see("Could not load the set")
         assert state.config is config
+
+    _visit(state, check)
+
+
+def test_dialog_shows_why_an_earlier_set_cannot_convert(state: Any, store: Store) -> None:
+    """Check that loading a saved set that cannot be converted shows the reason."""
+    import yaml
+
+    from tests.test_config_migration import _earlier
+
+    folder = store.folder / "set-old-plan"
+    _write_earlier_set(folder)
+    settings = json.loads((folder / SETTINGS_FILE).read_text(encoding="utf-8"))
+    settings["name"] = "Old plan"
+    (folder / SETTINGS_FILE).write_text(json.dumps(settings), encoding="utf-8")
+    raw = _earlier()
+    raw["members"][1]["id"] = "part.ner"
+    next(event for event in raw["shared_events"] if event["id"] == "partner_job")["config"][
+        "member"
+    ] = "part.ner"
+    (folder / "household.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+
+    async def check(user: Any, shell: Any) -> None:
+        user.find("Save & export").click()
+        user.find(marker="load-0").click()
+        await user.should_see("part.ner")
+        assert state.config is not None
 
     _visit(state, check)
 
