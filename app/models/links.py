@@ -36,7 +36,7 @@ _FOCUS = """
     field.scrollIntoView({block: 'center'});
     const link = field.querySelector('.hp-model-link:not(.hidden)')
       || field.nextElementSibling?.querySelector('.hp-driver-link')
-      || field.querySelector('input');
+      || field.querySelector('input, [role=checkbox]');
     link?.focus({preventScroll: true});
   };
   setTimeout(focus, 150);
