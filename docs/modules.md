@@ -255,6 +255,16 @@ uses only the engine's public interface and holds no simulation logic.
 - **Inputs:** user edits and scenarios from `configs/` or an external path.
 - **Outputs:** simulation results and comparisons, and saved inputs outside the repository.
 
+### `app/models/`
+
+The read-only Models area. It shows how each economic driver is modeled, with an Overview and a
+reusable driver page. It never fits a model.
+
+- **Owner:** UM.2 Models area and Inflation tab.
+- **Inputs:** the saved fits in the `fits/` folder of the config folder, including fits the
+  engine does not run yet, the public series in `data/`, and the engine's fitted processes.
+- **Outputs:** driver pages and links from the inputs that follow each driver.
+
 ### `docs/modeling/`
 
 Reserved for modeling notes and the list of approved assumptions. Each workstream that adds or

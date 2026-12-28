@@ -54,6 +54,10 @@ for scenario in resolve_scenarios(config.household):
 Without a folder, `load_config_set(schema)` reads the examples in `configs/`. The folder may also
 keep the `example_` file names. Never commit personal data.
 
+To use fitted economic models in the app, put their saved fits in a `fits/` folder inside that
+config folder, one JSON file per driver. The app's runs use the fits the engine supports, and
+the Models area shows every saved fit there.
+
 ## Documentation
 
 - [Module map](docs/modules.md): module boundaries, owners, inputs, and outputs.
