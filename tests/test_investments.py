@@ -528,7 +528,7 @@ def test_mixes_round_trip() -> None:
         {"index": BOND_INDEX, "weight": 0.3, "hedged": True},
     ]
     raw["members"][0]["pension_mix"] = [{"index": WORLD, "weight": 1.0}]
-    job = raw["shared_events"][0]["config"]
+    job = raw["scenarios"][0]["events"][0]["config"]
     job["rsu_index"] = US
     job["rsu_company_std"] = 0.2
 
@@ -539,7 +539,7 @@ def test_mixes_round_trip() -> None:
         Holding(BOND_INDEX, 0.3, hedged=True),
     )
     assert loaded.household.members[0].pension_mix == (Holding(WORLD, 1.0),)
-    assert loaded.shared_events[0].config.rsu_company_std == 0.2
+    assert loaded.scenarios[0].events[0].config.rsu_company_std == 0.2
     assert event_household_from_mapping(event_household_to_mapping(loaded), SCHEMA) == loaded
 
 

@@ -12,6 +12,7 @@ from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
     ConfigSet,
+    CurrentJob,
     EventHousehold,
     MarketPriors,
     event_household_from_mapping,
@@ -32,6 +33,13 @@ REPOSITORY_ROOT = DEFAULT_CONFIG_FOLDER.parent
 
 def _to_plain(value: Any) -> Any:
     """Convert a config value to the plain form that YAML loading produces."""
+    if isinstance(value, CurrentJob):
+        raw = _to_plain(value.config)
+        if value.end is not None:
+            raw["end"] = _to_plain(value.end)
+        return raw
+    if isinstance(value, dict):
+        return {key: _to_plain(item) for key, item in value.items()}
     if is_dataclass(value) and not isinstance(value, type):
         return {
             f.name: _to_plain(getattr(value, f.name))
@@ -43,6 +51,11 @@ def _to_plain(value: Any) -> Any:
     if value is None or isinstance(value, str | int | float):
         return value
     raise TypeError(f"Cannot export config value of type {type(value).__name__}.")
+
+
+def value_to_plain(value: Any) -> Any:
+    """Convert one config value to the plain form that YAML loading produces."""
+    return _to_plain(value)
 
 
 def event_household_to_mapping(household: EventHousehold) -> dict[str, Any]:

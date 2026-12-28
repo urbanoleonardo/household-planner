@@ -184,6 +184,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "name": FieldDef("Name", Kind.TEXT, "text"),
             "pension_gbp": _money("Pension balance"),
             "pension_mix": _section("Pension investments", items=("Holding {n}",)),
+            "current_job": _section("Current job"),
         }
     },
     config.LiquidBalances: {
@@ -582,12 +583,17 @@ def field_def(owner: Any, name: str) -> FieldDef:
     return known
 
 
+_UNSHOWN = frozenset({(config.MemberConfig, "current_job")})
+"""Fields that have no form control yet."""
+
+
 def field_names(owner: Any) -> tuple[str, ...]:
     """Return a config object's field names, defined ones first in definition order."""
     names = [
         f.name
         for f in fields(owner)
         if not (config.is_optional(f) and getattr(owner, f.name) is None)
+        and (type(owner), f.name) not in _UNSHOWN
     ]
     known = [name for name in FIELDS.get(type(owner), {}) if name in names]
     return (*known, *(name for name in names if name not in known))

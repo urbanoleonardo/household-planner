@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, ClassVar
+from itertools import pairwise
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -28,6 +29,7 @@ from household_planner.events.base import (
     ResolvedEvent,
     RunContext,
     ScenarioView,
+    event_error,
 )
 from household_planner.growth import YearlyGrowth
 from household_planner.investments import ShareAward
@@ -342,8 +344,52 @@ class JobPrimitive:
         return {}
 
     def claims(self, event: EventConfig[JobConfig]) -> tuple[Claim, ...]:
-        """Hold the member's job slot for the whole event."""
-        return (Claim(f"job:{event.config.member}"),)
+        """Return no claims, because a later job replaces an earlier one."""
+        return ()
+
+    def arrange(
+        self,
+        events: tuple[ResolvedEvent[Any], ...],
+        scenario: str,
+        starting: frozenset[str],
+    ) -> tuple[ResolvedEvent[Any], ...]:
+        """End each job when the same member's next job starts.
+
+        Args:
+            events: The scenario's resolved events.
+            scenario: Name of the scenario, used in errors.
+            starting: Ids of the current jobs, which a job at month 0 replaces.
+
+        Returns:
+            The events with each replaced job ending at its successor's start.
+
+        Raises:
+            ConfigError: If two new jobs of one member start in the same month.
+        """
+        by_member: dict[str, list[ResolvedEvent[Any]]] = {}
+        for event in events:
+            if event.type == self.type:
+                by_member.setdefault(event.config.member, []).append(event)
+        ends: dict[str, int] = {}
+        for jobs in by_member.values():
+            jobs.sort(key=lambda e: (e.timing.start, e.id not in starting))
+            for job, successor in pairwise(jobs):
+                start = successor.timing.start
+                if start == job.timing.start and job.id not in starting:
+                    raise event_error(
+                        scenario,
+                        successor.id,
+                        "timing.start",
+                        f"starts in the same month as event '{job.id}' for the same member.",
+                    )
+                if job.timing.end is None or job.timing.end > start:
+                    ends[job.id] = start
+        return tuple(
+            replace(event, timing=replace(event.timing, end=ends[event.id]))
+            if event.id in ends
+            else event
+            for event in events
+        )
 
     def validate(self, event: ResolvedEvent[JobConfig], scenario: ScenarioView) -> None:
         """Check the job's values, its pay rules, and an enabled income cap's end."""

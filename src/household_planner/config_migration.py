@@ -10,6 +10,7 @@ from typing import Any
 from household_planner import jurisdictions
 from household_planner.config import (
     ConfigError,
+    CurrentJob,
     EventHousehold,
     EventScenario,
     EventSchema,
@@ -19,7 +20,11 @@ from household_planner.config import (
     located_error,
     market_priors_from_mapping,
 )
-from household_planner.config_io import event_household_to_mapping, market_priors_to_mapping
+from household_planner.config_io import (
+    event_household_to_mapping,
+    market_priors_to_mapping,
+    value_to_plain,
+)
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, ResolvedEvent, Timing, TimingReference
 from household_planner.events.job import IncomeCap, JobConfig
@@ -76,7 +81,8 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     Each scenario's single `country` event becomes the household's `country`, with an override
     for any scenario that uses a different one. Months that referred to that event become the
     months they resolved to. Jobs drop their own `usd_to_gbp`, which `migrate_market` moves to
-    the market assumptions.
+    the market assumptions. Shared jobs that start at month 0 become their members' current
+    jobs, and scenario changes to them become overrides.
 
     Args:
         raw: The mapping of an earlier household file. It is left unchanged.
@@ -100,7 +106,7 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
                 )
     moved = _move_country(config, where)
     _job_rate(config, where)
-    migrated = event_household_to_mapping(_convert_jobs(moved))
+    migrated = event_household_to_mapping(_move_current_jobs(_convert_jobs(moved), where))
     current = EventSchema(EventConfig, Timing, REGISTRY.config_types())
     resolve_scenarios(event_household_from_mapping(migrated, current, where), where)
     return migrated
@@ -153,6 +159,10 @@ def _load_legacy(raw: object, where: str) -> EventHousehold:
     configs = dict(REGISTRY.config_types()) | {_COUNTRY: _LegacyCountry, _JOB: _LegacyJob}
     legacy = EventSchema(EventConfig, Timing, configs)
     placeholder = next(iter(jurisdictions.JURISDICTIONS))
+    members = raw.get("members")
+    for i, member in enumerate(members if isinstance(members, list) else ()):
+        if isinstance(member, dict) and "current_job" in member:
+            raise located_error(where, f"members[{i}].current_job", "unknown key.")
     return event_household_from_mapping(raw | {_COUNTRY: placeholder}, legacy, where)
 
 
@@ -209,6 +219,217 @@ def _convert_jobs(config: EventHousehold) -> EventHousehold:
     )
 
 
+def _timing(
+    events: tuple[EventConfig[Any], ...], horizon: int, name: str, where: str
+) -> ResolvedEvents:
+    """Resolve the timing of earlier events and locate any error."""
+    try:
+        return _resolve(events, horizon, name)
+    except TimingError as error:
+        located = _located(error, where, name)
+        if located is error:
+            raise
+        raise located from error
+
+
+def _move_current_jobs(config: EventHousehold, where: str) -> EventHousehold:
+    """Move shared jobs that start at month 0 into their members' current jobs."""
+    horizon = config.simulation_months
+    resolved = resolve_scenarios(config, where)
+    timings = [_timing(s.events, horizon, s.name, where) for s in resolved]
+    for scenario, timing in zip(resolved, timings, strict=True):
+        _check_job_overlaps(timing, where, scenario.name)
+
+    moved = _starting_jobs(config, resolved, timings, where)
+    if not moved:
+        return config
+    ids = {event.id for event in moved}
+
+    rewritten: list[dict[str, EventConfig[Any]]] = []
+    for scenario, timing in zip(resolved, timings, strict=True):
+        gone = [event.id for event in scenario.events if event.id in ids]
+        events = {}
+        for event in scenario.events:
+            for job_id in gone:
+                event = _fixed(event, timing, job_id, where, scenario.name)
+            events[event.id] = event
+        rewritten.append(events)
+
+    def is_moved(event: EventConfig[Any]) -> bool:
+        return event.id in ids
+
+    bases: dict[str, CurrentJob] = {}
+    for event in moved:
+        users = [
+            i
+            for i, scenario in enumerate(config.scenarios)
+            if event.id in rewritten[i] and event.id not in {e.id for e in scenario.events}
+        ]
+        if users:
+            base = rewritten[users[0]][event.id]
+        else:
+            base = _unused_shared(config, event, resolved, where, is_moved)
+        bases[event.id] = CurrentJob(base.config, base.timing.end)
+
+    by_member = {event.config.member: bases[event.id] for event in moved}
+    members = tuple(
+        replace(member, current_job=by_member.get(member.id)) for member in config.household.members
+    )
+    scenarios = []
+    for scenario, events, timing in zip(config.scenarios, rewritten, timings, strict=True):
+        starts = {done.id: done.timing.start for done in timing.events}
+        own = [events[event.id] for event in scenario.events]
+        overrides = list(scenario.overrides)
+        for job in moved:
+            key = f"members.{job.config.member}.current_job"
+            version = events.get(job.id)
+            if version is None:
+                overrides.append(Override(key, None))
+            elif (
+                version.type == _JOB
+                and version.config.member == job.config.member
+                and starts[job.id] == 0
+            ):
+                own = [event for event in own if event.id != job.id]
+                changed = CurrentJob(version.config, version.timing.end)
+                overrides += _differences(bases[job.id], changed, key)
+            else:
+                overrides.append(Override(key, None))
+        scenarios.append(
+            replace(
+                scenario,
+                events=tuple(own),
+                remove_events=tuple(i for i in scenario.remove_events if i not in ids),
+                overrides=tuple(overrides),
+            )
+        )
+    shared = [event for event in config.shared_events if event.id not in ids]
+    shared_events, scenarios = _settle_shared(
+        config, shared, scenarios, rewritten, resolved, where, is_moved
+    )
+    return replace(
+        config,
+        household=replace(config.household, members=members),
+        shared_events=shared_events,
+        scenarios=tuple(scenarios),
+    )
+
+
+def _restored_starts(
+    event: EventConfig[Any], resolved: tuple[ResolvedScenario, ...], horizon: int
+) -> dict[str, int]:
+    """Return the start of an unused shared job in each scenario where it can be restored."""
+    starts = {}
+    for scenario in resolved:
+        events = (*(e for e in scenario.events if e.id != event.id), event)
+        try:
+            timing = _resolve(events, horizon, scenario.name)
+        except TimingError:
+            continue
+        starts[scenario.name] = timing.events[-1].timing.start
+    return starts
+
+
+def _starting_jobs(
+    config: EventHousehold,
+    resolved: tuple[ResolvedScenario, ...],
+    timings: list[ResolvedEvents],
+    where: str,
+) -> list[EventConfig[Any]]:
+    """Return the shared jobs that start at month 0."""
+    members = {member.id for member in config.household.members}
+    found: dict[str, EventConfig[Any]] = {}
+    for event in config.shared_events:
+        if event.type != _JOB:
+            continue
+        starts = {
+            scenario.name: done.timing.start
+            for scenario, timing in zip(config.scenarios, timings, strict=True)
+            for done in timing.events
+            if done.id == event.id and event.id not in {e.id for e in scenario.events}
+        }
+        if not starts:
+            start = event.timing.start
+            if isinstance(start, TimingReference):
+                starts = _restored_starts(event, resolved, config.simulation_months)
+            else:
+                starts = {"shared_events": start}
+        if 0 not in starts.values():
+            continue
+        name = next(iter(starts))
+        if any(start != 0 for start in starts.values()):
+            other = next(n for n, start in starts.items() if start != 0)
+            raise located_error(
+                where, "timing.start", "starts at month 0 in only some scenarios.", other, event.id
+            )
+        member = event.config.member
+        if member not in members:
+            raise located_error(
+                where, "config.member", f"unknown member '{member}'.", name, event.id
+            )
+        if member in found:
+            raise located_error(
+                where,
+                "config.member",
+                f"event '{found[member].id}' is already this member's current job.",
+                name,
+                event.id,
+            )
+        found[member] = event
+    return list(found.values())
+
+
+def _check_job_overlaps(timing: ResolvedEvents, where: str, scenario: str) -> None:
+    """Refuse earlier jobs of one member that overlap."""
+    jobs = sorted(
+        (event for event in timing.events if event.type == _JOB), key=lambda e: e.timing.start
+    )
+    last: dict[str, ResolvedEvent[Any]] = {}
+    for job in jobs:
+        before = last.get(job.config.member)
+        if before is not None and (
+            before.timing.end is None or before.timing.end > job.timing.start
+        ):
+            raise located_error(where, "timing", f"overlaps event '{before.id}'.", scenario, job.id)
+        last[job.config.member] = job
+
+
+def _fixed(
+    event: EventConfig[Any], timing: ResolvedEvents, removed: str, where: str, scenario: str
+) -> EventConfig[Any]:
+    """Return an event with its references to a removed event fixed."""
+    try:
+        return _fix_references(event, _fixer(timing, removed, event.id))
+    except TimingError as error:
+        located = _located(error, where, scenario)
+        if located is error:
+            raise
+        raise located from error
+
+
+def _differences(base: CurrentJob, changed: CurrentJob, key: str) -> list[Override]:
+    """Return the overrides that turn one current job into another."""
+    found = _field_differences(base.config, changed.config, key)
+    if base.end != changed.end:
+        found.append(Override(f"{key}.end", value_to_plain(changed.end)))
+    return found
+
+
+def _field_differences(base: Any, changed: Any, key: str) -> list[Override]:
+    """Return overrides for the fields that differ between two config sections."""
+    found: list[Override] = []
+    for f in fields(base):
+        old, new = getattr(base, f.name), getattr(changed, f.name)
+        if old == new:
+            continue
+        path = f"{key}.{f.name}"
+        if is_dataclass(old) and type(old) is type(new) and not isinstance(old, TimingReference):
+            found += _field_differences(old, new, path)
+        else:
+            found.append(Override(path, value_to_plain(new)))
+    return found
+
+
 def _move_country(config: EventHousehold, where: str) -> EventHousehold:
     """Replace the `country` events with the household's country."""
     countries: list[str] = []
@@ -248,6 +469,11 @@ def _move_country(config: EventHousehold, where: str) -> EventHousehold:
     )
 
 
+def _is_country(event: EventConfig[Any]) -> bool:
+    """Return whether an earlier event is a `country` event."""
+    return event.type == _COUNTRY
+
+
 def _settle_shared(
     config: EventHousehold,
     shared: list[EventConfig[Any]],
@@ -255,6 +481,7 @@ def _settle_shared(
     rewritten: list[dict[str, EventConfig[Any]]],
     resolved: tuple[ResolvedScenario, ...],
     where: str,
+    is_removed: Callable[[EventConfig[Any]], bool] = _is_country,
 ) -> tuple[tuple[EventConfig[Any], ...], list[EventScenario]]:
     """Store each shared event's rewritten timing, copying it into scenarios that differ."""
     settled = []
@@ -268,7 +495,7 @@ def _settle_shared(
         if users:
             kept = rewritten[users[0]][event.id]
         else:
-            kept = _unused_shared(config, event, resolved, where)
+            kept = _unused_shared(config, event, resolved, where, is_removed)
         settled.append(kept)
         for i in users:
             version = rewritten[i][event.id]
@@ -282,6 +509,7 @@ def _unused_shared(
     event: EventConfig[Any],
     resolved: tuple[ResolvedScenario, ...],
     where: str,
+    is_removed: Callable[[EventConfig[Any]], bool] = _is_country,
 ) -> EventConfig[Any]:
     """Rewrite a shared event that no scenario inherits, so restoring it still works."""
     targets: set[str] = set()
@@ -295,7 +523,7 @@ def _unused_shared(
     contexts += [(s.name, (*(e for e in s.events if e.id != event.id), event)) for s in resolved]
     failure: ConfigError | None = None
     for name, events in contexts:
-        removed = [e.id for e in events if e.type == _COUNTRY and e.id in targets]
+        removed = [e.id for e in events if is_removed(e) and e.id in targets]
         if not removed:
             continue
         try:
@@ -308,9 +536,7 @@ def _unused_shared(
             continue
         event = fixed
         targets.difference_update(removed)
-    leftover = {
-        e.id for _, events in contexts for e in events if e.type == _COUNTRY and e.id in targets
-    }
+    leftover = {e.id for _, events in contexts for e in events if is_removed(e) and e.id in targets}
     if leftover and failure is not None:
         raise failure
     return event

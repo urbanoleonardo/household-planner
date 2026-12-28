@@ -40,7 +40,10 @@ def _visit(check_: Callable[[User, Shell], Awaitable[None]], config: ConfigSet =
 
 def _empty() -> ConfigSet:
     """Return the example with renamed people and no events."""
-    people = tuple(replace(m, id=f"person_{i}") for i, m in enumerate(HOUSEHOLD.household.members))
+    people = tuple(
+        replace(m, id=f"person_{i}", current_job=None)
+        for i, m in enumerate(HOUSEHOLD.household.members)
+    )
     household = replace(
         HOUSEHOLD,
         household=replace(HOUSEHOLD.household, members=people),

@@ -27,6 +27,7 @@ from app.state import AppState
 from app.storage import Store
 from household_planner.config import ConfigSet, GrowthSetting
 from household_planner.events.job import _EMPTY
+from household_planner.events.scenario import current_jobs
 
 CONFIG: ConfigSet = load_inputs()
 LIVING = "spending.living_growth"
@@ -42,6 +43,24 @@ def _visit(state: AppState, check_: Callable[[User, Shell], Awaitable[None]]) ->
             await check_(user, shells[-1])
 
     asyncio.run(visit())
+
+
+def _with_partner_job(config: ConfigSet = CONFIG) -> ConfigSet:
+    """Return a config whose partner's current job is a shared event."""
+    household = config.household
+    (job,) = current_jobs(household.household)
+    members = tuple(replace(m, current_job=None) for m in household.household.members)
+    return replace(
+        config,
+        household=replace(
+            household,
+            household=replace(household.household, members=members),
+            shared_events=(replace(job, id="partner_job"), *household.shared_events),
+        ),
+    )
+
+
+WITH_PARTNER_JOB = _with_partner_job()
 
 
 def _state(config: ConfigSet = CONFIG) -> AppState:
@@ -333,7 +352,7 @@ def test_rate_reset_does_not_cross_modes() -> None:
 
 def test_flat_salary_wording_follows_growth() -> None:
     """Check that a flat-salary job is described accurately with and without growth."""
-    state = _state()
+    state = _state(WITH_PARTNER_JOB)
 
     async def visit(user: User, shell: Shell) -> None:
         _click(user, "Shared setup")
@@ -353,11 +372,11 @@ def test_flat_salary_wording_follows_growth() -> None:
 
 def test_flat_salary_label_holds_when_the_editor_opens() -> None:
     """Check the pay rules label of a job that opens with growth, editable or read-only."""
-    events = CONFIG.household.shared_events
+    events = WITH_PARTNER_JOB.household.shared_events
     job = next(e for e in events if e.id == "partner_job")
     grown = replace(job, config=replace(job.config, growth=GrowthSetting("fixed", 0.02)))
     household = replace(
-        CONFIG.household, shared_events=tuple(grown if e is job else e for e in events)
+        WITH_PARTNER_JOB.household, shared_events=tuple(grown if e is job else e for e in events)
     )
     state = _state(replace(CONFIG, household=household))
 
@@ -383,7 +402,7 @@ def test_flat_salary_label_holds_when_the_editor_opens() -> None:
 @pytest.mark.parametrize("event_id", ["primary_job", "partner_job"])
 def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
     """Check that editing a job keeps its empty settings empty and the config runnable."""
-    household = CONFIG.household
+    household = WITH_PARTNER_JOB.household
     first = household.scenarios[0]
     scope = first.name if event_id == "primary_job" else None
     events = first.events if scope else household.shared_events
@@ -401,7 +420,8 @@ def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
         job = next(e for e in pool if e.id == event_id).config
         assert all(getattr(job, name) is None for name in _EMPTY)
         assert not check(state.config, state.scenario_names, config)
-        run_scenarios(state.config, [first.name], n_paths=2, months=13)
+        (run,) = run_scenarios(state.config, [first.name], n_paths=2, months=13)
+        assert run.result.name == first.name
         return job
 
     async def visit(user: User, shell: Shell) -> None:

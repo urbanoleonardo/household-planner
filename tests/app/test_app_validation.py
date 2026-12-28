@@ -19,7 +19,7 @@ from app.inputs.validation import EVENT, HOUSEHOLD, SCENARIO, check
 from app.layout import Shell
 from app.state import AppState
 from household_planner.calendar import CalendarMonth, SimulationPeriod
-from household_planner.config import CURRENT_MONTH, ConfigSet, Override
+from household_planner.config import CURRENT_MONTH, ConfigSet, GrowthSetting, Override
 from household_planner.events.base import Timing, TimingReference
 from household_planner.events.scenario import ResolvedScenario
 
@@ -102,10 +102,13 @@ def test_unknown_country_is_a_problem() -> None:
 
 def test_hidden_fields_do_not_block() -> None:
     """Check that a field that does not apply is ignored."""
-    job = _shared("partner_job")
-    hidden = replace(job, config=replace(job.config, salary_growth_std=-1.0))
+    first = CONFIG.household.scenarios[0]
+    job = first.events[0]
+    hidden = replace(job, config=replace(job.config, growth=GrowthSetting("fixed", 0.02)))
+    hidden = replace(hidden, config=replace(hidden.config, salary_growth_std=-1.0))
+    household = replace_event(CONFIG.household, first.name, hidden)
 
-    assert check(_with_event(hidden), NAMES) == []
+    assert check(replace(CONFIG, household=household), NAMES) == []
 
 
 def test_run_is_blocked_and_links_open_the_field() -> None:

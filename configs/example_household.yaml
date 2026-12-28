@@ -5,7 +5,8 @@
 #
 # Every key is required except these optional keys:
 #   top level: start_month, simulation_months
-#   members: pension_mix
+#   members: pension_mix, current_job
+#   inside current_job: end
 #   starting_balances: isa_mix
 #   spending: living_growth, fixed_bills_growth, discretionary_growth, shock_growth
 #   mortgage: area, property_type
@@ -39,12 +40,59 @@ simulation_months: 120
 # Country whose tax and pension rules apply for the whole simulation. Only uk is available.
 country: uk
 
-# Adults in the household. Each has a unique id, a label, and a starting pension.
+# Adults in the household. Each has a unique id, a label, a starting pension, and optionally a
+# current job.
 # The optional pension_mix sets a pension's investment mix. Without it, the pension holds 70%
 # equity_developed and 30% bond_returns.
 members:
   - {id: primary, name: Primary earner, pension_gbp: 40000.0}
-  - {id: partner, name: Partner, pension_gbp: 20000.0}
+  - id: partner
+    name: Partner
+    pension_gbp: 20000.0
+    # The job this member holds at month 0. Every job has the same required keys. When growth,
+    # the bonus, or the RSU grant is null, the settings that depend on it may be null too.
+    # An optional end sets the first month without this job.
+    current_job:
+      # Id of the member who holds this job.
+      member: partner
+      # Annual base salary before tax.
+      base_salary_gbp: 55000.0
+      # Expected annual salary growth and its spread. Use null for no growth or variation.
+      salary_growth_mean: 0.025
+      salary_growth_std: 0.015
+      # Expected annual bonus as a share of base salary, and its spread. Use null for no bonus.
+      bonus_target_pct: 0.08
+      bonus_std: 0.02
+      # Largest possible bonus as a share of base salary.
+      bonus_max_pct: 0.18
+      # Month of each simulation year when the bonus is paid, from 0 to 11.
+      bonus_month_of_year: 3
+      # Employee and employer pension contributions as shares of base salary. Use null for none.
+      employee_pension_pct: 0.03
+      employer_pension_pct: 0.05
+      # Whether the employee contribution is paid through salary sacrifice. null means false.
+      salary_sacrifice: true
+      # Weeks of fully paid parental leave. Use null for none.
+      paid_parental_leave_weeks: 26
+      # Total value of the RSU grant in US dollars. Use null for no RSUs.
+      rsu_total_usd: 0.0
+      # Years over which the RSUs vest, and months before the first vest.
+      rsu_vest_years: 4
+      rsu_cliff_months: 12
+      # Whether to pay extra into the pension to keep income at or below cap_gbp until end.
+      # Use end: null to keep the cap for the whole job.
+      income_cap: {enabled: false, cap_gbp: 0.0, end: null}
+      # full applies growth, RSUs, and the income cap. flat_salary keeps salary fixed.
+      pay_rules: flat_salary
+      # Share of the bonus kept after tax under flat_salary.
+      bonus_net_share: 0.6
+      # The optional growth setting replaces salary_growth_mean and salary_growth_std, and
+      # applies under both pay_rules.
+      # The optional bonus_variation turns random bonuses on or off. Without it, bonuses vary
+      # unless growth is set.
+      # With saved investment fits, the optional rsu_index chooses the equity index RSUs
+      # follow: equity_us_large_cap or equity_developed, the default. The optional
+      # rsu_company_std adds yearly company-specific variation and defaults to 0.0.
 
 # Account balances at the start of the simulation.
 # The optional isa_mix sets the ISA's investment mix. Without it, the ISA holds 100%
@@ -114,54 +162,6 @@ mortgage:
 # run to the end. A month can also refer to another event: {event: id, milestone: name,
 # offset_months: 0}.
 shared_events:
-  # Partner's job. Every job has the same required keys. When growth, the bonus, or the RSU
-  # grant is null, the settings that depend on it may be null too.
-  - id: partner_job
-    type: job
-    name: Partner
-    timing: {start: 0, end: null}
-    config:
-      # Id of the member who holds this job.
-      member: partner
-      # Annual base salary before tax.
-      base_salary_gbp: 55000.0
-      # Expected annual salary growth and its spread. Use null for no growth or variation.
-      salary_growth_mean: 0.025
-      salary_growth_std: 0.015
-      # Expected annual bonus as a share of base salary, and its spread. Use null for no bonus.
-      bonus_target_pct: 0.08
-      bonus_std: 0.02
-      # Largest possible bonus as a share of base salary.
-      bonus_max_pct: 0.18
-      # Month of each simulation year when the bonus is paid, from 0 to 11.
-      bonus_month_of_year: 3
-      # Employee and employer pension contributions as shares of base salary. Use null for none.
-      employee_pension_pct: 0.03
-      employer_pension_pct: 0.05
-      # Whether the employee contribution is paid through salary sacrifice. null means false.
-      salary_sacrifice: true
-      # Weeks of fully paid parental leave. Use null for none.
-      paid_parental_leave_weeks: 26
-      # Total value of the RSU grant in US dollars. Use null for no RSUs.
-      rsu_total_usd: 0.0
-      # Years over which the RSUs vest, and months before the first vest.
-      rsu_vest_years: 4
-      rsu_cliff_months: 12
-      # Whether to pay extra into the pension to keep income at or below cap_gbp until end.
-      # Use end: null to keep the cap for the whole job.
-      income_cap: {enabled: false, cap_gbp: 0.0, end: null}
-      # full applies growth, RSUs, and the income cap. flat_salary keeps salary fixed.
-      pay_rules: flat_salary
-      # Share of the bonus kept after tax under flat_salary.
-      bonus_net_share: 0.6
-      # The optional growth setting replaces salary_growth_mean and salary_growth_std, and
-      # applies under both pay_rules.
-      # The optional bonus_variation turns random bonuses on or off. Without it, bonuses vary
-      # unless growth is set.
-      # With saved investment fits, the optional rsu_index chooses the equity index RSUs
-      # follow: equity_us_large_cap or equity_developed, the default. The optional
-      # rsu_company_std adds yearly company-specific variation and defaults to 0.0.
-
   # A child born at timing.start. Ages count months from birth.
   - id: child_1
     type: child
@@ -250,6 +250,7 @@ scenarios:
   - name: Offer A with income cap
     # Events for this scenario. An event with a shared event's id replaces that shared event.
     events:
+      # A job event replaces that member's previous job from its start month.
       - id: primary_job
         type: job
         name: Offer A
@@ -280,6 +281,8 @@ scenarios:
     remove_events: []
     # Changes to starting values, such as {key: spending.living_monthly_gbp, value: 1000.0}
     # or {key: members.primary.pension_gbp, value: 50000.0} or {key: country, value: uk}.
+    # members.<id>.current_job.<key> changes a current job, and a null members.<id>.current_job
+    # removes it.
     overrides: []
 
   - name: Offer A without income cap
