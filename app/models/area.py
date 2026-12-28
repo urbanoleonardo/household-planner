@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,7 @@ from app.models.driver import (
 )
 from app.models.inflation import EXAMPLE_NOTE, EngineFutures
 from app.models.licences import licence_of
+from app.models.rates_housing import inputs_of
 from app.models.saved import example_fits, shown_fits
 from app.outputs import month_label
 from app.style import box, button, text
@@ -40,7 +42,7 @@ def _read(
     request: FuturesRequest, futures: FuturesSource, saved: FitSet | None
 ) -> tuple[Mapping[str, SavedFit], dict[str, Fitted]]:
     fits = example_fits(request.period.start) if saved is None else shown_fits(saved)
-    request = FuturesRequest(fits, request.period, request.n_paths, request.seed)
+    request = replace(request, fits=fits)
     return fits, catalog.read_pages(request, futures)
 
 
@@ -87,7 +89,10 @@ class ModelsArea:
 
     def _current(self) -> FuturesRequest:
         state = self.shell.state
-        return FuturesRequest({}, self.period(), state.n_paths, state.seed)
+        config = state.config
+        return FuturesRequest(
+            {}, self.period(), state.n_paths, state.seed, config, inputs_of(config)
+        )
 
     def _changed(self) -> bool:
         if self.state not in ("ready", "error"):

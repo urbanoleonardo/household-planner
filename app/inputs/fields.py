@@ -628,5 +628,8 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),
     (JobConfig, "base_salary_gbp"): ("", "growth", ""),
     (SpendingGoalConfig, "monthly_gbp"): ("", "growth", ""),
+    (config.LoanConfig, "purchase_price_gbp"): ("housing", "", "Home value"),
+    (RemortgageConfig, "interval_months"): ("mortgage", "", "Remortgage rate"),
+    (RemortgageConfig, "ltv_pot_monthly_gbp"): ("savings", "", "Remortgage savings"),
 }
 """Inputs that can follow an economic driver: default driver, growth setting, and display name."""

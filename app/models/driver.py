@@ -73,12 +73,18 @@ class History:
 
 @dataclass(frozen=True)
 class FuturesRequest:
-    """What a source of simulated futures needs."""
+    """What a source of simulated futures needs.
+
+    `config` holds the inputs the futures depend on, and `inputs` is the part of them that
+    makes a changed request.
+    """
 
     fits: Mapping[str, SavedFit]
     period: SimulationPeriod
     n_paths: int
     seed: int
+    config: ConfigSet | None = field(default=None, compare=False, repr=False)
+    inputs: object = None
 
 
 @dataclass(frozen=True, eq=False)
