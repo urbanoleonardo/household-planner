@@ -125,6 +125,37 @@ class Claim:
 
 
 @dataclass(frozen=True)
+class ResolvedIncomeCap:
+    """An income cap whose months have been resolved before the run.
+
+    Attributes:
+        event_id: Id of the event that holds the cap.
+        key: Config key of the cap within that event.
+        member: Id of the member whose income is capped.
+        cap_gbp: Annual income cap.
+        start: First month the cap applies.
+        end: First month the cap no longer applies, or `None` if it lasts through the horizon.
+    """
+
+    event_id: str
+    key: str
+    member: str
+    cap_gbp: float
+    start: int
+    end: int | None
+
+    def is_active(self, month: int) -> bool:
+        """Return whether the cap applies in `month`."""
+        return self.start <= month and (self.end is None or month < self.end)
+
+    def overlaps(self, start: int, end: int | None) -> bool:
+        """Return whether the cap shares a month with the span from `start` to `end`."""
+        if end is not None and end <= start:
+            return False
+        return (end is None or self.start < end) and (self.end is None or start < self.end)
+
+
+@dataclass(frozen=True)
 class ScenarioView:
     """A scenario with its events resolved, as seen by each primitive's validation.
 
@@ -133,6 +164,7 @@ class ScenarioView:
         horizon: Number of simulated months.
         members: Ids of the household's members, in order.
         events: Resolved events in their configured order.
+        income_caps: The income caps the events hold, which may fall outside their events.
     """
 
     name: str
@@ -140,6 +172,7 @@ class ScenarioView:
     members: tuple[str, ...]
     events: tuple[ResolvedEvent[Any], ...]
     _resolve_month: Callable[[Month, str, str], int] = field(repr=False, compare=False)
+    income_caps: tuple[ResolvedIncomeCap, ...] = ()
 
     def resolve_month(self, value: Month, event_id: str, key: str) -> int:
         """Resolve a month stored in an event's config, such as an income cap end."""

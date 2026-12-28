@@ -11,6 +11,9 @@ from household_planner.jurisdictions.uk import UKJurisdiction
 JURISDICTIONS: Mapping[str, Callable[[], Jurisdiction]] = MappingProxyType({"uk": UKJurisdiction})
 """Available country rules by jurisdiction key."""
 
+COUNTRY_NAMES: Mapping[str, str] = MappingProxyType({"uk": "United Kingdom"})
+"""Display name of each registered country by jurisdiction key."""
+
 
 def load_jurisdiction(key: str) -> Jurisdiction:
     """Create the country rules registered under `key`.

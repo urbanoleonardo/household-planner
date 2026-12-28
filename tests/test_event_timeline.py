@@ -6,7 +6,7 @@ from typing import ClassVar
 
 import pytest
 
-from household_planner.config import ConfigError
+from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigError
 from household_planner.events import REGISTRY, PrimitiveRegistry
 from household_planner.events.base import (
     Claim,
@@ -20,6 +20,7 @@ from household_planner.events.base import (
     Timing,
     TimingReference,
 )
+from household_planner.events.scenario import current_jobs, load_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 
 HORIZON = 120
@@ -256,3 +257,15 @@ def test_invalid_events_are_rejected() -> None:
         _resolve(_member("x", "other"))
     with pytest.raises(ConfigError, match=f"scenario '{SCENARIO}', event 'x', config.valid"):
         _resolve(_plain("x", valid=False))
+
+
+def test_replaced_jobs_end_at_their_successor() -> None:
+    """Check that the timeline stops a job when the member's next job starts."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    (current,) = current_jobs(scenario.household)
+    later = EventConfig("later", "job", "Later", Timing(10, None), current.config)
+    view = resolve_scenario(
+        (current, later), HORIZON, SCENARIO, MEMBERS, REGISTRY, frozenset({current.id})
+    )
+
+    assert [event.timing.end for event in view.events] == [10, None]

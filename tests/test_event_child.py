@@ -18,11 +18,10 @@ from household_planner.events.base import (
     Timing,
     TimingReference,
 )
-from household_planner.events.child import ChildConfig, ParentalLeave, child_savings
+from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave, child_savings
 from household_planner.events.job import (
     INCOME_CAP_ACTIVE,
     PARENTAL_LEAVE,
-    IncomeCap,
     JobConfig,
     LeaveFact,
 )
@@ -45,6 +44,7 @@ CHILD = ChildConfig(
     childcare_late_monthly_gbp=1_200.0,
     childcare_fee_change_age_months=36,
     childcare_support_monthly_gbp=150.0,
+    income_caps=(),
     after_childcare_monthly_gbp=150.0,
     savings_start_age_months=0,
     savings_monthly_gbp=100.0,
@@ -65,8 +65,6 @@ JOB = JobConfig(
     rsu_total_usd=0.0,
     rsu_vest_years=4,
     rsu_cliff_months=12,
-    usd_to_gbp=0.8,
-    income_cap=IncomeCap(True, 70_000.0, TimingReference("child_1", "childcare_end", 0)),
     pay_rules="full",
     bonus_net_share=0.0,
 )
@@ -168,13 +166,46 @@ def test_child_savings_is_zero_without_children() -> None:
     np.testing.assert_array_equal(child_savings(state), [0.0])
 
 
-def test_income_cap_can_end_at_childcare_end() -> None:
-    """Check that a job's income cap can end at the child's `childcare_end` milestone."""
-    job = EventConfig("primary_job", "job", "Offer A", Timing(0, None), JOB)
-    _, timeline = _bind(job, _child())
+CAP = IncomeCap("primary", 70_000.0, 0, TimingReference("child_1", "childcare_end", 0))
 
+
+def _capped(*caps: IncomeCap, event_id: str = "child_1", start: int = 12) -> EventConfig:
+    """Return a child without parental leave that holds income caps."""
+    config = dataclasses.replace(CHILD, parental_leave=(), income_caps=caps)
+    return _child(event_id, config, start)
+
+
+def test_income_cap_can_end_at_childcare_end() -> None:
+    """Check that a cap can start before birth and end at the child's `childcare_end`."""
+    job = EventConfig("primary_job", "job", "Offer A", Timing(0, None), JOB)
+    _, timeline = _bind(job, _capped(CAP))
+
+    assert _month(timeline, 0).facts[INCOME_CAP_ACTIVE] == {"primary"}
     assert _month(timeline, 71).facts[INCOME_CAP_ACTIVE] == {"primary"}
     assert INCOME_CAP_ACTIVE not in _month(timeline, 72).facts
+
+
+def test_any_members_cap_brings_childcare_support() -> None:
+    """Check that childcare support applies while another member's cap is active."""
+    job = EventConfig(
+        "partner_job", "job", "Partner", Timing(0, None), dataclasses.replace(JOB, member="partner")
+    )
+    cap = IncomeCap("partner", 50_000.0, 0, 30)
+    _, timeline = _bind(job, _capped(cap))
+
+    assert _cost(_month(timeline, 29)) == pytest.approx(850.0)
+    assert _cost(_month(timeline, 30)) == pytest.approx(1_000.0)
+
+
+def test_caps_that_do_not_overlap_are_accepted() -> None:
+    """Check that consecutive caps and caps of different members can coexist."""
+    first = IncomeCap("primary", 70_000.0, 0, 20)
+    later = IncomeCap("primary", 60_000.0, 20, None)
+    other = IncomeCap("partner", 50_000.0, 0, None)
+
+    view = _resolve(_capped(first, other), _capped(later, event_id="child_2", start=30))
+
+    assert [cap.cap_gbp for cap in view.income_caps] == [70_000.0, 50_000.0, 60_000.0]
 
 
 @pytest.mark.parametrize(
@@ -194,6 +225,16 @@ def test_income_cap_can_end_at_childcare_end() -> None:
             "unknown member 'x'",
         ),
         ((_child(), _child("child_2", start=14)), "leave:primary"),
+        ((_capped(CAP, dataclasses.replace(CAP, start=71)),), r"income_caps\[1\].start"),
+        ((_capped(CAP), _capped(CAP, event_id="child_2", start=30)), "event 'child_2'"),
+        ((_capped(dataclasses.replace(CAP, member="x")),), "unknown member 'x'"),
+        ((_capped(dataclasses.replace(CAP, cap_gbp=-1.0)),), r"income_caps\[0\].cap_gbp"),
+        ((_capped(dataclasses.replace(CAP, start=-1)),), r"income_caps\[0\].start"),
+        ((_capped(dataclasses.replace(CAP, end=0)),), r"income_caps\[0\].end"),
+        (
+            (_capped(dataclasses.replace(CAP, end=TimingReference("nobody", "end", 0))),),
+            r"income_caps\[0\].end",
+        ),
     ],
 )
 def test_invalid_children_are_rejected(events: tuple[EventConfig, ...], message: str) -> None:

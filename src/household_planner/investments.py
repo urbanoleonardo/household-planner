@@ -348,7 +348,7 @@ class ShareAward:
 
     The grant is valued at the start of the job's first month. Each month adds the index's
     log return and optional company-specific variation. The exchange rate starts from the
-    job's own `usd_to_gbp` at the start of the simulation.
+    market assumptions' `usd_to_gbp` at the start of the simulation.
     """
 
     def __init__(

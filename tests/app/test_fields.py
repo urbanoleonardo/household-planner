@@ -129,14 +129,13 @@ def test_months_use_the_calendar() -> None:
         assert bonus.options[bonus.value] == "June"
 
     def housing(user: Any, form: Any) -> None:
-        widget = _widget(user, "remortgage.offset_months")
-        assert widget.value == "2033-03"
-        widget.set_value("2033-05")
-        assert form.value.remortgage.offset_months == 26
+        widget = _widget(user, "mortgage_term_months")
+        widget.set_value("240")
+        assert form.value.mortgage_term_months == 240
 
     _form(HOUSEHOLD, household)
     _form(_event("job"), job)
-    _form(_event("housing"), housing, event_start=12)
+    _form(_event("new_home"), housing, event_start=108)
 
 
 def test_out_of_limit_values_are_flagged() -> None:
@@ -158,15 +157,16 @@ def test_out_of_limit_values_are_flagged() -> None:
 
 def test_visibility_follows_the_values() -> None:
     """Check that fields that do not apply are hidden."""
-    goal = replace(_event("spending_goal"), kind="outflow")
+    remortgage = HOUSEHOLD.mortgage.remortgage
+    assert remortgage is not None
 
     def check(user: Any, form: Any) -> None:
-        target = form._controls[("target_gbp",)]
-        assert not target.element.visible
-        _widget(user, "kind").set_value("reserve")
-        assert target.element.visible
+        limit = form._controls[("lump_trigger_gbp",)]
+        assert limit.element.visible
+        _widget(user, "ltv_mode").set_value("lump_always")
+        assert not form._controls[("lump_trigger_gbp",)].element.visible
 
-    _form(goal, check)
+    _form(remortgage, check)
 
 
 def test_tuples_and_undefined_fields_render() -> None:
@@ -239,3 +239,32 @@ def test_house_price_settings_render_only_when_set() -> None:
 
     _form(HOUSEHOLD.mortgage, unset)
     _form(replace(HOUSEHOLD.mortgage, area="X00000001", property_type="flat"), present)
+
+
+def test_end_fields_are_not_marked_optional() -> None:
+    """Check that event and income-cap ends keep Until the end, without an optional mark."""
+    child = next(event for event in SCENARIOS[0].events if event.type == "child")
+    assert not field_def(child.timing, "end").optional
+    assert not field_def(child.config.income_caps[0], "end").optional
+
+
+def test_optional_job_fields_can_be_cleared_and_reveal_dependents() -> None:
+    """Check that optional job fields store null and show their dependents once filled."""
+    job = replace(_event("job"), bonus_target_pct=None, bonus_std=None, bonus_max_pct=None)
+    job = replace(job, bonus_month_of_year=None)
+
+    def check(user: Any, form: Any) -> None:
+        assert field_def(job, "bonus_target_pct").optional
+        assert field_def(job, "bonus_month_of_year").optional
+        assert ("bonus_month_of_year",) in form._controls
+        assert not form._controls[("bonus_month_of_year",)].element.visible
+        _widget(user, "bonus_target_pct").set_value("5")
+        assert form.value.bonus_target_pct == 0.05
+        assert form.value.bonus_month_of_year == 0
+        assert form._controls[("bonus_month_of_year",)].element.visible
+        user.find(marker="clear:bonus_target_pct").click()
+        assert form.value.bonus_target_pct is None
+        assert form.value.bonus_month_of_year is None
+        assert not form._controls[("bonus_month_of_year",)].element.visible
+
+    _form(job, check)

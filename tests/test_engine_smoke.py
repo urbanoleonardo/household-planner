@@ -77,7 +77,18 @@ def test_engine_runs_other_lengths(index: int, months: int) -> None:
 
 def _later(event: EventConfig[Any], start: int) -> EventConfig[Any]:
     """Return a copy of an event that starts in a later month."""
-    return dataclasses.replace(event, id=f"late_{event.id}", timing=Timing(start, None))
+    late = dataclasses.replace(event, id=f"late_{event.id}", timing=Timing(start, None))
+    if late.type == "new_home":
+        late = dataclasses.replace(late, config=dataclasses.replace(late.config, earlier_checks=()))
+    return _with_caps(late, start=start, end=None)
+
+
+def _with_caps(event: EventConfig[Any], **months: int | None) -> EventConfig[Any]:
+    """Return an event with its income caps moved to the given months."""
+    if event.type != "child":
+        return event
+    caps = tuple(dataclasses.replace(cap, **months) for cap in event.config.income_caps)
+    return dataclasses.replace(event, config=dataclasses.replace(event.config, income_caps=caps))
 
 
 def test_events_after_the_horizon_change_no_output() -> None:
@@ -85,12 +96,11 @@ def test_events_after_the_horizon_change_no_output() -> None:
     months = 24
     scenario = SCENARIOS[0]
     events = tuple(
-        dataclasses.replace(e, timing=Timing(e.timing.start, months))
-        if e.type in ("job", "country")
-        else e
+        dataclasses.replace(e, timing=Timing(e.timing.start, months)) if e.type == "job" else e
         for e in scenario.events
-        if e.type != "housing"
+        if e.type != "new_home"
     )
+    events = tuple(_with_caps(e, end=months) for e in events)
     base = dataclasses.replace(scenario, events=events)
     late = tuple(_later(e, months) for e in scenario.events)
     extended = dataclasses.replace(scenario, events=(*events, *late))
@@ -103,9 +113,11 @@ def test_events_after_the_horizon_change_no_output() -> None:
 def test_events_after_the_horizon_are_validated() -> None:
     """Check that an invalid event after the simulated months is still rejected."""
     scenario = SCENARIOS[0]
-    goal = next(e for e in scenario.events if e.type == "spending_goal")
-    late = _later(goal, 200)
-    late = dataclasses.replace(late, config=dataclasses.replace(goal.config, monthly_gbp=-1.0))
+    child = next(e for e in scenario.events if e.type == "child")
+    late = _later(child, 200)
+    late = dataclasses.replace(
+        late, config=dataclasses.replace(child.config, savings_monthly_gbp=-1.0)
+    )
 
     with pytest.raises(ConfigError) as caught:
         run_simulation(
@@ -114,10 +126,10 @@ def test_events_after_the_horizon_are_validated() -> None:
     assert (caught.value.scenario, caught.value.event_id) == (scenario.name, late.id)
 
 
-def test_engine_requires_a_country_event() -> None:
-    """Check that a scenario without a country event is rejected."""
+def test_engine_rejects_an_unknown_country() -> None:
+    """Check that a scenario with an unknown country is rejected."""
     scenario = SCENARIOS[0]
-    events = tuple(event for event in scenario.events if event.type != "country")
+    household = dataclasses.replace(scenario.household, country="fr")
 
-    with pytest.raises(ConfigError, match="country event is required"):
-        run_simulation(dataclasses.replace(scenario, events=events), MARKET, n_paths=5)
+    with pytest.raises(ConfigError, match="unknown country 'fr'"):
+        run_simulation(dataclasses.replace(scenario, household=household), MARKET, n_paths=5)

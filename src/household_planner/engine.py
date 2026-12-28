@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 
@@ -22,6 +22,7 @@ from household_planner.events.child import child_savings
 from household_planner.events.scenario import ResolvedScenario
 from household_planner.events.timeline import Timeline
 from household_planner.house_prices import home_growth
+from household_planner.jurisdictions import load_jurisdiction
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Fits, Inflation, Macro, cash_isa_monthly_rate
@@ -110,7 +111,7 @@ def run_simulation(
     Args:
         scenario: The resolved scenario, with its starting household and events.
         priors: Market assumptions.
-        jurisdiction: Country rules that replace those of the scenario's `country` events.
+        jurisdiction: Country rules that replace those of the household's country.
         use_rpi_estate_charge: Whether to add the estate charge on top of fixed bills.
         n_paths: Number of simulated paths.
         months: Number of months to simulate. Defaults to the scenario's simulation length.
@@ -130,8 +131,7 @@ def run_simulation(
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
 
     Raises:
-        ConfigError: If a run setting or input is invalid, the scenario's events are invalid,
-            or no country event is present.
+        ConfigError: If a run setting or input is invalid or the scenario's events are invalid.
     """
     if months is None:
         months = scenario.period.months
@@ -139,8 +139,6 @@ def run_simulation(
     check_market_priors(priors, scenario=scenario.name)
     check_starting_household(scenario.household, "household", scenario.name)
     view = scenario.view(months, REGISTRY)
-    if not any(event.type == "country" for event in view.events):
-        raise view.error("country", "type", "a country event is required.")
     household = scenario.household
     balances = household.starting_balances
     emergency = household.emergency_fund
@@ -171,9 +169,9 @@ def run_simulation(
     if supplied_paths is not None:
         supplied = SuppliedPaths(supplied_paths, macro, draws, household, n_paths, months)
 
-    # The country event starting at month 0 sets the jurisdiction while the timeline binds.
-    run = RunState(state, draws, priors, macro, cast(Jurisdiction, None), emergency)
-    timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
+    rules = load_jurisdiction(household.country) if jurisdiction is None else jurisdiction
+    run = RunState(state, draws, priors, macro, rules, emergency)
+    timeline = Timeline(RunContext(view, n_paths, run), REGISTRY, household)
     recorder = MonthlyRecorder() if monthly else None
     market = None
     if market_paths is not None:
@@ -199,8 +197,6 @@ def run_simulation(
         timeline.step(Phase.HOME_VALUE, context)
         if tracer is not None:
             tracer.home_grown()
-        if jurisdiction is not None:
-            run.jurisdiction = jurisdiction
 
         timeline.step(Phase.PAY_GROWTH, context)
         timeline.step(Phase.FINANCING, context)

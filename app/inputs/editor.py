@@ -17,6 +17,7 @@ from app.inputs.fields import (
     MILESTONE_LABELS,
     FieldDef,
     Kind,
+    event_label,
     field_def,
     readable,
 )
@@ -107,6 +108,19 @@ def milestone_label(name: str) -> str:
     return MILESTONE_LABELS.get(name, readable(name))
 
 
+def _editor_problem(
+    error: ConfigError,
+    household: EventHousehold,
+    events: tuple[EventConfig[Any], ...],
+    calendar: Calendar,
+) -> str:
+    """Return a plain editor problem, including income-cap and budget-check wording."""
+    from app.inputs.validation import plain_event_error
+
+    plain = plain_event_error(error, household, events, calendar)
+    return plain if plain is not None else describe(error, events)
+
+
 def describe(error: ConfigError, events: tuple[EventConfig[Any], ...]) -> str:
     """Describe an event error with the event's name and the field's label."""
     match = _ERROR.search(str(error))
@@ -162,6 +176,10 @@ def open_event(shell: Shell, event_id: str | None) -> None:
     if event_id is None:
         _OPEN.pop(shell, None)
     else:
+        if shell.state.selected is None:
+            from app.inputs import EVENTS, show_shared_tab
+
+            show_shared_tab(shell, EVENTS)
         _OPEN[shell] = (shell.state.selected, event_id)
     shell.refresh_inputs()
     if event_id is not None:
@@ -177,6 +195,7 @@ class _EventForm(EditableForm):
         self._editor = editor
         self._ends: dict[Path, tuple[ui.input, ui.checkbox]] = {}
         self._hints: dict[Path, ui.label] = {}
+        self._born: dict[Path, ui.label] = {}
         self._syncing = False
         state = editor.shell.state
         assert state.config is not None
@@ -204,6 +223,11 @@ class _EventForm(EditableForm):
                 hint = text("", "hp-muted hp-last-month")
             hint.move(control.element, 2)
             self._hints[path] = hint
+        if len(path) == 4 and path[1] == "income_caps" and path[3] == "start":
+            with control.element:
+                born = text("", "hp-muted hp-before-birth")
+            born.move(control.element, 2)
+            self._born[path] = born
         return control
 
     def _widget(self, path: Path, definition: FieldDef, kind: Kind, value: Any) -> ui.element:
@@ -265,7 +289,9 @@ class _EventForm(EditableForm):
     def _settle(self, path: Path, value: Any) -> Any:
         owner = type(value_at(self.value, path[:-1]))
         key = (owner, path[-1])
-        return HIDDEN_VALUES[key] if key in HIDDEN_VALUES else super()._settle(path, value)
+        if key in HIDDEN_VALUES and value_at(self._baseline, path) is not None:
+            return HIDDEN_VALUES[key]
+        return super()._settle(path, value)
 
     def edit(self, path: Path, value: Any) -> None:
         hidden = {p for p in self._controls if not self._applies(p)}
@@ -279,6 +305,7 @@ class _EventForm(EditableForm):
                     self._check(self._controls[other], loaded)
                     self._display(other, loaded)
             self._check(self._controls[path], value)
+            self.value = self._sync_dependents(path)
             self._refresh_visibility()
             self._changed(self.value)
             return
@@ -303,6 +330,13 @@ class _EventForm(EditableForm):
             else:
                 last = month_label(self._calendar.month_at(month - 1))
                 hint.set_text(f"Last active month: {last}")
+        birth = self._editor.start()
+        for path, hint in self._born.items():
+            month = self._editor.month(value_at(self.value, path), path)
+            if birth is not None and month is not None and month < birth:
+                hint.set_text("Starts before the child is born.")
+            else:
+                hint.set_text("")
 
     def lock(self) -> None:
         """Make every control read-only."""
@@ -340,7 +374,8 @@ class _Editor:
             with box():
                 self._title = text(event.name, "hp-editor-title", "h3")
                 where = "Shared setup" if state.selected is None else state.selected
-                text(f"{readable(event.type)} · {where}", "hp-muted")
+                kind = event_label(event.type)
+                text(f"{kind} · {where}", "hp-muted")
             if readonly:
                 text(
                     "This event is shared by every scenario. Open it in Shared setup to edit it.",
@@ -354,6 +389,9 @@ class _Editor:
             ).mark("after-end")
             self._milestones = box("hp-card")
             self.form = _EventForm(self, baseline, event)
+            from app.inputs.job import decorate_event
+
+            decorate_event(shell, self.form, event)
             self._milestones.move(target_index=-1)
         if readonly:
             self.form.lock()
@@ -422,11 +460,31 @@ class _Editor:
     def _check(self) -> str:
         """Return the engine's problem with this event, if any."""
         state = self.shell.state
+        assert state.config is not None
         source = timing_source(state)
         events = self._events()
+        household = source.household
+        if state.selected is not None:
+            chosen = next(s for s in state.config.household.scenarios if s.name == state.selected)
+            try:
+                (resolved,) = resolve_scenarios(
+                    replace(
+                        state.config.household,
+                        household=household,
+                        scenarios=(chosen,),
+                    ),
+                    current_month=state.current_month,
+                )
+                household = resolved.household
+                events = resolved.events
+            except ConfigError as error:
+                if error.event_id in (None, self.event.id):
+                    return _editor_problem(error, source, events, self.calendar)
+                if error.key and "current_job" in error.key:
+                    return str(error)
         scenario = ResolvedScenario(
             state.selected or "Shared setup",
-            source.household,
+            household,
             events,
             self.calendar,
             self.period.months,
@@ -435,10 +493,15 @@ class _Editor:
             scenario.view(self.period.months)
         except ConfigError as error:
             if error.event_id in (None, self.event.id):
-                return describe(error, events)
+                return _editor_problem(error, source, events, self.calendar)
+            if error.key and "current_job" in (error.key or ""):
+                return str(error)
         return ""
 
     def _refresh(self) -> None:
+        from app.inputs.job import decorate_event
+
+        decorate_event(self.shell, self.form, self.event)
         self._title.set_text(self.event.name)
         problem = self._check()
         self._problem.set_text(problem)

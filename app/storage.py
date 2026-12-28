@@ -26,6 +26,7 @@ from household_planner.config_io import (
     market_priors_to_mapping,
     write_config_set,
 )
+from household_planner.config_migration import convert_config_set, is_earlier_folder
 
 STORE_VARIABLE = "HOUSEHOLD_PLANNER_SAVED_SETS"
 """The environment variable that moves the folder of saved sets."""
@@ -175,9 +176,19 @@ class Store:
         return self._entry(name)
 
     def load(self, name: str) -> tuple[ConfigSet, dict[str, Any]]:
-        """Return a saved set's inputs and display settings."""
+        """Return a saved set's inputs and display settings.
+
+        A set saved in the earlier format is converted in memory. Its files change only when
+        the set is saved again.
+        """
         folder = self._entry(name).folder
-        return load_inputs(folder), _read_settings(folder)["display_settings"]
+        settings = _read_settings(folder)["display_settings"]
+        if is_earlier_folder(folder):
+            try:
+                return convert_config_set(folder), settings
+            except ConfigError as error:
+                raise ConfigError(f"{folder}: cannot convert this saved set: {error}") from error
+        return load_inputs(folder), settings
 
     def delete(self, name: str) -> None:
         """Delete a saved set."""
@@ -200,6 +211,13 @@ def market_yaml(config: ConfigSet) -> str:
 
 def results_csv(results: Iterable[ScenarioResult]) -> str:
     """Return results as CSV with one row per scenario and output."""
+    runs = tuple(results)
+    shown = {
+        output.key
+        for run in runs
+        for output in run.outputs
+        if output.basis is not Basis.MIXED or output.value is not None or output.after_end
+    }
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(
@@ -215,9 +233,11 @@ def results_csv(results: Iterable[ScenarioResult]) -> str:
             "unit",
         ]
     )
-    for run in results:
+    for run in runs:
         start, end = str(run.period.start), str(run.period.end)
         for output in run.outputs:
+            if output.key not in shown:
+                continue
             unit = "%" if output.basis is Basis.PERCENTAGE else "GBP"
             value = "" if output.value is None else output.value
             heading, note = group_heading(output)

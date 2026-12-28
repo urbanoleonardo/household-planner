@@ -3,10 +3,11 @@
 [![Project Status: Active – The project has reached a stable, usable state and is being actively developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
 
 Household Planner is a general household wealth simulator for running and comparing scenarios
-built from life events. A scenario is a starting household plus a series of life events, such as
-a new job, childcare, or a house move. Each kind of event is reusable and has its own config.
-The simulator runs thousands of possible futures and shows the range of outcomes that could
-follow.
+built from life events. The starting setup describes the household today: its country, each
+person's current job, the current home and mortgage, named spending items, and savings pots.
+A scenario adds life events that change that setup, such as a new job, a child with its income
+caps, or the budget for a new home. Each kind of event is reusable and has its own config. The
+simulator runs thousands of possible futures and shows the range of outcomes that could follow.
 
 The current examples cover a UK household and its UK taxes. In the local web app you can:
 
@@ -107,6 +108,17 @@ scenarios = load_scenarios("~/household-planner-data/household.yaml")
 ```
 
 The folder may also keep the `example_` file names. Never commit personal data.
+
+Configs written for the earlier format, including v0.1.0, convert into a new folder. Keep the
+original folder as a backup:
+
+```bash
+uv run python -m household_planner.config_migration ~/household-planner-data ~/household-planner-data-current
+```
+
+The command writes `household.yaml` and `market.yaml` in the new folder and leaves the source
+folder unchanged. Start the app with the new folder. A household with no jobs also needs
+`--usd-to-gbp`.
 
 To use fitted economic models in the app, [fit them](#fit-economic-models) into a `fits/` folder
 inside that config folder. The app's runs use the fits the engine supports, and the Models area

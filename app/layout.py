@@ -94,6 +94,10 @@ class Shell:
     def select(self, name: str | None) -> None:
         """Select a scenario, or Shared setup for `None`."""
         self.state.selected = name
+        if name is None:
+            from app.inputs import SETUP, show_shared_tab
+
+            show_shared_tab(self, SETUP)
         self.refresh_inputs()
 
     def refresh(self) -> None:

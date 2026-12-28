@@ -136,7 +136,7 @@ def test_one_process_covers_the_whole_run(monkeypatch: pytest.MonkeyPatch) -> No
 def test_process_runs_without_a_housing_event(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that the home follows the process even when no housing event is active."""
     scenario = _home(purchase_price_gbp=300_000.0)
-    events = tuple(e for e in scenario.events if e.type != "housing")
+    events = tuple(e for e in scenario.events if e.type != "new_home")
     fits = _cpi(0.0) | {DRIVER: _fit(mean=0.05)}
     values = _home_values(monkeypatch, dataclasses.replace(scenario, events=events), 12, fits=fits)
 

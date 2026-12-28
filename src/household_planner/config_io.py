@@ -12,6 +12,7 @@ from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
     ConfigSet,
+    CurrentJob,
     EventHousehold,
     MarketPriors,
     event_household_from_mapping,
@@ -32,6 +33,13 @@ REPOSITORY_ROOT = DEFAULT_CONFIG_FOLDER.parent
 
 def _to_plain(value: Any) -> Any:
     """Convert a config value to the plain form that YAML loading produces."""
+    if isinstance(value, CurrentJob):
+        raw = _to_plain(value.config)
+        if value.end is not None:
+            raw["end"] = _to_plain(value.end)
+        return raw
+    if isinstance(value, dict):
+        return {key: _to_plain(item) for key, item in value.items()}
     if is_dataclass(value) and not isinstance(value, type):
         return {
             f.name: _to_plain(getattr(value, f.name))
@@ -43,6 +51,11 @@ def _to_plain(value: Any) -> Any:
     if value is None or isinstance(value, str | int | float):
         return value
     raise TypeError(f"Cannot export config value of type {type(value).__name__}.")
+
+
+def value_to_plain(value: Any) -> Any:
+    """Convert one config value to the plain form that YAML loading produces."""
+    return _to_plain(value)
 
 
 def event_household_to_mapping(household: EventHousehold) -> dict[str, Any]:
@@ -74,21 +87,26 @@ def _check_outside_repository(path: Path) -> None:
         )
 
 
-def write_config_set(config: ConfigSet, folder: str | Path) -> tuple[Path, Path]:
+def write_config_set(
+    config: ConfigSet, folder: str | Path, *, overwrite: bool = True
+) -> tuple[Path, Path]:
     """Write a config set as `household.yaml` and `market.yaml` in a folder.
 
-    The folder is created if needed, and existing files with those names are replaced.
+    The folder is created if needed. Existing files with those names are replaced unless
+    `overwrite` is false.
 
     Args:
         config: The household and market inputs to write.
         folder: A folder outside the repository.
+        overwrite: Whether existing `household.yaml` or `market.yaml` files may be replaced.
 
     Returns:
         The paths of the household and market files.
 
     Raises:
-        ConfigError: If the folder or one of its files is inside the repository, or the folder
-            holds an `example_` file that would clash with the written one.
+        ConfigError: If the folder or one of its files is inside the repository, the folder
+            holds an `example_` file that would clash with the written one, or `overwrite` is
+            false and an output file already exists.
     """
     folder = Path(folder).expanduser()
     _check_outside_repository(folder)
@@ -102,6 +120,8 @@ def write_config_set(config: ConfigSet, folder: str | Path) -> tuple[Path, Path]
         _check_outside_repository(path)
         if (folder / f"example_{kind}.yaml").exists():
             raise ConfigError(f"{folder}: remove example_{kind}.yaml before writing {kind}.yaml.")
+        if not overwrite and path.exists():
+            raise ConfigError(f"{path}: already exists.")
         texts[path] = yaml.safe_dump(content, sort_keys=False, allow_unicode=True)
 
     folder.mkdir(parents=True, exist_ok=True)

@@ -1,15 +1,17 @@
-"""Tests for the `spending_goal` primitive."""
+"""Tests for spending items and savings pots."""
 
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 
-from household_planner.config import ConfigError, EmergencyFundConfig
-from household_planner.events import REGISTRY
-from household_planner.events.base import EventConfig, MonthContext, Phase, RunContext, Timing
-from household_planner.events.spending_goal import SpendingGoalConfig
-from household_planner.events.timeline import Timeline, resolve_scenario
+from household_planner.config import (
+    EmergencyFundConfig,
+    GrowthSetting,
+    SavingsPot,
+    SpendingItem,
+)
+from household_planner.draws import DrawSource
+from household_planner.events.base import MonthContext, Phase
 from household_planner.ledger import (
     ISA,
     Growth,
@@ -20,9 +22,11 @@ from household_planner.ledger import (
     channel_total,
 )
 from household_planner.settlement import settle
+from household_planner.spending import SavingsPotRun, SpendingItemRun, goal_name
 
 HORIZON = 24
 EMERGENCY = EmergencyFundConfig(0.0, 0.0, 0, 0.0)
+FLAT = GrowthSetting("fixed", 0.0)
 
 
 class _NoReturns:
@@ -35,36 +39,52 @@ class _NoReturns:
         return np.zeros(1)
 
 
-def _goal(
-    event_id: str, kind: str, monthly: float, target: float = 0.0, end: int | None = None
-) -> EventConfig:
-    """Return a spending goal event."""
-    config = SpendingGoalConfig(kind, monthly, target)
-    return EventConfig(event_id, "spending_goal", event_id, Timing(0, end), config)
+def _item(item_id: str, monthly: float, end: int | None = None) -> SpendingItem:
+    """Return a spending item with no growth."""
+    return SpendingItem(item_id, item_id, monthly, FLAT, end)
 
 
-def _simulate(*events: EventConfig, income: float = 0.0) -> tuple[HouseholdState, list[Ledger]]:
-    """Run spending goals for the horizon and return the state and each month's ledger."""
+def _pot(
+    pot_id: str, monthly: float, target: float, start: int | None = None, end: int | None = None
+) -> SavingsPot:
+    """Return a savings pot with no growth."""
+    return SavingsPot(pot_id, pot_id, monthly, target, start, end)
+
+
+def _simulate(
+    *goals: SpendingItem | SavingsPot, income: float = 0.0
+) -> tuple[HouseholdState, list[Ledger]]:
+    """Run items and pots for the horizon and return the state and each month's ledger."""
     zero = np.zeros(1)
     state = HouseholdState(1, 0.0, {"primary": 0.0}, Mortgage(zero, zero, zero, zero), 0.0)
     state.declare_account(ISA, Growth.ISA, liquid=True)
-    view = resolve_scenario(events, HORIZON, "Example", state.members, REGISTRY)
-    timeline = Timeline(RunContext(view, 1, SimpleNamespace(household=state)), REGISTRY)
+    draws = DrawSource(1, 1)
+    bound = []
+    for goal in goals:
+        if isinstance(goal, SpendingItem):
+            bound.append(SpendingItemRun(goal, draws))
+        else:
+            account = state.declare_account(
+                goal_name(goal.id), Growth.NONE, liquid=True, cap=goal.target_gbp
+            )
+            bound.append(SavingsPotRun(goal, account, draws))
     ledgers = []
     for month in range(HORIZON):
+        draws.set_month(month)
         ledger = Ledger()
         ledger.add_income("primary", income)
-        context = MonthContext(month, SimpleNamespace(ledger=ledger))
-        timeline.step(Phase.SPENDING, context)
-        timeline.step(Phase.SAVING, context)
+        context = MonthContext(month, SimpleNamespace(ledger=ledger, inflation=None))
+        for goal in bound:
+            goal.step(Phase.SPENDING, context)
+            goal.step(Phase.SAVING, context)
         settle(state, ledger, month, np.ones(1), EMERGENCY, _NoReturns(), 0.0)
         ledgers.append(ledger)
     return state, ledgers
 
 
-def test_holiday_outflow_example() -> None:
-    """Check that the holiday goal spends 150 in months 0 to 5 and nothing after."""
-    _, ledgers = _simulate(_goal("holiday", "outflow", 150.0, end=6))
+def test_holiday_item_example() -> None:
+    """Check that the holiday item spends 150 in months 0 to 5 and nothing after."""
+    _, ledgers = _simulate(_item("holiday", 150.0, end=6))
 
     spent = [channel_total(ledger.outflow, Outflow.OUTFLOW_GOALS) for ledger in ledgers]
     assert spent[:6] == [150.0] * 6
@@ -72,16 +92,16 @@ def test_holiday_outflow_example() -> None:
     assert all(amount == 0.0 for amount in spent[6:])
 
 
-def test_outflow_goals_share_one_category() -> None:
-    """Check that outflow goals are recorded together in the outflow goals category."""
-    _, ledgers = _simulate(_goal("a", "outflow", 100.0), _goal("b", "outflow", 50.0))
+def test_spending_items_share_one_category() -> None:
+    """Check that spending items are recorded together in the outflow goals category."""
+    _, ledgers = _simulate(_item("a", 100.0), _item("b", 50.0))
 
     assert ledgers[0].outflow == {Outflow.OUTFLOW_GOALS: [100.0, 50.0]}
 
 
-def test_savings_pot_reserve_example() -> None:
+def test_savings_pot_example() -> None:
     """Check that the savings pot adds 500 a month for 8 months and stops at 4,000."""
-    state, ledgers = _simulate(_goal("savings_pot", "reserve", 500.0, 4_000.0), income=1_000.0)
+    state, ledgers = _simulate(_pot("savings_pot", 500.0, 4_000.0), income=1_000.0)
 
     name = "spending_goal:savings_pot"
     added = [float(channel_total(ledger.surplus_saving, name)[0]) for ledger in ledgers]
@@ -90,11 +110,9 @@ def test_savings_pot_reserve_example() -> None:
     np.testing.assert_array_equal(state.account(name).balance, [4_000.0])
 
 
-def test_each_reserve_has_its_own_liquid_account() -> None:
-    """Check that two reserves fill separate liquid accounts with no growth."""
-    state, _ = _simulate(
-        _goal("a", "reserve", 100.0, 300.0), _goal("b", "reserve", 50.0, 200.0), income=500.0
-    )
+def test_each_pot_has_its_own_liquid_account() -> None:
+    """Check that two pots fill separate liquid accounts with no growth."""
+    state, _ = _simulate(_pot("a", 100.0, 300.0), _pot("b", 50.0, 200.0), income=500.0)
 
     for name, target in (("spending_goal:a", 300.0), ("spending_goal:b", 200.0)):
         account = state.account(name)
@@ -102,14 +120,14 @@ def test_each_reserve_has_its_own_liquid_account() -> None:
         np.testing.assert_array_equal(account.balance, [target])
 
 
-@pytest.mark.parametrize(
-    ("event", "message"),
-    [
-        (_goal("a", "gift", 10.0), "config.kind"),
-        (_goal("a", "outflow", 10.0, 100.0), "config.target_gbp"),
-    ],
-)
-def test_invalid_goals_are_rejected(event: EventConfig, message: str) -> None:
-    """Check that an unknown kind or an outflow target is rejected."""
-    with pytest.raises(ConfigError, match=message):
-        resolve_scenario((event,), HORIZON, "Example", ("primary",), REGISTRY)
+def test_pot_waits_for_its_start_month() -> None:
+    """Check that a pot with a later start saves nothing before that month."""
+    _, ledgers = _simulate(_pot("later", 100.0, 200.0, start=2), income=500.0)
+
+    name = goal_name("later")
+    added = [
+        float(np.asarray(channel_total(ledger.surplus_saving, name)).reshape(-1)[0])
+        for ledger in ledgers
+    ]
+    assert added[:2] == [0.0, 0.0]
+    assert added[2:4] == [100.0, 100.0]

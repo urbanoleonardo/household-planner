@@ -193,8 +193,12 @@ def test_fixed_drivers_match_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_drivers_without_values_stay_empty() -> None:
     """Check that housing drivers are empty for every month without a housing event."""
-    events = tuple(e for e in SCENARIO.events if e.type != "housing")
-    paths = _run(replace(SCENARIO, events=events), months=3).market_paths
+    household = replace(
+        SCENARIO.household,
+        mortgage=replace(SCENARIO.household.mortgage, remortgage=None),
+    )
+    events = tuple(e for e in SCENARIO.events if e.type != "new_home")
+    paths = _run(replace(SCENARIO, household=household, events=events), months=3).market_paths
 
     for name in ("home_value_growth", "mortgage_rate"):
         assert np.isnan(paths[name].values).all()

@@ -15,15 +15,19 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app import layout
-from app.adapter import load_inputs
+from app.adapter import load_inputs, run_scenarios
 from app.inputs import growth
+from app.inputs.editor import replace_event
 from app.inputs.fields import FLAT_WITH_GROWTH
 from app.inputs.household import FORMS
 from app.inputs.validation import check
 from app.layout import Shell
+from app.models.investments import investment_users
 from app.state import AppState
 from app.storage import Store
 from household_planner.config import ConfigSet, GrowthSetting
+from household_planner.events.job import _EMPTY
+from household_planner.events.scenario import current_jobs
 
 CONFIG: ConfigSet = load_inputs()
 LIVING = "spending.living_growth"
@@ -39,6 +43,24 @@ def _visit(state: AppState, check_: Callable[[User, Shell], Awaitable[None]]) ->
             await check_(user, shells[-1])
 
     asyncio.run(visit())
+
+
+def _with_partner_job(config: ConfigSet = CONFIG) -> ConfigSet:
+    """Return a config whose partner's current job is a shared event."""
+    household = config.household
+    (job,) = current_jobs(household.household)
+    members = tuple(replace(m, current_job=None) for m in household.household.members)
+    return replace(
+        config,
+        household=replace(
+            household,
+            household=replace(household.household, members=members),
+            shared_events=(replace(job, id="partner_job"), *household.shared_events),
+        ),
+    )
+
+
+WITH_PARTNER_JOB = _with_partner_job()
 
 
 def _state(config: ConfigSet = CONFIG) -> AppState:
@@ -136,13 +158,14 @@ def test_pay_growth_starts_fixed_and_switches_modes() -> None:
     _visit(state, visit)
 
 
-@pytest.mark.parametrize("event_id", ["child_1", "holiday"])
+@pytest.mark.parametrize("event_id", ["child_1"])
 def test_other_events_offer_growth(event_id: str) -> None:
-    """Check that children and spending goals offer linked growth."""
+    """Check that children offer linked growth."""
     state = _state()
 
     async def visit(user: User, shell: Shell) -> None:
         _click(user, "Shared setup")
+        _click(user, "setup-tab:events")
         _click(user, f"event:{event_id}")
         _set(user, PAY, True)
         event = next(e for e in state.config.household.shared_events if e.id == event_id)
@@ -330,10 +353,11 @@ def test_rate_reset_does_not_cross_modes() -> None:
 
 def test_flat_salary_wording_follows_growth() -> None:
     """Check that a flat-salary job is described accurately with and without growth."""
-    state = _state()
+    state = _state(WITH_PARTNER_JOB)
 
     async def visit(user: User, shell: Shell) -> None:
         _click(user, "Shared setup")
+        _click(user, "setup-tab:events")
         _click(user, "event:partner_job")
         await user.should_see("The salary stays flat.")
         rules = _find(user, "config.pay_rules")
@@ -350,11 +374,11 @@ def test_flat_salary_wording_follows_growth() -> None:
 
 def test_flat_salary_label_holds_when_the_editor_opens() -> None:
     """Check the pay rules label of a job that opens with growth, editable or read-only."""
-    events = CONFIG.household.shared_events
+    events = WITH_PARTNER_JOB.household.shared_events
     job = next(e for e in events if e.id == "partner_job")
     grown = replace(job, config=replace(job.config, growth=GrowthSetting("fixed", 0.02)))
     household = replace(
-        CONFIG.household, shared_events=tuple(grown if e is job else e for e in events)
+        WITH_PARTNER_JOB.household, shared_events=tuple(grown if e is job else e for e in events)
     )
     state = _state(replace(CONFIG, household=household))
 
@@ -365,6 +389,7 @@ def test_flat_salary_label_holds_when_the_editor_opens() -> None:
         assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
 
         _click(user, "Shared setup")
+        _click(user, "setup-tab:events")
         _click(user, "event:partner_job")
         _click(user, "close-editor")
         _click(user, "event:partner_job")
@@ -373,5 +398,55 @@ def test_flat_salary_label_holds_when_the_editor_opens() -> None:
         assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
         _set(user, PAY, False)
         assert "no growth" in rules.options["flat_salary"]
+
+    _visit(state, visit)
+
+
+@pytest.mark.parametrize("event_id", ["primary_job", "partner_job"])
+def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
+    """Check that editing a job keeps its empty settings empty and the config runnable."""
+    household = WITH_PARTNER_JOB.household
+    first = household.scenarios[0]
+    scope = first.name if event_id == "primary_job" else None
+    events = first.events if scope else household.shared_events
+    event = next(e for e in events if e.id == event_id)
+    empty = replace(event, config=replace(event.config, **dict.fromkeys(_EMPTY)))
+    child = next(e for e in household.shared_events if e.type == "child")
+    uncapped = replace(child, config=replace(child.config, income_caps=()))
+    household = replace_event(replace_event(household, None, uncapped), scope, empty)
+    config = replace(CONFIG, household=household)
+    state = _state(config)
+    assert not any(
+        u.scope == scope and u.event_id == event_id for u in investment_users(config, "usd_gbp")
+    )
+
+    def edited() -> Any:
+        now = state.config.household
+        pool = now.scenarios[0].events if scope else now.shared_events
+        job = next(e for e in pool if e.id == event_id).config
+        assert all(getattr(job, name) is None for name in _EMPTY)
+        assert not check(state.config, state.scenario_names, config)
+        (run,) = run_scenarios(state.config, [first.name], n_paths=2, months=13)
+        assert run.result.name == first.name
+        return job
+
+    async def visit(user: User, shell: Shell) -> None:
+        if scope is None:
+            _click(user, "Shared setup")
+            _click(user, "setup-tab:events")
+        _click(user, f"event:{event_id}")
+        _set(user, "config.base_salary_gbp", "60000")
+        assert edited().base_salary_gbp == 60_000.0
+        _set(user, PAY, True)
+        assert edited().growth == GrowthSetting("fixed", 0.0)
+        _set(user, "config.bonus_variation", True)
+        edited()
+        _set(user, "config.bonus_variation", False)
+        edited()
+        for rules in ("flat_salary", "full", "flat_salary"):
+            _set(user, "config.pay_rules", rules)
+            assert edited().pay_rules == rules
+        _set(user, PAY, False)
+        edited()
 
     _visit(state, visit)

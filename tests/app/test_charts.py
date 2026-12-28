@@ -41,19 +41,31 @@ def _state(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> AppState:
     return AppState(config, "Baseline example", results=runs, n_paths=10)
 
 
-def _without_housing(run: ScenarioResult) -> ScenarioResult:
-    housing = {
-        "ltv_within_threshold_pct",
-        "remortgage_payment_p50",
-        "home_budget_1",
-        "home_budget_2",
-        "home_budget_3",
-    }
+def _cleared(run: ScenarioResult, keys: set[str]) -> ScenarioResult:
     outputs = tuple(
-        replace(o, value=None, check_month=None, check_date=None) if o.key in housing else o
+        replace(o, value=None, check_month=None, check_date=None, after_end=False)
+        if o.key in keys
+        else o
         for o in run.outputs
     )
     return replace(run, outputs=outputs)
+
+
+def _without_new_home(run: ScenarioResult) -> ScenarioResult:
+    return _cleared(run, {"home_budget_1", "home_budget_2", "home_budget_3"})
+
+
+def _without_housing(run: ScenarioResult) -> ScenarioResult:
+    return _cleared(
+        run,
+        {
+            "ltv_within_threshold_pct",
+            "remortgage_payment_p50",
+            "home_budget_1",
+            "home_budget_2",
+            "home_budget_3",
+        },
+    )
 
 
 def _with(row: Series, **values: float) -> Series:
@@ -230,17 +242,28 @@ def test_charts_render_and_target_is_editable(
 def test_missing_housing_shows_empty_states(
     config: ConfigSet, runs: tuple[ScenarioResult, ...]
 ) -> None:
-    """Check the empty states when some or all scenarios lack housing."""
+    """Check the empty states when some or all scenarios lack New home or remortgaging."""
+    no_home = tuple(_without_new_home(run) for run in runs)
     bare = tuple(_without_housing(run) for run in runs)
 
     async def some(user: User, shell: Shell) -> None:
-        await user.should_see(f"No housing event in {bare[0].name}.")
+        await user.should_see(f"No New home event in {no_home[0].name}.")
         user.find(marker="target-apply")
+
+    async def remortgage_without_home(user: User, shell: Shell) -> None:
+        await user.should_see("No next-home budget to show")
+        await user.should_see("Add a New home event to a scenario to see this.")
+        remortgage = next(iter(user.find(marker="chart:remortgage").elements))
+        images = [e for e in remortgage.descendants() if e.tag == "img"]
+        assert images and images[0].props["src"].startswith("data:image/png")
+        await user.should_not_see("No remortgage results to show")
 
     async def none(user: User, shell: Shell) -> None:
         await user.should_see("No next-home budget to show")
         await user.should_see("No remortgage results to show")
-        await user.should_see("Add a housing event to a scenario to see this.")
+        await user.should_see("Add a New home event to a scenario to see this.")
+        await user.should_see("Turn remortgaging on for the current home to see this.")
 
-    _visit(_state(config, (bare[0], *runs[1:])), some)
+    _visit(_state(config, (no_home[0], *runs[1:])), some)
+    _visit(_state(config, no_home), remortgage_without_home)
     _visit(_state(config, bare), none)

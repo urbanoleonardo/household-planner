@@ -15,6 +15,7 @@ from household_planner.config import (
     ConfigError,
     EventSchema,
     GrowthSetting,
+    check_starting_household,
     load_market_priors,
 )
 from household_planner.config_io import event_household_from_mapping, event_household_to_mapping
@@ -22,13 +23,20 @@ from household_planner.draws import DrawSource
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, MonthContext, Phase, RunContext, Timing
-from household_planner.events.scenario import load_scenarios
+from household_planner.events.scenario import current_jobs, load_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.growth import YearlyGrowth, around_level, growth_index
 from household_planner.jurisdictions.uk import UKJurisdiction
-from household_planner.ledger import HouseholdState, Ledger, Mortgage, Outflow, channel_total
+from household_planner.ledger import (
+    Growth,
+    HouseholdState,
+    Ledger,
+    Mortgage,
+    Outflow,
+    channel_total,
+)
 from household_planner.macro import Inflation
-from household_planner.spending import Spending
+from household_planner.spending import SavingsPotRun, Spending, SpendingItemRun
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 HOUSEHOLD_PATH = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
@@ -48,7 +56,9 @@ def _inflation(month: int, yearly: float | np.ndarray = 0.03) -> Inflation:
 
 def _event(event_id: str, **changes: Any) -> EventConfig:
     """Return an example event with changed settings."""
-    event = next(e for e in SCENARIO.events if e.id == event_id)
+    (partner,) = current_jobs(SCENARIO.household)
+    events = (*SCENARIO.events, replace(partner, id="partner_job"))
+    event = next(e for e in events if e.id == event_id)
     return replace(event, config=replace(event.config, **changes))
 
 
@@ -202,8 +212,8 @@ def test_varied_one_off_costs_scale_the_random_draws() -> None:
 def test_jobs_use_growth_and_pay_the_target_bonus(event_id: str) -> None:
     """Check that both pay rules grow pay and pay the bonus at target."""
     event = _event(event_id, growth=GrowthSetting("linked", 0.01), rsu_total_usd=0.0)
-    config = replace(event.config, income_cap=replace(event.config.income_cap, enabled=False))
-    ledgers, _ = _run(replace(event, config=config), 13)
+    config = event.config
+    ledgers, _ = _run(event, 13)
 
     def net(salary: float) -> np.ndarray:
         gross = np.full(N_PATHS, salary)
@@ -237,13 +247,35 @@ def test_childcare_uses_growth_since_the_start() -> None:
 
 
 def test_spending_goals_use_growth() -> None:
-    """Check that outflow and reserve goals grow their monthly amount."""
-    outflow, _ = _run(_event("gifts", growth=CPI), 12)
-    reserve, _ = _run(_event("savings_pot", growth=CPI), 12)
+    """Check that spending items and savings pots grow their monthly amount."""
+    household = SCENARIO.household
+    items = tuple(
+        replace(item, growth=CPI) if item.id == "gifts" else replace(item, monthly_gbp=0.0)
+        for item in household.spending.items
+    )
+    pots = tuple(
+        replace(pot, growth=CPI) if pot.id == "savings_pot" else pot
+        for pot in household.savings_pots
+    )
+    draws = DrawSource(7, N_PATHS)
+    draws.set_month(11)
+    item = next(entry for entry in items if entry.id == "gifts")
+    pot = next(entry for entry in pots if entry.id == "savings_pot")
+    zero = np.zeros(N_PATHS)
+    state = HouseholdState(
+        N_PATHS, 0.0, {"primary": 0.0, "partner": 0.0}, Mortgage(zero, zero, zero, zero), 0.0
+    )
+    account = state.declare_account(
+        "spending_goal:savings_pot", Growth.NONE, liquid=True, cap=pot.target_gbp
+    )
+    ledger = Ledger()
+    context = MonthContext(11, SimpleNamespace(ledger=ledger, inflation=_inflation(11)))
+    SpendingItemRun(item, draws).step(Phase.SPENDING, context)
+    SavingsPotRun(pot, account, draws).step(Phase.SAVING, context)
 
-    np.testing.assert_allclose(channel_total(outflow[11].outflow, Outflow.OUTFLOW_GOALS), 82.4)
+    np.testing.assert_allclose(channel_total(ledger.outflow, Outflow.OUTFLOW_GOALS), 82.4)
     np.testing.assert_allclose(
-        channel_total(reserve[11].surplus_saving, "spending_goal:savings_pot"), 515.0
+        channel_total(ledger.surplus_saving, "spending_goal:savings_pot"), 515.0
     )
 
 
@@ -251,14 +283,14 @@ def test_growth_settings_round_trip() -> None:
     """Check that growth settings load from a file and export unchanged."""
     raw = _raw()
     raw["spending"]["living_growth"] = {"mode": "linked", "driver": "cpi", "rate": 0.01}
-    job = raw["shared_events"][1]["config"]
+    job = raw["scenarios"][0]["events"][0]["config"]
     job["growth"] = {"mode": "fixed", "rate": 0.03, "variation_std": 0.01}
     job["bonus_variation"] = True
 
     loaded = event_household_from_mapping(raw, SCHEMA)
 
     assert loaded.household.spending.living_growth == GrowthSetting("linked", 0.01)
-    assert loaded.shared_events[1].config.growth == GrowthSetting("fixed", 0.03, "cpi", 0.01)
+    assert loaded.scenarios[0].events[0].config.growth == GrowthSetting("fixed", 0.03, "cpi", 0.01)
     assert event_household_from_mapping(event_household_to_mapping(loaded), SCHEMA) == loaded
 
 
@@ -280,10 +312,21 @@ def test_invalid_growth_settings_are_located(changes: dict[str, Any], key: str) 
     assert caught.value.key == f"spending.living_growth.{key}"
 
     invalid = replace(CPI, **changes)
-    for event_id in ("primary_job", "child_1", "gifts"):
+    for event_id in ("primary_job", "child_1"):
         with pytest.raises(ConfigError) as caught:
             replace(SCENARIO, events=(_event(event_id, growth=invalid),)).view(120)
         assert (caught.value.event_id, caught.value.key) == (event_id, f"config.growth.{key}")
+    items = tuple(
+        replace(item, growth=invalid) if item.id == "gifts" else item
+        for item in SCENARIO.household.spending.items
+    )
+    household = replace(
+        SCENARIO.household, spending=replace(SCENARIO.household.spending, items=items)
+    )
+    with pytest.raises(ConfigError) as caught:
+        check_starting_household(household, "household", SCENARIO.name)
+    gifts = next(i for i, item in enumerate(items) if item.id == "gifts")
+    assert caught.value.key == f"spending.items[{gifts}].growth.{key}"
 
 
 def test_engine_runs_with_growth_settings() -> None:

@@ -10,7 +10,7 @@ from types import MappingProxyType
 
 from household_planner.calendar import CalendarMonth
 from household_planner.config import MarketPriors
-from household_planner.events.housing import HOUSE_REPORTS, HousingPrimitive
+from household_planner.events.housing import HOUSE_REPORTS, NewHomePrimitive, budget_months
 from household_planner.events.scenario import ResolvedScenario
 from household_planner.result import SimulationResult
 
@@ -87,7 +87,7 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ("home_budget_3", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
     (
         "remortgage_payment_p50",
-        "Monthly mortgage payment after the first remortgage (in future pounds)",
+        "Monthly mortgage payment after the current home's first remortgage (in future pounds)",
         Basis.NOMINAL,
         Group.HOUSING,
     ),
@@ -99,7 +99,7 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ),
     (
         "ltv_within_threshold_pct",
-        "Chance loan-to-value is at or below {ltv:.2f}% at the first remortgage",
+        "Chance loan-to-value is at or below {ltv:.2f}% at the current home's first remortgage",
         Basis.PERCENTAGE,
         Group.RISKS,
     ),
@@ -119,7 +119,7 @@ class Output:
         basis: What the value measures.
         value: The engine's value, or `None` when the output is empty.
         check_month: Month of a house budget check, counted from 0 at the start of the
-            simulation, or `None` for other outputs and scenarios without housing.
+            simulation, or `None` for other outputs and scenarios without a New home event.
         check_date: The same check month as a calendar month, such as `Jan 2036`.
         threshold: The threshold of a chance: pounds for running low on cash and percent for
             loan-to-value, or `None` otherwise.
@@ -157,19 +157,18 @@ def month_label(month: CalendarMonth) -> str:
 
 def _housing_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
     """Return the absolute month of each housing output."""
-    for event in scenario.view(horizon).events:
-        if event.type == HousingPrimitive.type:
-            start = event.timing.start
-            remortgage = start + event.config.remortgage.offset_months
-            offsets = event.config.goal.report_offsets_months
-            months = {
-                key: start + offset for key, offset in zip(HOUSE_REPORTS, offsets, strict=True)
-            }
-            return months | {
-                "ltv_within_threshold_pct": remortgage,
-                "remortgage_payment_p50": remortgage,
-            }
-    return {}
+    months: dict[str, int] = {}
+    remortgage = scenario.household.mortgage.remortgage
+    if remortgage is not None:
+        months["ltv_within_threshold_pct"] = remortgage.fixed_until
+        months["remortgage_payment_p50"] = remortgage.fixed_until
+    view = scenario.view(horizon)
+    for event in view.events:
+        if event.type == NewHomePrimitive.type:
+            checks = budget_months(event, view)
+            months |= dict(zip(HOUSE_REPORTS, checks, strict=False))
+            break
+    return months
 
 
 def describe_outputs(

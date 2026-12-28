@@ -25,7 +25,7 @@ from household_planner.draws import DrawSource
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, RunContext, Timing
-from household_planner.events.job import IncomeCap, JobInstance
+from household_planner.events.job import JobInstance
 from household_planner.events.scenario import load_scenarios
 from household_planner.events.timeline import resolve_scenario
 from household_planner.fits import DataSource, FitError, SavedFit
@@ -358,7 +358,7 @@ def test_shared_macro_shock_does_not_move_fitted_returns() -> None:
 
 def _job(**changes: Any) -> EventConfig:
     event = next(e for e in SCENARIO.events if e.id == "primary_job")
-    config = replace(event.config, income_cap=IncomeCap(False, 0.0, None), **changes)
+    config = replace(event.config, **changes)
     return replace(event, config=config)
 
 
@@ -388,7 +388,7 @@ def test_rsus_follow_equity_and_the_exchange_rate() -> None:
     config = _job().config
 
     growth = np.prod([1 + m.returns[US] for m in history[:12]], axis=0)
-    rate = config.usd_to_gbp * history[11].usd_to_gbp / 0.75
+    rate = PRIORS.usd_to_gbp * history[11].usd_to_gbp / 0.75
     grant = config.rsu_total_usd / config.rsu_vest_years
     np.testing.assert_allclose(values[12], grant * growth * rate)
     assert not values[11].any()
@@ -401,7 +401,7 @@ def test_later_jobs_grant_rsus_at_their_start() -> None:
     config = event.config
 
     grant = config.rsu_total_usd / config.rsu_vest_years
-    np.testing.assert_allclose(values[18], grant * config.usd_to_gbp * np.exp(0.05))
+    np.testing.assert_allclose(values[18], grant * PRIORS.usd_to_gbp * np.exp(0.05))
 
 
 def test_company_variation_widens_rsus() -> None:
@@ -409,7 +409,7 @@ def test_company_variation_widens_rsus() -> None:
     n_paths = 20_000
     values = _rsus(_job(rsu_company_std=0.3), _steady(), months=13, n_paths=n_paths)
     config = _job().config
-    base = config.rsu_total_usd / config.rsu_vest_years * config.usd_to_gbp * np.exp(0.05)
+    base = config.rsu_total_usd / config.rsu_vest_years * PRIORS.usd_to_gbp * np.exp(0.05)
 
     assert np.log(values[12] / base).std() == pytest.approx(0.3, rel=0.03)
 
@@ -528,7 +528,7 @@ def test_mixes_round_trip() -> None:
         {"index": BOND_INDEX, "weight": 0.3, "hedged": True},
     ]
     raw["members"][0]["pension_mix"] = [{"index": WORLD, "weight": 1.0}]
-    job = raw["shared_events"][1]["config"]
+    job = raw["scenarios"][0]["events"][0]["config"]
     job["rsu_index"] = US
     job["rsu_company_std"] = 0.2
 
@@ -539,7 +539,7 @@ def test_mixes_round_trip() -> None:
         Holding(BOND_INDEX, 0.3, hedged=True),
     )
     assert loaded.household.members[0].pension_mix == (Holding(WORLD, 1.0),)
-    assert loaded.shared_events[1].config.rsu_company_std == 0.2
+    assert loaded.scenarios[0].events[0].config.rsu_company_std == 0.2
     assert event_household_from_mapping(event_household_to_mapping(loaded), SCHEMA) == loaded
 
 

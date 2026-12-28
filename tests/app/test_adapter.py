@@ -19,7 +19,7 @@ from household_planner.config import (
     ConfigSet,
 )
 from household_planner.engine import run_simulation
-from household_planner.events.base import Timing, TimingReference
+from household_planner.events.base import Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.result import OUTPUT_BASIS, SimulationResult
 
@@ -74,6 +74,26 @@ def test_load_inputs_rejects_missing_folder(tmp_path: Path) -> None:
     """Check that a missing folder raises a clear error."""
     with pytest.raises(ConfigError, match="config folder not found"):
         load_inputs(tmp_path / "missing")
+
+
+def test_load_inputs_rejects_an_earlier_config(tmp_path: Path) -> None:
+    """Check that an earlier config names the conversion command."""
+    import yaml
+
+    from household_planner.config import load_market_priors
+    from household_planner.config_io import market_priors_to_mapping
+    from household_planner.config_migration import CONVERT_COMMAND
+    from tests.test_config_migration import _earlier
+
+    (tmp_path / "household.yaml").write_text(yaml.safe_dump(_earlier()), encoding="utf-8")
+    market = market_priors_to_mapping(
+        load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    )
+    del market["usd_to_gbp"]
+    (tmp_path / "market.yaml").write_text(yaml.safe_dump(market), encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=CONVERT_COMMAND):
+        load_inputs(tmp_path)
 
 
 def test_results_equal_engine(config: ConfigSet) -> None:
@@ -149,16 +169,19 @@ def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:
 
     assert (
         outputs["ltv_within_threshold_pct"].label
-        == "Chance loan-to-value is at or below 75.00% at the first remortgage"
+        == "Chance loan-to-value is at or below 75.00% at the current home's first remortgage"
     )
 
 
 def test_house_budgets_use_check_months(config: ConfigSet) -> None:
     """Check that house budgets are labeled by their resolved check months."""
     household = config.household
-    start = TimingReference("child_1", "start", -6)
     events = tuple(
-        replace(event, timing=Timing(start, None)) if event.type == "housing" else event
+        replace(
+            event, timing=Timing(114, None), config=replace(event.config, earlier_checks=(78, 90))
+        )
+        if event.type == "new_home"
+        else event
         for event in household.shared_events
     )
 
@@ -169,14 +192,16 @@ def test_house_budgets_use_check_months(config: ConfigSet) -> None:
 
 
 def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
-    """Check that a scenario without housing has empty housing outputs."""
+    """Check that a scenario without New home has empty budget outputs."""
     household = config.household
     scenario = replace(household.scenarios[0], remove_events=("home",))
 
     outputs = _run_first(replace(config, household=replace(household, scenarios=(scenario,))))
 
-    for key, output in outputs.items():
-        assert (output.value is None) == (key in HOUSING), key
+    budgets = ("home_budget_1", "home_budget_2", "home_budget_3")
+    for key in budgets:
+        assert outputs[key].value is None, key
+    assert outputs["remortgage_payment_p50"].value is not None
     assert outputs["home_budget_1"].label == "Next-home budget (check 1)"
     assert outputs["home_budget_1"].check_month is None
 

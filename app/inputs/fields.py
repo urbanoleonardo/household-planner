@@ -5,16 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from enum import StrEnum
-from typing import Any, cast
+from types import NoneType, UnionType
+from typing import Any, Union, cast, get_args, get_origin, get_type_hints
 
 from household_planner import config
 from household_planner.events.base import EventConfig, Timing
-from household_planner.events.child import ChildConfig, ParentalLeave
-from household_planner.events.country import CountryConfig
-from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
-from household_planner.events.job import IncomeCap, JobConfig
-from household_planner.events.spending_goal import SpendingGoalConfig
-from household_planner.jurisdictions import JURISDICTIONS
+from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
+from household_planner.events.housing import NewHomeConfig
+from household_planner.events.job import DEPENDENTS, JobConfig
+from household_planner.jurisdictions import COUNTRY_NAMES
 
 
 class Kind(StrEnum):
@@ -52,6 +51,7 @@ class FieldDef:
         readonly: Whether the field is shown without editing.
         subgroup: A collapsed group inside `group` that holds the field.
         variation: Whether the field is a standard deviation.
+        optional: Whether the field may be left empty and stored as `null`.
     """
 
     label: str
@@ -67,6 +67,7 @@ class FieldDef:
     readonly: bool = False
     subgroup: str = ""
     variation: bool = False
+    optional: bool = False
 
     def item_label(self, index: int) -> str:
         """Return the label of one entry of a tuple field."""
@@ -119,8 +120,8 @@ def _age(label: str) -> FieldDef:
     return FieldDef(label, Kind.AGE, "months old", low=0)
 
 
-def _yearly(label: str) -> FieldDef:
-    return FieldDef(label, Kind.MONTH_OF_YEAR, "month of each year", low=0, high=11)
+def _yearly(label: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.MONTH_OF_YEAR, "month of each year", low=0, high=11, **kw)
 
 
 def _switch(label: str, **kw: Any) -> FieldDef:
@@ -156,6 +157,18 @@ def _original_pay(job: JobConfig) -> bool:
     return _full(job) and job.growth is None
 
 
+def _has_growth(job: JobConfig) -> bool:
+    return _original_pay(job) and job.salary_growth_mean is not None
+
+
+def _has_bonus(job: JobConfig) -> bool:
+    return job.bonus_target_pct is not None
+
+
+def _has_rsu(job: JobConfig) -> bool:
+    return _full(job) and job.rsu_total_usd is not None
+
+
 def bonus_varies(job: JobConfig) -> bool:
     """Return whether a job's bonus varies from year to year."""
     return job.growth is None if job.bonus_variation is None else job.bonus_variation
@@ -171,11 +184,17 @@ def _bonus_choice(job: JobConfig) -> bool:
 
 _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     config.StartingHousehold: {
-        "Members": {"members": _section("Members", items=("Member {n}",))},
-        "Starting balances": {"starting_balances": _section("Starting balances")},
+        "Country": {"country": _choice("Country", COUNTRY_NAMES)},
+        "People and current jobs": {
+            "members": _section("People and current jobs", items=("Person {n}",))
+        },
+        "Current home and mortgage": {"mortgage": _section("Current home and mortgage")},
         "Monthly spending": {"spending": _section("Monthly spending")},
-        "Mortgage": {"mortgage": _section("Mortgage")},
-        "Emergency fund": {"emergency_fund": _section("Emergency fund")},
+        "Emergency fund and savings pots": {
+            "emergency_fund": _section("Emergency fund"),
+            "savings_pots": _section("Savings pots", items=("Savings pot {n}",)),
+        },
+        "Starting balances": {"starting_balances": _section("Starting balances")},
         "Estate charge": {"estate_charge": _section("Estate charge")},
     },
     config.MemberConfig: {
@@ -184,6 +203,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "name": FieldDef("Name", Kind.TEXT, "text"),
             "pension_gbp": _money("Pension balance"),
             "pension_mix": _section("Pension investments", items=("Holding {n}",)),
+            "current_job": _section("Current job"),
         }
     },
     config.LiquidBalances: {
@@ -229,6 +249,27 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "shock_min_gbp": _money("Smallest one-off cost", subgroup=SURPRISES),
             "shock_max_gbp": _money("Largest one-off cost", subgroup=SURPRISES),
             "shock_growth": _section("One-off cost growth", subgroup=SURPRISES),
+            "items": _section("Spending items", items=("Spending item {n}",)),
+        }
+    },
+    config.SpendingItem: {
+        "": {
+            "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
+            "name": FieldDef("Name", Kind.TEXT, "text"),
+            "monthly_gbp": _monthly("Monthly amount"),
+            "growth": _section("Growth"),
+            "end": _month("Stops", low=1),
+        }
+    },
+    config.SavingsPot: {
+        "": {
+            "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
+            "name": FieldDef("Name", Kind.TEXT, "text"),
+            "monthly_gbp": _monthly("Monthly amount"),
+            "target_gbp": _money("Target balance"),
+            "start": _month("Starts", low=0),
+            "end": _month("Stops", low=1),
+            "growth": _section("Growth"),
         }
     },
     config.LoanConfig: {
@@ -249,6 +290,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
                     "flat": "Flat",
                 },
             ),
+            "remortgage": _section("Remortgage"),
         }
     },
     config.EmergencyFundConfig: {
@@ -327,6 +369,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
                 "RSU value variation", "× grant", low=0, variation=True
             ),
             "rsu_value_multiplier_bounds": _factor("RSU value limit", "× grant", items=_BOUNDS),
+            "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0),
             "fixed_bills_cpi_multiplier": _factor("Bill growth", "× CPI"),
             "weeks_per_month": _factor("Weeks in a month", "weeks", above=0),
         },
@@ -341,60 +384,59 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "": {"config": _section("Settings")},
     },
     Timing: {"": {"start": _month("Starts", low=0), "end": _month("Ends", above=0)}},
-    CountryConfig: {
-        "Country rules": {
-            "jurisdiction": _choice("Country", {key: key.upper() for key in JURISDICTIONS})
-        }
-    },
     JobConfig: {
-        "Pay": {
+        "Job": {
             "member": _MEMBER,
             "base_salary_gbp": _money("Base salary", "£ per year"),
+            "growth": _section("Yearly growth"),
             "salary_growth_mean": _rate("Salary growth", visible=_original_pay),
-            "salary_growth_std": _spread("Salary growth variation", visible=_original_pay),
-            "growth": _section("Pay growth"),
         },
-        "Bonus": {
-            "bonus_target_pct": _rate("Target bonus", "% of salary", low=0),
-            "bonus_variation": _switch("Vary the bonus each year", visible=_bonus_choice),
-            "bonus_std": _spread("Bonus variation", "% of salary", visible=bonus_varies),
-            "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0),
-            "bonus_month_of_year": _yearly("Bonus paid in"),
-            "bonus_net_share": _share(
-                "Bonus kept after tax", "% of bonus", visible=lambda j: not _full(j)
-            ),
-        },
-        "Pension": {
-            "employee_pension_pct": _share("Employee contribution"),
-            "employer_pension_pct": _share("Employer contribution"),
-            "salary_sacrifice": _switch("Salary sacrifice"),
-        },
-        "Income cap": {"income_cap": _section("Income cap", visible=_full)},
-        "Parental leave": {"paid_parental_leave_weeks": _count("Fully paid leave", "weeks")},
         "Share awards (RSUs)": {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),
-            "rsu_vest_years": _count("Vesting period", "years", visible=_full),
-            "rsu_cliff_months": _count("Time before first vesting", visible=_full),
-            "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0, visible=_full),
+            "rsu_vest_years": _count("Vesting period", "years", visible=_has_rsu),
+            "rsu_cliff_months": _count("Time before first vesting", visible=_has_rsu),
             "rsu_index": _choice(
                 "RSU market index",
                 {
                     "equity_us_large_cap": "US large-cap equity",
                     "equity_developed": "Developed-market equity",
                 },
-                visible=_full,
+                visible=_has_rsu,
             ),
-            "rsu_company_std": _spread("Company-specific RSU variation", visible=_full),
+            "rsu_company_std": _spread("Company-specific RSU variation", visible=_has_rsu),
         },
-        "Advanced": {
+        "Annual bonus": {
+            "bonus_target_pct": _rate("Share of salary", "% of salary", low=0),
+            "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0, visible=_has_bonus),
+            "bonus_month_of_year": _yearly("Paid in", visible=_has_bonus),
+        },
+        "More details": {
+            "employee_pension_pct": _share("Employee contribution"),
+            "employer_pension_pct": _share("Employer contribution"),
+            "salary_sacrifice": _switch("Salary sacrifice"),
+            "paid_parental_leave_weeks": _count("Fully paid parental leave", "weeks"),
+            "salary_growth_std": _spread("Salary growth variation", visible=_has_growth),
+            "bonus_variation": _switch("Vary the bonus each year", visible=_bonus_choice),
+            "bonus_std": _spread(
+                "Bonus variation",
+                "% of salary",
+                visible=lambda j: _has_bonus(j) and bonus_varies(j),
+            ),
             "pay_rules": _choice(
                 "Pay rules",
                 {
                     "full": "Salary growth, bonus, and RSUs",
                     "flat_salary": "Flat salary (no growth or RSUs)",
                 },
-            )
+            ),
+            "bonus_net_share": _share(
+                "Bonus kept after tax", "% of bonus", visible=lambda j: not _full(j)
+            ),
         },
+    },
+    config.CurrentJob: {
+        "": {"config": _section("Job")},
+        "Job": {"end": _month("Leaves this job", low=1, optional=True)},
     },
     config.GrowthSetting: {
         "": {
@@ -410,9 +452,10 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     },
     IncomeCap: {
         "": {
-            "enabled": _switch("Hold income at a cap with extra pension payments"),
-            "cap_gbp": _money("Annual income cap", "£ per year", visible=lambda cap: cap.enabled),
-            "end": _month("Cap stops", visible=lambda cap: cap.enabled),
+            "member": _MEMBER,
+            "cap_gbp": _money("Yearly income cap", "£ per year"),
+            "start": _month("Cap starts", low=0),
+            "end": _month("Cap stops"),
         }
     },
     ChildConfig: {
@@ -429,6 +472,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "childcare_support_monthly_gbp": _monthly(
                 "Childcare support while an income cap applies"
             ),
+            "income_caps": _section("Income caps", items=("Income cap {n}",)),
         },
         "Later costs and savings": {
             "after_childcare_monthly_gbp": _monthly("Costs after childcare"),
@@ -443,27 +487,12 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "unpaid_monthly_pay_gbp": _monthly("Take-home pay after fully paid leave"),
         }
     },
-    SpendingGoalConfig: {
-        "Amount": {
-            "kind": _choice(
-                "How the money is used",
-                {"outflow": "Spent each month", "reserve": "Saved toward a target"},
-            ),
-            "monthly_gbp": _monthly("Monthly amount"),
-            "target_gbp": _money("Target balance", visible=lambda g: g.kind == "reserve"),
-            "growth": _section("Growth"),
-        }
-    },
-    HousingConfig: {
-        "Remortgage": {"remortgage": _section("Remortgage")},
-        "Future home budget": {"goal": _section("Future home budget")},
-    },
-    RemortgageConfig: {
+    config.RemortgageConfig: {
         "": {
-            "offset_months": _offset("First remortgage"),
+            "fixed_until": _month("Current fixed rate ends"),
             "ltv_pot_monthly_gbp": _monthly("Monthly saving toward the remortgage paydown"),
             "target_ltv": _share("Target loan-to-value", "% of home value"),
-            "interval_months": _count("Refinance every", above=0),
+            "interval_months": _count("Later fixed rates last", above=0),
             "ltv_mode": _choice(
                 "Lump-sum paydown",
                 {
@@ -476,14 +505,18 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             ),
         }
     },
-    HousingGoalConfig: {
-        "": {
+    NewHomeConfig: {
+        "Mortgage": {
             "max_monthly_mortgage_gbp": _monthly("Highest monthly payment for the next home"),
             "mortgage_term_months": _count("New mortgage term", above=0),
-            "contingency_gbp": _money("Extra savings kept aside"),
+        },
+        "Moving costs": {
             "move_fees_gbp": _money("Moving fees"),
-            "report_offsets_months": _offset("Budget check", items=("{n}",)),
-        }
+            "contingency_gbp": _money("Extra savings kept aside"),
+        },
+        "Budget checks": {
+            "earlier_checks": _month("Earlier budget check", items=("{n}",)),
+        },
     },
 }
 
@@ -497,31 +530,57 @@ FIELDS: Mapping[type, Mapping[str, FieldDef]] = {
 }
 """The definition of each known field, by config dataclass and field name."""
 
-COLLAPSED_GROUPS = frozenset({"Estate charge", "Share awards (RSUs)", "Advanced", SURPRISES})
+COLLAPSED_GROUPS = frozenset(
+    {
+        "Current home and mortgage",
+        "Monthly spending",
+        "Emergency fund and savings pots",
+        "Starting balances",
+        "Estate charge",
+        "Share awards (RSUs)",
+        "More details",
+        "Budget checks",
+        SURPRISES,
+    }
+)
 """Groups that start collapsed."""
+
+SETUP_ORDER = (
+    "Country",
+    "People and current jobs",
+    "Current home and mortgage",
+    "Monthly spending",
+    "Emergency fund and savings pots",
+    "Starting balances",
+    "Estate charge",
+)
+"""Starting setup sections, in display order."""
 
 OTHER_GROUP = "Other settings"
 
 HIDDEN_VALUES: Mapping[tuple[type, str | int], Any] = {
-    (SpendingGoalConfig, "target_gbp"): 0.0,
     (JobConfig, "rsu_total_usd"): 0.0,
-    (IncomeCap, "enabled"): False,
 }
 """Values the engine requires of fields while they do not apply."""
 
 END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
 """Month fields that mark the first inactive month and may stay open."""
 
+EVENT_LABELS: Mapping[str, str] = {
+    "job": "New job",
+    "child": "Child",
+    "new_home": "New home",
+}
+"""Display names of the event types on the timeline and in Add event."""
+
 EVENT_TYPES: Mapping[str, str] = {
-    "job": "One person's employment: pay, bonus, pension, and income cap.",
-    "child": "Birth, parental leave, childcare, and child savings.",
-    "spending_goal": "A monthly amount spent on a goal or saved toward a target.",
-    "housing": "Remortgaging and the budget for a future home.",
-    "country": "The tax and pension rules in force.",
+    "job": "Replaces one person's job from its start month.",
+    "child": "Birth, parental leave, childcare, income caps, and child savings.",
+    "new_home": "The budget for a planned new home.",
 }
 """Descriptions of the event types offered by Add event, in display order."""
 
-SINGLE_EVENT_TYPES = frozenset({"housing"})
+SINGLE_EVENT_TYPES = frozenset({"new_home"})
 """Event types a scenario can hold only once."""
 
 MILESTONE_LABELS: Mapping[str, str] = {
@@ -530,7 +589,6 @@ MILESTONE_LABELS: Mapping[str, str] = {
     "childcare_start": "Childcare starts",
     "childcare_end": "Childcare ends",
     "savings_start": "Savings start",
-    "remortgage": "First remortgage",
 }
 """Labels of event milestones."""
 
@@ -552,6 +610,11 @@ _SUFFIXES: tuple[tuple[str, Kind, str], ...] = (
     ("_years", Kind.NUMBER, "years"),
     ("_weeks", Kind.NUMBER, "weeks"),
 )
+
+
+def event_label(kind: str) -> str:
+    """Return the display name of an event type."""
+    return EVENT_LABELS.get(kind, readable(kind))
 
 
 def readable(name: str) -> str:
@@ -578,14 +641,72 @@ def _fallback(name: str, value: Any) -> FieldDef:
     return FieldDef(readable(name), Kind.SECTION, "")
 
 
+def _hint_allows_none(owner: Any, name: str) -> bool:
+    """Return whether a field's type includes `None`."""
+    try:
+        hint = get_type_hints(type(owner)).get(name)
+    except (NameError, TypeError, AttributeError):
+        hint = None
+    if hint is None:
+        item = next((field for field in fields(owner) if field.name == name), None)
+        return bool(item is not None and config.is_optional(item))
+    origin = get_origin(hint)
+    return origin in (Union, UnionType) and NoneType in get_args(hint)
+
+
 def field_def(owner: Any, name: str) -> FieldDef:
     """Return the definition of a field of a config object, or a readable fallback."""
     known = FIELDS.get(type(owner), {}).get(name)
     if known is None:
-        return _fallback(name, getattr(owner, name))
+        known = _fallback(name, getattr(owner, name))
     if isinstance(owner, config.GrowthSetting) and name == "rate" and owner.mode == "linked":
-        return replace(known, label=MARGIN_LABEL)
+        known = replace(known, label=MARGIN_LABEL)
+    if (type(owner), name) in END_FIELDS:
+        return known
+    if not known.optional and _hint_allows_none(owner, name):
+        known = replace(known, optional=True)
     return known
+
+
+def job_dependent_required(owner: Any, name: str) -> bool:
+    """Return whether a job dependent is required because its main field is filled."""
+    if not isinstance(owner, JobConfig):
+        return False
+    for main, dependents in DEPENDENTS.items():
+        if name in dependents:
+            return getattr(owner, main) is not None
+    return False
+
+
+_UNSHOWN = frozenset(
+    {
+        (config.MemberConfig, "current_job"),
+        (config.SpendingItem, "id"),
+        (config.SavingsPot, "id"),
+    }
+)
+"""Fields that have no form control yet."""
+
+
+_DEDICATED_OPTIONAL = frozenset(
+    {
+        (config.SpendingConfig, "living_growth"),
+        (config.SpendingConfig, "fixed_bills_growth"),
+        (config.SpendingConfig, "discretionary_growth"),
+        (config.SpendingConfig, "shock_growth"),
+        (config.MemberConfig, "pension_mix"),
+        (config.LiquidBalances, "isa_mix"),
+        (config.LoanConfig, "area"),
+        (config.LoanConfig, "property_type"),
+        (config.SavingsPot, "growth"),
+        (ChildConfig, "growth"),
+        (JobConfig, "growth"),
+        (JobConfig, "bonus_variation"),
+        (JobConfig, "rsu_index"),
+        (JobConfig, "rsu_company_std"),
+    }
+)
+"""Optional fields that keep their existing on/off controls while empty."""
 
 
 def field_names(owner: Any) -> tuple[str, ...]:
@@ -593,10 +714,28 @@ def field_names(owner: Any) -> tuple[str, ...]:
     names = [
         f.name
         for f in fields(owner)
-        if not (config.is_optional(f) and getattr(owner, f.name) is None)
+        if (type(owner), f.name) not in _UNSHOWN
+        and not (getattr(owner, f.name) is None and (type(owner), f.name) in _DEDICATED_OPTIONAL)
     ]
     known = [name for name in FIELDS.get(type(owner), {}) if name in names]
     return (*known, *(name for name in names if name not in known))
+
+
+JOB_DEPENDENTS = DEPENDENTS
+"""Job settings that appear once their main optional field is filled."""
+
+
+def dependent_defaults(job: JobConfig, main: str) -> dict[str, Any]:
+    """Return values for job settings that become required with `main`."""
+    if main == "salary_growth_mean":
+        return {"salary_growth_std": 0.0}
+    if main == "bonus_target_pct":
+        target = job.bonus_target_pct or 0.0
+        return {"bonus_std": 0.0, "bonus_max_pct": target, "bonus_month_of_year": 0}
+    if main == "rsu_total_usd":
+        years = 1 if not job.rsu_total_usd else 4
+        return {"rsu_vest_years": years, "rsu_cliff_months": 0}
+    return {}
 
 
 def is_visible(definition: FieldDef, owner: Any) -> bool:
@@ -620,6 +759,8 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (config.SpendingConfig, "fixed_bills_monthly_gbp"): ("cpi", "fixed_bills_growth", ""),
     (config.SpendingConfig, "discretionary_monthly_gbp"): ("cpi", "discretionary_growth", ""),
     (config.SpendingConfig, "shock_annual_probability"): ("", "shock_growth", "One-off costs"),
+    (config.SpendingItem, "monthly_gbp"): ("", "growth", ""),
+    (config.SavingsPot, "monthly_gbp"): ("", "growth", ""),
     (config.EmergencyFundConfig, "initial_target_gbp"): ("cpi", "", ""),
     (config.EmergencyFundConfig, "later_target_gbp"): ("cpi", "", ""),
     (config.EstateChargeSettings, "index_type"): ("", "", "Estate charge (currently off)"),
@@ -627,10 +768,13 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (ChildConfig, "childcare_late_monthly_gbp"): ("cpi", "growth", "Later childcare fee"),
     (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),
     (JobConfig, "base_salary_gbp"): ("", "growth", ""),
-    (SpendingGoalConfig, "monthly_gbp"): ("", "growth", ""),
     (config.LoanConfig, "purchase_price_gbp"): ("housing", "", "Home value (Purchase price)"),
-    (RemortgageConfig, "interval_months"): ("mortgage", "", "Remortgage rate (Refinance every)"),
-    (RemortgageConfig, "ltv_pot_monthly_gbp"): (
+    (config.RemortgageConfig, "interval_months"): (
+        "mortgage",
+        "",
+        "Remortgage rate (Refinance every)",
+    ),
+    (config.RemortgageConfig, "ltv_pot_monthly_gbp"): (
         "savings",
         "",
         "Monthly saving toward the remortgage paydown",

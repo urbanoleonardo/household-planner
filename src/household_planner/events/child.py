@@ -18,13 +18,15 @@ from household_planner.draws import DrawSource
 from household_planner.events.base import (
     Claim,
     EventConfig,
+    Month,
     MonthContext,
     Phase,
     ResolvedEvent,
+    ResolvedIncomeCap,
     RunContext,
     ScenarioView,
 )
-from household_planner.events.job import INCOME_CAP_ACTIVE, PARENTAL_LEAVE, LeaveFact
+from household_planner.events.job import INCOME_CAP_ACTIVE, PARENTAL_LEAVE, JobConfig, LeaveFact
 from household_planner.growth import spending_index
 from household_planner.ledger import Growth, HouseholdState, Outflow, entries_total
 
@@ -50,6 +52,23 @@ class ParentalLeave:
 
 
 @dataclass(frozen=True)
+class IncomeCap:
+    """An income cap held by extra pension contributions in whichever job a member holds.
+
+    Attributes:
+        member: Id of the member whose income is capped.
+        cap_gbp: Annual income cap.
+        start: First month the cap applies. It may fall before the child's birth.
+        end: First month the cap no longer applies, or `None` to keep it through the horizon.
+    """
+
+    member: str
+    cap_gbp: float
+    start: Month
+    end: Month | None
+
+
+@dataclass(frozen=True)
 class ChildConfig:
     """Settings of a `child` event. Ages are months from birth.
 
@@ -63,6 +82,7 @@ class ChildConfig:
     childcare_late_monthly_gbp: float
     childcare_fee_change_age_months: int
     childcare_support_monthly_gbp: float
+    income_caps: tuple[IncomeCap, ...]
     after_childcare_monthly_gbp: float
     savings_start_age_months: int
     savings_monthly_gbp: float
@@ -130,6 +150,37 @@ class ChildInstance:
             ledger.add_transfer(self._account, config.savings_monthly_gbp)
 
 
+def _check_income_caps(event: ResolvedEvent[ChildConfig], scenario: ScenarioView) -> None:
+    """Check a child's income caps against the scenario's other caps and jobs."""
+    for i, cap in enumerate(event.config.income_caps):
+        key = f"config.income_caps[{i}]"
+        check_event_values(cap, {"cap_gbp": NON_NEGATIVE}, scenario.name, event.id, key)
+        if cap.member not in scenario.members:
+            raise scenario.error(event.id, f"{key}.member", f"unknown member '{cap.member}'.")
+    for position, cap in enumerate(scenario.income_caps):
+        if cap.event_id != event.id:
+            continue
+        for other in scenario.income_caps[:position]:
+            if other.member == cap.member and cap.overlaps(other.start, other.end):
+                raise scenario.error(
+                    event.id,
+                    f"{cap.key}.start",
+                    f"overlaps {other.key} of event '{other.event_id}' for the same member.",
+                )
+        for job in scenario.events:
+            if (
+                isinstance(job.config, JobConfig)
+                and job.config.member == cap.member
+                and job.config.pay_rules == "flat_salary"
+                and cap.overlaps(job.timing.start, job.timing.end)
+            ):
+                raise scenario.error(
+                    event.id,
+                    f"{cap.key}.member",
+                    f"cannot cap income while event '{job.id}' uses flat_salary.",
+                )
+
+
 class ChildPrimitive:
     """A child born at the event's start."""
 
@@ -152,8 +203,28 @@ class ChildPrimitive:
             Claim(f"leave:{leave.member}", 0, leave.months) for leave in event.config.parental_leave
         )
 
+    def income_caps(
+        self, event: ResolvedEvent[ChildConfig], scenario: ScenarioView
+    ) -> tuple[ResolvedIncomeCap, ...]:
+        """Resolve the months of the child's income caps."""
+        found = []
+        for i, cap in enumerate(event.config.income_caps):
+            key = f"config.income_caps[{i}]"
+            start = scenario.resolve_month(cap.start, event.id, f"{key}.start")
+            end = (
+                None if cap.end is None else scenario.resolve_month(cap.end, event.id, f"{key}.end")
+            )
+            if start < 0:
+                raise scenario.error(event.id, f"{key}.start", f"month {start} is before month 0.")
+            if end is not None and end <= start:
+                raise scenario.error(
+                    event.id, f"{key}.end", f"month {end} must be after the start month {start}."
+                )
+            found.append(ResolvedIncomeCap(event.id, key, cap.member, cap.cap_gbp, start, end))
+        return tuple(found)
+
     def validate(self, event: ResolvedEvent[ChildConfig], scenario: ScenarioView) -> None:
-        """Check the ages, amounts, and members on leave."""
+        """Check the ages, amounts, members on leave, and income caps."""
         config = event.config
         amounts = {f.name: NON_NEGATIVE for f in fields(config) if f.name.endswith("_gbp")}
         check_event_values(config, amounts, scenario.name, event.id)
@@ -181,6 +252,7 @@ class ChildPrimitive:
                     f"config.parental_leave[{i}].member",
                     f"unknown member '{leave.member}'.",
                 )
+        _check_income_caps(event, scenario)
 
     def bind(self, event: ResolvedEvent[ChildConfig], run: RunContext) -> ChildInstance:
         """Declare the child's savings account."""

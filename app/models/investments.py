@@ -108,8 +108,8 @@ def _fixed_bonds(config: ConfigSet) -> str:
 def _fixed_fx(config: ConfigSet) -> str:
     del config
     return (
-        "Without a saved fit, the exchange rate stays unchanged. Each job's share awards "
-        "(RSUs) use that job's own pounds per US dollar."
+        "Without a saved fit, the exchange rate stays unchanged. Every job's share awards "
+        "(RSUs) use the pounds per US dollar in Market assumptions."
     )
 
 
@@ -517,12 +517,12 @@ def investment_users(config: ConfigSet, driver: str) -> list[InputLink]:
                     path = ("config", "savings_monthly_gbp")
                     found.append(InputLink(label, driver, scope, event.id, form, path))
             elif isinstance(settings, JobConfig):
-                if settings.pay_rules != "full" or settings.rsu_total_usd <= 0:
+                if settings.pay_rules != "full" or not settings.rsu_total_usd:
                     continue
                 index = settings.rsu_index or DEFAULT_INDEX
                 if driver not in (index, USD_GBP):
                     continue
-                field = "usd_to_gbp" if driver == USD_GBP else "rsu_total_usd"
+                field = "rsu_total_usd"
                 if driver == index and settings.rsu_index:
                     field = "rsu_index"
                 default = "" if settings.rsu_index or driver == USD_GBP else ", default index"

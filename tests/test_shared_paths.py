@@ -83,9 +83,13 @@ def _with(
 def _both_full() -> ResolvedScenario:
     """Return a scenario in which both members' jobs use every job draw."""
     scenario = SCENARIOS[0]
-    partner = _event(scenario, "partner_job")
     config = dataclasses.replace(_event(scenario, "primary_job").config, member="partner")
-    return _with(scenario, "partner_job", dataclasses.replace(partner, config=config))
+    primary, partner = scenario.household.members
+    partner = dataclasses.replace(
+        partner, current_job=dataclasses.replace(partner.current_job, config=config)
+    )
+    household = dataclasses.replace(scenario.household, members=(primary, partner))
+    return dataclasses.replace(scenario, household=household)
 
 
 def _assert_same(first: dict[Key, _Draw], second: dict[Key, _Draw]) -> None:
@@ -122,7 +126,7 @@ def test_different_events_share_market_and_spending_draws(record: Any) -> None:
     """Check that scenarios with different events get the same market and spending draws."""
     scenario = SCENARIOS[0]
     reduced = dataclasses.replace(
-        scenario, events=tuple(e for e in scenario.events if e.type in ("country", "child"))
+        scenario, events=tuple(e for e in scenario.events if e.type == "child")
     )
     full, fewer = record(scenario), record(reduced)
 
@@ -161,7 +165,7 @@ def test_job_and_housing_draws_ignore_event_ids(record: Any) -> None:
     renamed = dataclasses.replace(
         scenario,
         events=tuple(
-            dataclasses.replace(e, id=f"new_{e.id}") if e.type in ("job", "housing") else e
+            dataclasses.replace(e, id=f"new_{e.id}") if e.type in ("job", "new_home") else e
             for e in scenario.events
         ),
     )

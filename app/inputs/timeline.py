@@ -10,12 +10,14 @@ from nicegui import ui
 
 from app.inputs import editor
 from app.inputs import events as event_actions
-from app.inputs.fields import readable
+from app.inputs.fields import event_label
 from app.inputs.form import month_label
 from app.style import box, text
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar
 from household_planner.config import ConfigError, EventHousehold
-from household_planner.events.base import ResolvedEvent
+from household_planner.events.base import ResolvedEvent, ResolvedTiming
+from household_planner.events.child import ChildConfig
+from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -23,16 +25,13 @@ if TYPE_CHECKING:
 SHARED = "Shared"
 OWN = "This scenario"
 CHANGED = "Changed here"
-COUNTRY = "country"
 _AXIS_YEARS = (1, 2, 5, 10, 20)
 _AXIS_LABELS = 5
 
 ICONS = {
     "job": "work",
     "child": "child_care",
-    "spending_goal": "savings",
-    "housing": "home",
-    COUNTRY: "public",
+    "new_home": "home",
 }
 """The icon of each event type."""
 
@@ -98,7 +97,7 @@ def timeline_rows(
 
     Returns:
         The scenario's own events, then changed shared events, then shared events, each by
-        start month, and country last.
+        start month.
 
     Raises:
         ConfigError: If the events or their timing cannot be resolved.
@@ -115,15 +114,38 @@ def timeline_rows(
             badge = SHARED
         else:
             badge = CHANGED if event.id in shared else OWN
-        rows.append(TimelineRow(event, badge))
+        rows.append(TimelineRow(_replaced_job(event, resolved.events), badge))
     rows.sort(
         key=lambda row: (
-            row.event.type == COUNTRY,
             (OWN, CHANGED, SHARED).index(row.badge),
             row.event.timing.start,
         )
     )
     return tuple(rows)
+
+
+def _replaced_job(
+    event: ResolvedEvent[Any], events: tuple[ResolvedEvent[Any], ...]
+) -> ResolvedEvent[Any]:
+    """End a New job's timeline bar when the same person's next job starts."""
+    if event.type != "job" or not isinstance(event.config, JobConfig):
+        return event
+    later = [
+        other.timing.start
+        for other in events
+        if other.type == "job"
+        and isinstance(other.config, JobConfig)
+        and other.config.member == event.config.member
+        and other.timing.start > event.timing.start
+    ]
+    if not later:
+        return event
+    stop = min(later)
+    end = event.timing.end
+    if end is not None and end <= stop:
+        return event
+    timing = ResolvedTiming(event.timing.start, stop, event.timing.milestones)
+    return ResolvedEvent(event.id, event.type, event.name, timing, event.config)
 
 
 def _money(value: float) -> str:
@@ -137,30 +159,27 @@ def summary(
     c = event.config
     match event.type:
         case "job":
-            parts = [members.get(c.member, c.member), f"{_money(c.base_salary_gbp)}/yr"]
-            if c.income_cap.enabled:
-                parts.append(f"cap {_money(c.income_cap.cap_gbp)}")
-            return " · ".join(parts)
+            return f"{members.get(c.member, c.member)} · {_money(c.base_salary_gbp)} a year"
         case "child":
             early, late = (
                 _money(c.childcare_early_monthly_gbp),
                 _money(c.childcare_late_monthly_gbp),
             )
-            return f"Childcare {early} to {late}/mo"
-        case "spending_goal":
-            if c.kind == "reserve":
-                return f"Save up to {_money(c.monthly_gbp)}/mo to {_money(c.target_gbp)}"
-            return f"Spend {_money(c.monthly_gbp)}/mo"
-        case "housing":
-            r = c.remortgage
-            when = f"after {r.offset_months} months"
-            if calendar is not None:
-                when = f"in {month_label(calendar.month_at(event.timing.milestones['remortgage']))}"
-            return f"Remortgage {when} · target loan-to-value {r.target_ltv:.2%}"
-        case "country":
-            return f"{c.jurisdiction.upper()} tax and pension rules"
+            caps = ""
+            if isinstance(c, ChildConfig):
+                caps = (
+                    " · income cap " + ", ".join(_money(cap.cap_gbp) for cap in c.income_caps)
+                    if c.income_caps
+                    else " · no income cap"
+                )
+            return f"Childcare {early}–{late} a month{caps}"
+        case "new_home":
+            return (
+                f"Budget up to {_money(c.max_monthly_mortgage_gbp)} a month"
+                f" · {c.mortgage_term_months} months"
+            )
         case _:
-            return readable(event.type)
+            return event_label(event.type)
 
 
 def dates(event: ResolvedEvent[Any], calendar: Calendar) -> str:
@@ -218,11 +237,25 @@ def _opener(shell: Shell, event_id: str, name: str) -> ui.element:
     return row
 
 
-def _head(event: Any, badge: str | None) -> None:
+def _known_ids(shell: Shell) -> set[str]:
+    """Return the event ids of the loaded set."""
+    baseline = shell.state.baseline
+    if baseline is None:
+        return set()
+    household = baseline.household
+    found = {event.id for event in household.shared_events}
+    for scenario in household.scenarios:
+        found.update(event.id for event in scenario.events)
+    return found
+
+
+def _head(event: Any, badge: str | None, new: bool = False) -> None:
     with box("hp-event-head"):
         with box("hp-icon", "span"):
             ui.icon(ICONS.get(event.type, "event"))
         text(event.name, "hp-event-name")
+        if new:
+            text("New", "hp-badge hp-own", "span")
         if badge is not None:
             text(badge, f"hp-badge {_BADGES[badge]}", "span")
 
@@ -241,8 +274,8 @@ def _row(
     timing = event.timing
     late = timing.start >= horizon
     with _opener(shell, event.id, event.name) as element:
-        _head(event, row.badge if badged else None)
-        text(f"{readable(event.type)} · {dates(event, calendar)}", "hp-meta")
+        _head(event, row.badge if badged else None, event.id not in _known_ids(shell))
+        text(f"{event_label(event.type)} · {dates(event, calendar)}", "hp-meta")
         text(summary(event, members, calendar), "hp-meta")
         if late:
             element.classes("hp-late")
@@ -302,14 +335,12 @@ def render(shell: Shell) -> None:
             )
             for event in events:
                 with _opener(shell, event.id, event.name):
-                    _head(event, None)
-                    text(f"{readable(event.type)} · Open to check its timing", "hp-meta")
+                    _head(event, None, event.id not in _known_ids(shell))
+                    text(f"{event_label(event.type)} · Open to check its timing", "hp-meta")
             return
+        text("Each event changes the situation from its start month.", "hp-muted")
         if not rows:
-            text(
-                "No life events yet. Use Add event to add a country and a job.",
-                "hp-muted",
-            )
+            text("No life events yet. Add one to describe a change.", "hp-muted")
             return
         _axis(calendar, period.months)
         for row in rows:

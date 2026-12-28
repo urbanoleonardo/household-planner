@@ -75,6 +75,8 @@ spillover_tax_rate: 0.42
 rsu_value_multiplier_mean: 0.95
 rsu_value_multiplier_std: 0.20
 rsu_value_multiplier_bounds: [0.30, 1.50]
+# Pounds per US dollar at the start of the simulation, used to convert every job's RSUs.
+usd_to_gbp: 0.8
 # Growth of fixed household bills relative to CPI (1.10 means 10% faster than CPI).
 fixed_bills_cpi_multiplier: 1.10
 

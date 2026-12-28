@@ -17,12 +17,12 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.outputs import AFTER_END, describe_outputs
+from app.outputs import AFTER_END, Basis, describe_outputs
 from app.results import charts
 from app.state import AppState
 from app.storage import results_csv
 from household_planner.calendar import CalendarMonth, SimulationPeriod
-from household_planner.config import ConfigSet
+from household_planner.config import ConfigSet, Override
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 
 
@@ -45,13 +45,16 @@ def _shortened(
     """Return a run as if it had stopped after `months`, emptying later housing outputs."""
     scenario = next(s for s in resolve_scenarios(config.household) if s.name == run.name)
     view = ResolvedScenario.view
-    housing = next(e for e in view(scenario, 120).events if e.type == "housing")
-    start = housing.timing.start
-    remortgage = start + housing.config.remortgage.offset_months
-    offsets = housing.config.goal.report_offsets_months
-    when = {"ltv_within_threshold_pct": remortgage, "remortgage_payment_p50": remortgage}
-    checks = (start + offset for offset in offsets)
-    when |= dict(zip(("home_budget_1", "home_budget_2", "home_budget_3"), checks, strict=True))
+    housing = next(e for e in view(scenario, 120).events if e.type == "new_home")
+    remortgage = scenario.household.mortgage.remortgage
+    when = {}
+    if remortgage is not None:
+        when = {
+            "ltv_within_threshold_pct": remortgage.fixed_until,
+            "remortgage_payment_p50": remortgage.fixed_until,
+        }
+    checks = tuple(sorted((*housing.config.earlier_checks, housing.timing.start)))
+    when |= dict(zip(("home_budget_1", "home_budget_2", "home_budget_3"), checks, strict=False))
     result = replace(
         run.result,
         monthly=None,
@@ -149,17 +152,25 @@ def test_budget_checks_without_remortgage(
     events = tuple(
         replace(
             e,
-            config=replace(
-                e.config,
-                remortgage=replace(e.config.remortgage, offset_months=110),
-                goal=replace(e.config.goal, report_offsets_months=(12, 24, 36)),
-            ),
+            timing=replace(e.timing, start=36),
+            config=replace(e.config, earlier_checks=(12, 24)),
         )
-        if e.type == "housing"
+        if e.type == "new_home"
         else e
         for e in household.shared_events
     )
-    moved = replace(config, household=replace(household, shared_events=events))
+    remortgage = household.household.mortgage.remortgage
+    mortgage = household.household.mortgage
+    if remortgage is not None:
+        mortgage = replace(mortgage, remortgage=replace(remortgage, fixed_until=110))
+    moved = replace(
+        config,
+        household=replace(
+            household,
+            shared_events=events,
+            household=replace(household.household, mortgage=mortgage),
+        ),
+    )
     short = tuple(_shortened(moved, run, 30, monkeypatch) for run in runs)
 
     async def check(user: User, shell: Shell) -> None:
@@ -196,7 +207,11 @@ def test_missing_housing_keeps_its_message(
 ) -> None:
     """Check that a scenario without housing is told apart from one after the end."""
     household = config.household
-    bare = replace(household.scenarios[1], remove_events=("home",))
+    bare = replace(
+        household.scenarios[1],
+        remove_events=("home",),
+        overrides=(*household.scenarios[1].overrides, Override("mortgage.remortgage", None)),
+    )
     mixed = replace(config, household=replace(household, scenarios=(bare,)))
     (without,) = run_scenarios(mixed, n_paths=5)
     without = replace(without, result=replace(without.result, monthly=None))
@@ -204,10 +219,92 @@ def test_missing_housing_keeps_its_message(
 
     async def check(user: User, shell: Shell) -> None:
         house = " ".join(_texts(user, "chart:house"))
-        assert f"No housing event in {without.name}." in house
+        assert f"No New home event in {without.name}." in house
         assert f"Jan 2036, Jan 2037, Jan 2039 for {short.name}" in house
+        remortgage = " ".join(_texts(user, "chart:remortgage"))
+        assert f"does not remortgage in {without.name}" in remortgage
 
     _visit(_state(config, (short, without)), check)
+
+
+def test_remortgage_without_a_new_home(config: ConfigSet) -> None:
+    """Check that remortgage results still appear when a scenario has no New home."""
+    household = config.household
+    scenario = replace(household.scenarios[0], remove_events=("home",))
+    moved = replace(config, household=replace(household, scenarios=(scenario,)))
+    (run,) = run_scenarios(moved, n_paths=5)
+
+    async def check(user: User, shell: Shell) -> None:
+        remortgage = next(iter(user.find(marker="chart:remortgage").elements))
+        images = [e for e in remortgage.descendants() if e.tag == "img"]
+        assert images and images[0].props["src"].startswith("data:image/png")
+        house = " ".join(_texts(user, "chart:house"))
+        assert "No next-home budget to show" in house
+        assert "Add a New home event to a scenario to see this." in house
+        page = " ".join(_texts(user, "chart:house") + _texts(user, "chart:remortgage"))
+        assert "housing event" not in page
+        await user.should_see("current home's first remortgage")
+
+    _visit(_state(moved, (run,)), check)
+    exported = {row["output"]: row for row in csv.DictReader(io.StringIO(results_csv((run,))))}
+    assert "home_budget_1" not in exported
+    for output in run.outputs:
+        if output.basis is Basis.MIXED and output.value is None and not output.after_end:
+            continue
+        row = exported[output.key]
+        assert row["label"] == output.label
+        if output.value is None:
+            assert row["value"] == ""
+        else:
+            assert float(row["value"]) == output.value
+
+
+def test_budget_checks_are_dated(
+    config: ConfigSet,
+) -> None:
+    """Check that one to three budget checks each appear with their dates."""
+    household = config.household
+    events = tuple(
+        replace(e, config=replace(e.config, earlier_checks=(72,))) if e.type == "new_home" else e
+        for e in household.shared_events
+    )
+    moved = replace(config, household=replace(household, shared_events=events))
+    names = [s.name for s in moved.household.scenarios[:2]]
+    two = tuple(run_scenarios(moved, names, n_paths=5))
+    budgets = [o for o in two[0].outputs if o.basis is Basis.MIXED and o.value is not None]
+    assert [o.check_date for o in budgets] == ["Jan 2036", "Jan 2039"]
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Next-home budget in Jan 2036")
+        await user.should_see("Next-home budget in Jan 2039")
+        await user.should_not_see("Next-home budget (check 3)")
+
+    _visit(_state(moved, two), check)
+    exported = list(csv.DictReader(io.StringIO(results_csv(two))))
+    assert {row["output"] for row in exported if row["output"].startswith("home_budget")} == {
+        "home_budget_1",
+        "home_budget_2",
+    }
+
+
+def test_card_dates_budget_checks_without_a_new_home(config: ConfigSet) -> None:
+    """Check that a card dates budget checks even when that scenario has no New home."""
+    household = config.household
+    first, second = household.scenarios[:2]
+    bare = replace(second, remove_events=("home",))
+    mixed = replace(config, household=replace(household, scenarios=(first, bare)))
+    runs = tuple(run_scenarios(mixed, (first.name, bare.name), n_paths=5))
+    dated = [o.label for o in runs[0].outputs if o.basis is Basis.MIXED and o.check_date]
+
+    async def check(user: User, shell: Shell) -> None:
+        user.find(marker=f"more:{bare.name}").click()
+        card = next(iter(user.find(marker=f"card:{bare.name}").elements))
+        texts = [child.text for child in card.descendants() if isinstance(child, ui.label)]
+        for label in dated:
+            assert label in texts
+        assert not any(text.startswith("Next-home budget (check ") for text in texts)
+
+    _visit(_state(mixed, runs), check)
 
 
 def test_title_without_a_shared_check(

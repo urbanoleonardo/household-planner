@@ -28,17 +28,21 @@ from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
     ConfigError,
     ConfigSet,
+    CurrentJob,
     EventHousehold,
     check_market_priors,
     check_starting_household,
 )
 from household_planner.events.base import EventConfig, TimingReference
+from household_planner.events.child import ChildConfig
+from household_planner.events.housing import NewHomeConfig
+from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 
 if TYPE_CHECKING:
     from app.layout import Shell
 
-HOUSEHOLD, MARKET, EVENT, SCENARIO = "household", "market", "event", "scenario"
+HOUSEHOLD, MARKET, EVENT, SCENARIO, JOB = "household", "market", "event", "scenario", "job"
 PERIOD = "period"
 
 CSS = """
@@ -116,7 +120,11 @@ class Problem:
 
 
 def _form_key(scope: str | None, area: str, event_id: str | None) -> str:
-    return f"event.{scope}.{event_id}" if area == EVENT else area
+    if area == EVENT:
+        return f"event.{scope}.{event_id}"
+    if area == JOB:
+        return f"job.{event_id}"
+    return area
 
 
 def _fields(owner: Any, path: Path = ()) -> Iterable[tuple[Path, FieldDef, Any]]:
@@ -159,13 +167,16 @@ def _field_label(root: Any, path: Path) -> str:
         if isinstance(key, int):
             item = owner[key]
             if is_dataclass(item):
-                parts.append(getattr(item, "name", None) or f"{parts.pop()} {key + 1}")
+                fallback = f"{parts[-1]} {key + 1}" if parts else f"Entry {key + 1}"
+                parts.append(getattr(item, "name", None) or fallback)
             elif definition is not None:
                 parts[-1] = definition.item_label(key)
             owner = item
             continue
         definition = field_def(owner, key)
-        if not (isinstance(owner, EventConfig) and key in ("config", "timing")):
+        if not (isinstance(owner, EventConfig) and key in ("config", "timing")) and not (
+            isinstance(owner, CurrentJob) and key == "config"
+        ):
             parts.append(definition.label)
         owner = getattr(owner, key)
     return " › ".join(parts)
@@ -251,7 +262,26 @@ def _path(root: Any, key: str | None) -> Path | None:
             path.append(position)
             owner = owner[position]
             continue
+        if isinstance(owner, CurrentJob) and part == "config":
+            path.append(part)
+            owner = owner.config
+            continue
+        if isinstance(owner, CurrentJob) and part != "end":
+            path.extend(("config", part))
+            owner = getattr(owner.config, part)
+            continue
+        if part == "current_job":
+            current = getattr(owner, "current_job", None)
+            if current is None:
+                return None
+            path.append(part)
+            owner = current
+            continue
         if not is_dataclass(owner) or part not in field_names(owner):
+            if is_dataclass(owner) and hasattr(owner, part):
+                path.append(part)
+                owner = getattr(owner, part)
+                continue
             return None
         path.append(part)
         owner = getattr(owner, part)
@@ -276,6 +306,8 @@ class _Checker:
 
     def field(self, scope: str | None, area: str, root: Any, path: Path, message: str) -> Problem:
         event_id = root.id if area == EVENT else None
+        if area == JOB:
+            event_id = getattr(root, "member_id", None) or event_id
         return Problem(scope, area, event_id, path, self.where(scope, area, root, path), message)
 
     def where(self, scope: str | None, area: str, root: Any, path: Path | None) -> str:
@@ -284,8 +316,12 @@ class _Checker:
             place = f"{place} › {root.name or 'Unnamed event'}"
         elif area == MARKET:
             place = f"{place} › Market assumptions (advanced)"
+        elif area == JOB:
+            place = f"{place} › {getattr(root, 'title', 'Current job')}"
         if path is None:
             return place
+        if isinstance(root, CurrentJob) and path[:1] == ("config",):
+            return f"{place} › {_field_label(root.config, path[1:])}"
         return f"{place} › {_field_label(root, path)}"
 
     def limits(self, scope: str | None, area: str, root: Any) -> None:
@@ -294,12 +330,50 @@ class _Checker:
             if message is not None:
                 self.add(self.field(scope, area, root, path, message))
 
-    def engine(self, scope: str | None, area: str, root: Any, error: ConfigError) -> None:
+    def engine(
+        self,
+        scope: str | None,
+        area: str,
+        root: Any,
+        error: ConfigError,
+        names_from: str | None = None,
+    ) -> None:
         path = _path(root, error.key)
         if path is not None and not _applies(root, path):
             return
-        names = {e.id: e.name for e in editor.known_events(self.household, scope)}
+        names = _plain_names(self.household, scope if names_from is None else names_from)
         message = readable_message(_detail(error), root, self.calendar, names)
+        rewritten, path = _plain_fields(error, self.household, root, path, names)
+        if rewritten is not None:
+            message = rewritten
+        if (
+            isinstance(root, EventConfig)
+            and isinstance(root.config, JobConfig)
+            and error.key == "timing.start"
+            and "same month" in str(error)
+        ):
+            member = next(
+                (
+                    person.name
+                    for person in self.household.household.members
+                    if person.id == root.config.member
+                ),
+                root.config.member,
+            )
+            message = f"{member} already starts a job in this month."
+        leave = _LEAVE_OVERLAP.search(str(error))
+        if leave is not None:
+            other = names.get(leave["other"], leave["other"])
+            who = next(
+                (
+                    person.name
+                    for person in self.household.household.members
+                    if person.id == leave["member"]
+                ),
+                leave["member"],
+            )
+            message = f"Overlaps {other}'s parental leave for {who}."
+            path = ("timing", "start")
         if path is None:
             event_id = root.id if area == EVENT else None
             label = self.where(scope, area, root, None)
@@ -311,6 +385,90 @@ class _Checker:
 
     def scenario_problem(self, name: str, label: str, message: str) -> None:
         self.add(Problem(name, SCENARIO, None, (label,), f"{name} › {label}", message))
+
+
+_LEAVE_OVERLAP = re.compile(
+    r"overlaps event '(?P<other>[^']+)' on resource 'leave:(?P<member>[^']+)'"
+)
+_CAP_OVERLAP = re.compile(
+    r"overlaps (?P<key>config\.income_caps\[\d+\]) of event '(?P<other>[^']+)' for the same member\."
+)
+_CAP_FLAT = re.compile(r"cannot cap income while event '(?P<job>[^']+)' uses flat_salary\.")
+_CAP_INDEX = re.compile(r"config\.income_caps\[(?P<index>\d+)\]")
+_CURRENT_JOB_ID = re.compile(r"^members\.(?P<member>[^.]+)\.current_job$")
+_CURRENT_JOB = re.compile(r"^members\.(?P<member>[^.]+)\.current_job(?:\.(?P<field>.+))?$")
+_OVERRIDE_INDEX = re.compile(r"^overrides\[(\d+)\]")
+
+
+def _current_job_key(key: str | None) -> re.Match[str] | None:
+    return _CURRENT_JOB.match(key or "")
+
+
+def _failed_override(scenario: Any, error: ConfigError) -> Any:
+    """Return the override named by a resolve error, if the key is an override."""
+    found = _OVERRIDE_INDEX.match(error.key or "")
+    if found is None:
+        return None
+    index = int(found.group(1))
+    if index >= len(scenario.overrides):
+        return None
+    return scenario.overrides[index]
+
+
+def _job_title(household: Any, member_id: str, override: bool) -> str:
+    member = next((m for m in household.members if m.id == member_id), None)
+    name = member.name if member is not None else member_id
+    title = f"{name}'s current job"
+    return f"{title} override" if override else title
+
+
+def _job_path(field: str | None) -> Path | None:
+    if not field:
+        return None
+    if field == "end":
+        return ("end",)
+    return ("config", *field.split("."))
+
+
+def _current_job_limits(checker: _Checker, household: Any) -> None:
+    for member in household.members:
+        job = member.current_job
+        if job is None:
+            continue
+        for path, definition, value in _fields(job):
+            message = _limit(definition, value, checker.calendar)
+            if message is None:
+                continue
+            where = f"Shared setup › {_job_title(household, member.id, False)}"
+            if path[:1] == ("config",):
+                where = f"{where} › {_field_label(job.config, path[1:])}"
+            elif path:
+                where = f"{where} › {_field_label(job, path)}"
+            checker.add(Problem(None, JOB, member.id, path, where, message))
+
+
+def _current_job_problem(
+    checker: _Checker, scenario: Any, household: EventHousehold, error: ConfigError
+) -> Problem:
+    match = _current_job_key(error.key)
+    member_id = match["member"] if match is not None else ""
+    field = match["field"] if match is not None else None
+    override = any(
+        item.key.startswith(f"members.{member_id}.current_job") for item in scenario.overrides
+    )
+    scope = scenario.name if override else None
+    path = _job_path(field)
+    title = _job_title(household.household, member_id, override)
+    place = scope or "Shared setup"
+    member = next((m for m in household.household.members if m.id == member_id), None)
+    job = member.current_job if member is not None else None
+    where = f"{place} › {title}"
+    if path and job is not None:
+        label_root = job.config if path[:1] == ("config",) else job
+        shown = path[1:] if path[:1] == ("config",) else path
+        where = f"{where} › {_field_label(label_root, shown)}"
+    message = readable_message(_detail(error), job or household.household, checker.calendar, {})
+    return Problem(scope, JOB, member_id, path, where, message)
 
 
 def _scope_of(household: EventHousehold, scenario: str, event_id: str) -> str | None:
@@ -338,6 +496,7 @@ def check(
     fallback = (baseline or config).household.household
     household = config.household
     checker.limits(None, HOUSEHOLD, household.household)
+    _current_job_limits(checker, household.household)
     for path, message in mixes.problems(household.household):
         checker.add(checker.field(None, HOUSEHOLD, household.household, path, message))
     checker.limits(None, MARKET, config.market)
@@ -373,6 +532,18 @@ def check(
         except ConfigError as error:
             key = (error.key or "").split("[")[0].split(".")[0]
             label = _SCENARIO_LABELS.get(key, _SCENARIO_LABELS["overrides"])
+            override = _failed_override(scenario, error)
+            match = _current_job_key(None if override is None else override.key)
+            if match is not None:
+                checker.add(
+                    _current_job_problem(
+                        checker,
+                        scenario,
+                        household,
+                        ConfigError(str(error), scenario.name, None, match.group(0)),
+                    )
+                )
+                continue
             checker.scenario_problem(scenario.name, label, _detail(error))
             continue
         for event in resolved.events:
@@ -380,21 +551,125 @@ def check(
             if (scope, event.id) not in seen:
                 seen.add((scope, event.id))
                 checker.limits(scope, EVENT, event)
-        if not any(event.type == "country" for event in resolved.events):
-            checker.scenario_problem(
-                scenario.name, "Country", "A country event is required for every scenario."
-            )
         try:
             resolved.view(resolved.simulation_months)
         except ConfigError as caught:
             error = _located(caught)
             event = next((e for e in resolved.events if e.id == error.event_id), None)
             if event is None:
+                if _current_job_key(error.key):
+                    checker.add(_current_job_problem(checker, scenario, household, error))
+                    continue
                 checker.scenario_problem(scenario.name, "Life events", _detail(error))
                 continue
             scope = _scope_of(household, scenario.name, event.id)
-            checker.engine(scope, EVENT, event, error)
+            checker.engine(scope, EVENT, event, error, names_from=scenario.name)
     return list(checker.found.values())
+
+
+def _plain_names(household: EventHousehold, scenario: str | None = None) -> dict[str, str]:
+    """Return event and current-job names for plain problem messages."""
+    names = {event.id: event.name for event in editor.known_events(household, scenario)}
+    if not names:
+        names = {event.id: event.name for event in household.shared_events}
+        if scenario is not None:
+            chosen = next((item for item in household.scenarios if item.name == scenario), None)
+            if chosen is not None:
+                for event in chosen.events:
+                    names[event.id] = event.name
+    for member in household.household.members:
+        if member.current_job is not None:
+            names[f"members.{member.id}.current_job"] = f"{member.name}'s current job"
+    return names
+
+
+def _member_name(household: EventHousehold, member_id: str) -> str:
+    return next(
+        (member.name for member in household.household.members if member.id == member_id),
+        member_id,
+    )
+
+
+def _plain_fields(
+    error: ConfigError,
+    household: EventHousehold,
+    root: Any,
+    path: Path | None,
+    names: dict[str, str],
+) -> tuple[str | None, Path | None]:
+    """Return a plain income-cap or budget-check message, if this error has one."""
+    text_ = str(error)
+    if isinstance(root, EventConfig) and isinstance(root.config, ChildConfig):
+        match = _CAP_INDEX.search(error.key or "")
+        cap = None
+        if match is not None:
+            index = int(match["index"])
+            if index < len(root.config.income_caps):
+                cap = root.config.income_caps[index]
+        who = _member_name(household, cap.member) if cap is not None else ""
+        overlap = _CAP_OVERLAP.search(text_)
+        if overlap is not None:
+            other_event = names.get(overlap["other"], overlap["other"])
+            other_index = int(overlap["key"].rsplit("[", 1)[1][:-1]) + 1
+            if overlap["other"] == root.id:
+                return f"Overlaps income cap {other_index} for {who}.", path
+            return f"Overlaps {other_event}'s income cap for {who}.", path
+        flat = _CAP_FLAT.search(text_)
+        if flat is not None:
+            job = names.get(flat["job"], flat["job"])
+            current = _CURRENT_JOB_ID.match(flat["job"])
+            if current is not None:
+                job = f"{_member_name(household, current['member'])}'s current job"
+            return (
+                f"{job} uses flat salary in these months, so an income cap cannot apply.",
+                path,
+            )
+        if cap is not None and "unknown member" in text_:
+            return "Choose a person in the household.", path
+    if isinstance(root, EventConfig) and isinstance(root.config, NewHomeConfig):
+        detail = _detail(error)
+        if "must fall before the new home starts" in detail:
+            return "Must be before the move.", path
+        if detail == "must be unique.":
+            return "Must be a different month from the other check.", path
+        if "at most two" in detail:
+            return "Use at most two earlier checks.", path
+    return None, path
+
+
+def plain_event_error(
+    error: ConfigError,
+    household: EventHousehold,
+    events: tuple[EventConfig[Any], ...],
+    calendar: Calendar,
+) -> str | None:
+    """Return a plain income-cap or budget-check problem, or `None` for other errors."""
+    located = _located(error)
+    root = next((event for event in events if event.id == located.event_id), None)
+    if root is None:
+        root = next(
+            (
+                event
+                for event in (
+                    *household.shared_events,
+                    *(e for s in household.scenarios for e in s.events),
+                )
+                if event.id == located.event_id
+            ),
+            None,
+        )
+    if root is None:
+        return None
+    names = {event.id: event.name for event in events}
+    for member in household.household.members:
+        if member.current_job is not None:
+            names[f"members.{member.id}.current_job"] = f"{member.name}'s current job"
+    path = _path(root, located.key)
+    rewritten, _ = _plain_fields(located, household, root, path, names)
+    if rewritten is None:
+        return None
+    label = _field_label(root, path) if path is not None else readable(located.key or "event")
+    return f"{root.name}, {label}: {rewritten}"
 
 
 def _root(config: ConfigSet, scope: str | None, area: str, event_id: str | None) -> Any:
@@ -403,6 +678,9 @@ def _root(config: ConfigSet, scope: str | None, area: str, event_id: str | None)
         return config.household.household
     if area == MARKET:
         return config.market
+    if area == JOB:
+        member = next((m for m in config.household.household.members if m.id == event_id), None)
+        return None if member is None else member.current_job
     household = config.household
     events = household.shared_events
     if scope is not None:
@@ -450,12 +728,28 @@ class Validation:
             root = _root(config, scope, area, event_id)
             if root is None or not _applies(root, path):
                 continue
-            checker.add(checker.field(scope, area, root, path, message))
+            problem = checker.field(scope, area, root, path, message)
+            if area == JOB and event_id is not None:
+                member = next(m for m in config.household.household.members if m.id == event_id)
+                title = f"{member.name}'s current job"
+                label = (
+                    _field_label(root.config, path[1:])
+                    if path[:1] == ("config",)
+                    else _field_label(root, path)
+                )
+                problem = replace(
+                    problem,
+                    event_id=event_id,
+                    where=f"Shared setup › {title} › {label}",
+                )
+            checker.add(problem)
         return list(checker.found.values())
 
     def _owner(self, key: str) -> tuple[str | None, str, str | None]:
         if key in (HOUSEHOLD, MARKET):
             return None, key, None
+        if key.startswith("job."):
+            return None, JOB, key.removeprefix("job.")
         rest = key.removeprefix("event.")
         for scope in (*self.shell.state.scenario_names, None):
             prefix = f"{scope}."
@@ -657,9 +951,18 @@ class Validation:
     def open(self, problem: Problem) -> None:
         """Open the section and field that fix a problem."""
         shell, state = self.shell, self.shell.state
+        from app.inputs import EVENTS, SETUP, show_shared_tab
+
         shell.show("inputs")
         state.selected = problem.scope
-        editor.open_event(shell, problem.event_id)
+        if problem.scope is None:
+            show_shared_tab(shell, EVENTS if problem.area == EVENT else SETUP)
+        if problem.area == JOB:
+            from app.inputs.job import open_job
+
+            open_job(shell, problem.event_id)
+        else:
+            editor.open_event(shell, problem.event_id)
         if problem.area == PERIOD and problem.path is not None:
             target = period.field_of(shell, str(problem.path[0]))
             if target is not None:

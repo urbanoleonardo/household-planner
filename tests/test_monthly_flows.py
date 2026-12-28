@@ -62,8 +62,12 @@ def test_every_scenario_has_flow_and_home_metrics(scenario: ResolvedScenario) ->
 
 def test_home_metrics_without_a_housing_event() -> None:
     """Check that a scenario with no housing event still reports its mortgage and home."""
-    events = tuple(event for event in SCENARIO.events if event.type != "housing")
-    metrics = _run(3, dataclasses.replace(SCENARIO, events=events)).monthly
+    household = dataclasses.replace(
+        SCENARIO.household,
+        mortgage=dataclasses.replace(SCENARIO.household.mortgage, remortgage=None),
+    )
+    events = tuple(event for event in SCENARIO.events if event.type != "new_home")
+    metrics = _run(3, dataclasses.replace(SCENARIO, household=household, events=events)).monthly
     mortgage = SCENARIO.household.mortgage
 
     assert metrics["home_value"].p50 == (round(mortgage.purchase_price_gbp),) * 3

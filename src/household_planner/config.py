@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import MISSING, Field, dataclass, fields, is_dataclass
+from dataclasses import MISSING, Field, dataclass, fields, is_dataclass, replace
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, Union, get_args, get_origin, get_type_hints
@@ -78,6 +78,7 @@ class MarketPriors:
     rsu_value_multiplier_mean: float
     rsu_value_multiplier_std: float
     rsu_value_multiplier_bounds: tuple[float, float]
+    usd_to_gbp: float
     fixed_bills_cpi_multiplier: float
     weeks_per_month: float
 
@@ -110,10 +111,53 @@ class GrowthSetting:
 
 
 @dataclass(frozen=True)
+class SpendingItem:
+    """A named monthly spending amount that starts at month 0.
+
+    Attributes:
+        id: Identifier, unique among spending items and savings pots.
+        name: Label for display.
+        monthly_gbp: Monthly amount at the start of the simulation.
+        growth: How `monthly_gbp` grows from the start of the simulation.
+        end: First month the item is no longer spent, or `None` to spend it through the end.
+    """
+
+    id: str
+    name: str
+    monthly_gbp: float
+    growth: GrowthSetting
+    end: int | None = None
+
+
+@dataclass(frozen=True)
+class SavingsPot:
+    """A named monthly saving toward a target. The pot earns no return.
+
+    Attributes:
+        id: Identifier, unique among spending items and savings pots.
+        name: Label for display.
+        monthly_gbp: Most added in a month, at the start of the simulation.
+        target_gbp: Balance at which the pot stops filling.
+        start: First month of saving, or `None` for month 0.
+        end: First month saving stops, or `None` to save through the end.
+        growth: Optional growth of `monthly_gbp` from the start of the simulation.
+    """
+
+    id: str
+    name: str
+    monthly_gbp: float
+    target_gbp: float
+    start: int | None = None
+    end: int | None = None
+    growth: GrowthSetting | None = None
+
+
+@dataclass(frozen=True)
 class SpendingConfig:
     """Monthly household spending and occasional one-off costs.
 
     Each `_growth` setting is optional. Without it, that item keeps its original behavior.
+    `items` are named spending amounts that start at month 0.
     """
 
     living_monthly_gbp: float
@@ -124,6 +168,7 @@ class SpendingConfig:
     shock_annual_probability: float
     shock_min_gbp: float
     shock_max_gbp: float
+    items: tuple[SpendingItem, ...]
     living_growth: GrowthSetting | None = None
     fixed_bills_growth: GrowthSetting | None = None
     discretionary_growth: GrowthSetting | None = None
@@ -262,6 +307,7 @@ def check_market_priors(
         ),
         "spillover_tax_rate": SHARE,
         "min_remaining_term_months": POSITIVE,
+        "usd_to_gbp": POSITIVE,
         "weeks_per_month": POSITIVE,
         "isa_tail_df": (lambda v: v > 2, "must be above 2."),
         "mortgage_rate_triangle": (
@@ -458,16 +504,33 @@ def _check_mix(mix: tuple[Holding, ...] | None, key: str, where: str, scenario: 
 
 
 @dataclass(frozen=True)
+class CurrentJob:
+    """The job a member holds when the simulation starts.
+
+    A config file writes the job's settings and `end` side by side.
+
+    Attributes:
+        config: The job's settings, of the `job` event's config type.
+        end: First month without this job, or `None` to keep it.
+    """
+
+    config: Any
+    end: Any = None
+
+
+@dataclass(frozen=True)
 class MemberConfig:
     """One adult in the household.
 
     `pension_mix` optionally sets the pension's investments when saved investment fits run.
+    `current_job` optionally holds the member's job at month 0.
     """
 
     id: str
     name: str
     pension_gbp: float
     pension_mix: tuple[Holding, ...] | None = None
+    current_job: CurrentJob | None = None
 
 
 @dataclass(frozen=True)
@@ -486,11 +549,38 @@ PROPERTY_TYPES = ("all", "detached", "semi_detached", "terraced", "flat")
 """Property types that house price growth can follow."""
 
 
+LTV_MODES = ("lump_always", "lump_if_under_trigger")
+"""Ways the first remortgage can pay the loan down toward the target loan-to-value."""
+
+
+@dataclass(frozen=True)
+class RemortgageConfig:
+    """How the current home's mortgage is refinanced.
+
+    Attributes:
+        fixed_until: Month when the current fixed rate ends and the first remortgage happens.
+        ltv_pot_monthly_gbp: Monthly saving toward the remortgage paydown.
+        target_ltv: Loan-to-value aimed for at the first remortgage.
+        interval_months: Months later fixed rates last.
+        ltv_mode: `lump_always` or `lump_if_under_trigger`.
+        lump_trigger_gbp: Largest paydown that `lump_if_under_trigger` makes.
+    """
+
+    fixed_until: int
+    ltv_pot_monthly_gbp: float
+    target_ltv: float
+    interval_months: int
+    ltv_mode: str
+    lump_trigger_gbp: float
+
+
 @dataclass(frozen=True)
 class LoanConfig:
-    """The existing mortgage at the start of the simulation.
+    """The current home and mortgage at the start of the simulation.
 
     `area` and `property_type` optionally choose the saved house price fit the home follows.
+    `remortgage` optionally refinances the mortgage. Without it, the loan keeps its initial
+    rate and payment. The home's value starts from `purchase_price_gbp`.
     """
 
     purchase_price_gbp: float
@@ -500,16 +590,26 @@ class LoanConfig:
     monthly_payment_gbp: float
     area: str | None = None
     property_type: str | None = None
+    remortgage: RemortgageConfig | None = None
+
+
+COUNTRIES = ("uk",)
+"""Keys of the countries whose rules the simulator has, matching `jurisdictions.JURISDICTIONS`."""
 
 
 @dataclass(frozen=True)
 class StartingHousehold:
-    """The household's situation at month 0 and its baseline spending."""
+    """The household's situation at month 0 and its baseline spending.
 
+    `country` is the registry key of the country rules used for the whole simulation.
+    """
+
+    country: str
     members: tuple[MemberConfig, ...]
     starting_balances: LiquidBalances
     spending: SpendingConfig
     emergency_fund: EmergencyFundConfig
+    savings_pots: tuple[SavingsPot, ...]
     estate_charge: EstateChargeSettings
     mortgage: LoanConfig
 
@@ -519,7 +619,7 @@ class Override:
     """A replacement for one scalar value of the starting household."""
 
     key: str
-    value: float | int | bool | str
+    value: float | int | bool | str | Mapping[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -693,6 +793,14 @@ def _load_override(raw: object, key: str, where: str, scenario: str) -> Override
     raw = _located_mapping(raw, ("key", "value"), key, where, scenario)
     target = _located_value(str, raw["key"], f"{key}.key", where, scenario)
     value = raw["value"]
+    parts = target.split(".")
+    current_job = parts[0] == "members" and parts[2:3] == ["current_job"]
+    goal = (parts[0] == "spending" and parts[1:2] == ["items"] and len(parts) >= 3) or (
+        parts[0] == "savings_pots" and len(parts) >= 2
+    )
+    home = parts[:2] == ["mortgage", "remortgage"]
+    if (current_job or goal or home) and (value is None or isinstance(value, dict)):
+        return Override(target, value)
     if not isinstance(value, float | int | bool | str):
         raise located_error(where, f"{key}.value", "must be a single value.", scenario)
     return Override(target, value)
@@ -788,6 +896,36 @@ def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehol
     return event_household_from_mapping(_read_yaml_mapping(path), schema, str(path))
 
 
+def _load_members(raw: object, schema: EventSchema, where: str) -> tuple[MemberConfig, ...]:
+    """Load the members and their current jobs."""
+    members = []
+    for i, item in enumerate(_located_list(raw, "members", where)):
+        key = f"members[{i}]"
+        job = None
+        if isinstance(item, dict) and item.get("current_job") is not None:
+            job = _load_current_job(item["current_job"], schema, f"{key}.current_job", where)
+            item = item | {"current_job": None}
+        member = _located_value(MemberConfig, item, key, where)
+        if job is not None:
+            member = replace(member, current_job=job)
+        members.append(member)
+    return tuple(members)
+
+
+def _load_current_job(raw: object, schema: EventSchema, key: str, where: str) -> CurrentJob:
+    """Load a current job from its job settings and optional end."""
+    if not isinstance(raw, dict):
+        raise located_error(where, key, "must be a mapping of config keys.")
+    if "job" not in schema.configs:
+        raise located_error(where, key, "needs the job event type.")
+    settings = {name: value for name, value in raw.items() if name != "end"}
+    end_type = get_type_hints(schema.timing)["end"]
+    return CurrentJob(
+        _located_value(schema.configs["job"], settings, key, where),
+        _located_value(end_type, raw.get("end"), f"{key}.end", where),
+    )
+
+
 def event_household_from_mapping(
     raw: object, schema: EventSchema, where: str = "household"
 ) -> EventHousehold:
@@ -816,9 +954,13 @@ def event_household_from_mapping(
     start_month = check_start_month(raw["start_month"], where)
     simulation_months = check_simulation_months(raw["simulation_months"], where)
     hints = get_type_hints(StartingHousehold)
-    household = StartingHousehold(
-        **{name: _located_value(hints[name], raw[name], name, where) for name in sections}
-    )
+    values = {
+        name: _located_value(hints[name], raw[name], name, where)
+        for name in sections
+        if name != "members"
+    }
+    values["members"] = _load_members(raw["members"], schema, where)
+    household = StartingHousehold(**values)
     if not household.members:
         raise located_error(where, "members", "must list at least one member.")
     ids = [member.id for member in household.members]
@@ -845,6 +987,11 @@ def check_starting_household(
     household: StartingHousehold, where: str, scenario: str | None = None
 ) -> None:
     """Check the values of a starting household."""
+    if household.country not in COUNTRIES:
+        known = ", ".join(COUNTRIES)
+        raise located_error(
+            where, "country", f"unknown country '{household.country}'; use {known}.", scenario
+        )
     if household.estate_charge.index_type not in ("rpi", "cpi", "fixed_pct"):
         raise located_error(
             where, "estate_charge.index_type", "must be rpi, cpi, or fixed_pct.", scenario
@@ -858,7 +1005,7 @@ def check_starting_household(
         (
             "spending",
             household.spending,
-            _non_negative(SpendingConfig)
+            {name: rule for name, rule in _non_negative(SpendingConfig).items() if name != "items"}
             | {
                 "shock_max_gbp": (
                     lambda v: v >= household.spending.shock_min_gbp,
@@ -875,7 +1022,7 @@ def check_starting_household(
         (
             "mortgage",
             household.mortgage,
-            _non_negative(LoanConfig)
+            {name: rule for name, rule in _non_negative(LoanConfig).items() if name != "remortgage"}
             | {
                 "purchase_price_gbp": POSITIVE,
                 "remaining_months": POSITIVE,
@@ -890,6 +1037,25 @@ def check_starting_household(
             },
         ),
     ]
+    remortgage = household.mortgage.remortgage
+    if remortgage is not None:
+        sections.append(
+            (
+                "mortgage.remortgage",
+                remortgage,
+                {
+                    "fixed_until": NON_NEGATIVE,
+                    "ltv_pot_monthly_gbp": NON_NEGATIVE,
+                    "target_ltv": SHARE,
+                    "interval_months": POSITIVE,
+                    "lump_trigger_gbp": NON_NEGATIVE,
+                    "ltv_mode": (
+                        lambda v: v in LTV_MODES,
+                        "must be lump_always or lump_if_under_trigger.",
+                    ),
+                },
+            )
+        )
     sections += [
         (f"spending.{f.name}", growth, GROWTH_RULES)
         for f in fields(SpendingConfig)
@@ -899,9 +1065,60 @@ def check_starting_household(
         problem = invalid_value(section, rules)
         if problem:
             raise located_error(where, f"{prefix}.{problem[0]}", problem[1], scenario)
+    _check_goals(household, where, scenario)
     _check_mix(household.starting_balances.isa_mix, "starting_balances.isa_mix", where, scenario)
     for member in household.members:
         _check_mix(member.pension_mix, f"members.{member.id}.pension_mix", where, scenario)
+        job = member.current_job
+        if job is not None and getattr(job.config, "member", member.id) != member.id:
+            raise located_error(
+                where,
+                f"members.{member.id}.current_job.member",
+                f"must be '{member.id}'.",
+                scenario,
+            )
+
+
+def _check_goals(household: StartingHousehold, where: str, scenario: str | None) -> None:
+    """Check spending items, savings pots, and that their ids are unique."""
+    seen: set[str] = set()
+    for i, item in enumerate(household.spending.items):
+        key = f"spending.items[{i}]"
+        _check_goal_id(item.id, key, seen, where, scenario)
+        problem = invalid_value(item, {"monthly_gbp": NON_NEGATIVE})
+        if problem:
+            raise located_error(where, f"{key}.{problem[0]}", problem[1], scenario)
+        problem = invalid_value(item.growth, GROWTH_RULES)
+        if problem:
+            raise located_error(where, f"{key}.growth.{problem[0]}", problem[1], scenario)
+        if item.end is not None and item.end <= 0:
+            raise located_error(where, f"{key}.end", "must be after month 0.", scenario)
+    for i, pot in enumerate(household.savings_pots):
+        key = f"savings_pots[{i}]"
+        _check_goal_id(pot.id, key, seen, where, scenario)
+        problem = invalid_value(pot, {"monthly_gbp": NON_NEGATIVE, "target_gbp": NON_NEGATIVE})
+        if problem:
+            raise located_error(where, f"{key}.{problem[0]}", problem[1], scenario)
+        start = 0 if pot.start is None else pot.start
+        if start < 0:
+            raise located_error(where, f"{key}.start", "must be 0 or more.", scenario)
+        if pot.end is not None and pot.end <= start:
+            raise located_error(where, f"{key}.end", "must be after the start month.", scenario)
+        if pot.growth is not None:
+            problem = invalid_value(pot.growth, GROWTH_RULES)
+            if problem:
+                raise located_error(where, f"{key}.growth.{problem[0]}", problem[1], scenario)
+
+
+def _check_goal_id(
+    goal_id: str, key: str, seen: set[str], where: str, scenario: str | None
+) -> None:
+    """Refuse a blank or repeated spending item or savings pot id."""
+    if not goal_id.strip():
+        raise located_error(where, f"{key}.id", "must be a non-empty string.", scenario)
+    if goal_id in seen:
+        raise located_error(where, f"{key}.id", "repeats an earlier id.", scenario)
+    seen.add(goal_id)
 
 
 def _non_negative(cls: type) -> dict[str, Rule]:
