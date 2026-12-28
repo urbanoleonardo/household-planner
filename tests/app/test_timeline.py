@@ -58,14 +58,14 @@ def _see(config: ConfigSet, expected: str, selected: str | None = FIRST.name) ->
 
 def test_scenario_events_come_first() -> None:
     """Check the order and badges of a scenario's timeline."""
-    changed = replace(_shared("holiday"), name="Longer holiday")
+    changed = replace(_shared("child_1"), name="Later child")
     config = _with_scenario(events=(*FIRST.events, changed))
 
     rows = timeline_rows(config.household, FIRST.name)
 
     assert [(row.event.id, row.badge) for row in rows[:2]] == [
         ("primary_job", OWN),
-        ("holiday", CHANGED),
+        ("child_1", CHANGED),
     ]
     shared = rows[2:]
     assert all(row.badge == SHARED for row in shared)
@@ -83,15 +83,15 @@ def test_shared_setup_lists_shared_events() -> None:
 def test_dates_and_milestones_come_from_timing_resolution() -> None:
     """Check that linked timing and milestones are resolved by the engine."""
     link = TimingReference("child_1", "childcare_end", 2)
-    linked = replace(_shared("holiday"), timing=Timing(link, None))
+    linked = replace(_shared("home"), timing=Timing(link, None))
     config = _with_scenario(events=(*FIRST.events, linked))
 
     rows = {row.event.id: row.event for row in timeline_rows(config.household, FIRST.name)}
 
     assert milestones(rows["child_1"], 120)["childcare_end"] == 72
-    assert rows["holiday"].timing.start == 74
-    assert dates(rows["holiday"], CALENDAR) == "Mar 2036 onwards"
-    assert dates(rows["laptop"], CALENDAR) == "Jan 2030 to Dec 2030"
+    assert rows["home"].timing.start == 74
+    assert dates(rows["home"], CALENDAR) == "Mar 2036 onwards"
+    assert dates(rows["child_1"], CALENDAR) == "Jan 2031 onwards"
 
 
 def test_every_example_event_has_a_summary() -> None:
@@ -118,7 +118,7 @@ def test_empty_timeline_says_what_to_do() -> None:
 
 def test_invalid_timing_is_reported() -> None:
     """Check that timing the engine cannot resolve is reported."""
-    broken = replace(_shared("holiday"), timing=Timing(5, 3))
+    broken = replace(_shared("child_1"), timing=Timing(5, 3))
 
     _see(_with_scenario(events=(*FIRST.events, broken)), "The timeline cannot be shown")
 

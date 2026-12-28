@@ -66,6 +66,44 @@ def _earlier() -> dict[str, Any]:
                     "config": job,
                 },
             )
+    items = raw["spending"].pop("items")
+    pots = raw.pop("savings_pots")
+    home = next(i for i, event in enumerate(raw["shared_events"]) if event["type"] == "housing")
+    goals = [
+        {
+            "id": item["id"],
+            "type": "spending_goal",
+            "name": item["name"],
+            "timing": {"start": 0, "end": item.get("end")},
+            "config": {
+                "kind": "outflow",
+                "monthly_gbp": item["monthly_gbp"],
+                "target_gbp": 0.0,
+                **(
+                    {}
+                    if item["growth"] == {"mode": "fixed", "rate": 0.0}
+                    else {"growth": item["growth"]}
+                ),
+            },
+        }
+        for item in items
+    ]
+    goals += [
+        {
+            "id": pot["id"],
+            "type": "spending_goal",
+            "name": pot["name"],
+            "timing": {"start": pot.get("start") or 0, "end": pot.get("end")},
+            "config": {
+                "kind": "reserve",
+                "monthly_gbp": pot["monthly_gbp"],
+                "target_gbp": pot["target_gbp"],
+                **({} if pot.get("growth") is None else {"growth": pot["growth"]}),
+            },
+        }
+        for pot in pots
+    ]
+    raw["shared_events"][home:home] = goals
     (cap,) = _shared(raw, "child_1")["config"].pop("income_caps")
     for scenario in raw["scenarios"]:
         uncapped = [e for e in scenario["events"] if e["type"] == "child"]
@@ -169,29 +207,33 @@ def test_references_to_the_country_event_keep_their_month() -> None:
     """Check that timing and config months linked to the country event are fixed in place."""
     raw = _earlier()
     _shared(raw, "country")["timing"]["end"] = 120
-    _shared(raw, "holiday")["timing"] = {"start": _ref("start", 2), "end": _ref("end", -100)}
+    _shared(raw, "child_1")["timing"] = {"start": _ref("start", 2), "end": _ref("end", -100)}
     job = raw["scenarios"][0]["events"][0]
     job["config"]["income_cap"]["end"] = _ref("start", 30)
-    _shared(raw, "laptop")["timing"]["end"] = _ref("end", event="holiday")
+    _shared(raw, "home")["timing"]["end"] = _ref("end", event="child_1")
 
     migrated = migrate_household(raw)
 
-    assert _shared(migrated, "holiday")["timing"] == {"start": 2, "end": 20}
+    assert _shared(migrated, "child_1")["timing"] == {"start": 2, "end": 20}
     assert _shared(migrated, "child_1")["config"]["income_caps"][0]["end"] == 30
-    assert _shared(migrated, "laptop")["timing"]["end"] == _ref("end", event="holiday")
+    assert _shared(migrated, "home")["timing"]["end"] == _ref("end", event="child_1")
 
 
 def test_shared_reference_that_differs_by_scenario_is_copied() -> None:
     """Check that a shared event keeps each scenario's resolved month."""
     raw = _earlier()
     _shared(raw, "country")["timing"]["end"] = 120
-    _shared(raw, "gifts")["timing"]["end"] = _ref("end")
+    gifts = next(item for item in raw["shared_events"] if item["id"] == "gifts")
+    gifts["timing"]["end"] = _ref("end")
     raw["scenarios"][1]["events"].append(_country(end=150))
 
     migrated = migrate_household(raw)
     scenarios = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
 
-    ends = [next(e.timing.end for e in s.events if e.id == "gifts") for s in scenarios]
+    ends = [
+        next(item.end for item in s.household.spending.items if item.id == "gifts")
+        for s in scenarios
+    ]
     assert ends == [120, 150, 120, 120]
 
 
@@ -200,29 +242,29 @@ def test_country_event_replacing_a_shared_event_leaves_it_out() -> None:
     raw = _earlier()
     scenario = raw["scenarios"][1]
     scenario["remove_events"] = ["country"]
-    scenario["events"].append(_country("holiday"))
+    scenario["events"].append(_country("home"))
 
     migrated = migrate_household(raw)
     first, second, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
 
-    assert migrated["scenarios"][1]["remove_events"] == ["holiday"]
-    assert "holiday" in {event.id for event in first.events}
-    assert "holiday" not in {event.id for event in second.events}
+    assert migrated["scenarios"][1]["remove_events"] == ["home"]
+    assert "home" in {event.id for event in first.events}
+    assert "home" not in {event.id for event in second.events}
 
 
 def test_unused_shared_event_keeps_its_resolved_month() -> None:
     """Check that a shared event no scenario uses can be restored after conversion."""
     raw = _earlier()
-    _shared(raw, "holiday")["timing"]["start"] = _ref("start", 2)
+    _shared(raw, "home")["timing"]["start"] = _ref("start", 2)
     for scenario in raw["scenarios"]:
-        scenario["remove_events"] = ["holiday"]
+        scenario["remove_events"] = ["home"]
 
     migrated = migrate_household(raw)
     migrated["scenarios"][0]["remove_events"] = []
     restored, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
 
-    holiday = next(event for event in restored.view(120).events if event.id == "holiday")
-    assert holiday.timing.start == 2
+    home = next(event for event in restored.view(120).events if event.id == "home")
+    assert home.timing.start == 2
 
 
 @pytest.mark.parametrize(
@@ -391,15 +433,15 @@ def test_references_to_a_moved_job_keep_their_month() -> None:
     """Check that months linked to a moved job are fixed, also in unused shared events."""
     raw = _earlier()
     _shared(raw, "partner_job")["timing"]["end"] = 100
-    _shared(raw, "holiday")["timing"]["start"] = _ref("start", 3, "partner_job")
-    _shared(raw, "laptop")["timing"]["end"] = _ref("end", -10, "partner_job")
+    _shared(raw, "child_1")["timing"]["start"] = _ref("start", 3, "partner_job")
+    _shared(raw, "home")["timing"]["end"] = _ref("end", -10, "partner_job")
     for scenario in raw["scenarios"]:
-        scenario["remove_events"] = ["laptop"]
+        scenario["remove_events"] = ["home"]
 
     migrated = migrate_household(raw)
 
-    assert _shared(migrated, "holiday")["timing"]["start"] == 3
-    assert _shared(migrated, "laptop")["timing"]["end"] == 90
+    assert _shared(migrated, "child_1")["timing"]["start"] == 3
+    assert _shared(migrated, "home")["timing"]["end"] == 90
 
 
 def test_unconvertible_jobs_are_refused() -> None:
@@ -414,11 +456,11 @@ def test_unconvertible_jobs_are_refused() -> None:
     assert (caught.value.scenario, caught.value.event_id) == (scenario["name"], "extra")
 
     raw = _earlier()
-    _shared(raw, "partner_job")["timing"]["start"] = _ref("start", event="holiday")
+    _shared(raw, "partner_job")["timing"]["start"] = _ref("start", event="home")
     scenario = raw["scenarios"][1]
-    holiday = copy.deepcopy(_shared(raw, "holiday"))
-    holiday["timing"]["start"] = 2
-    scenario["events"].append(holiday)
+    home = copy.deepcopy(_shared(raw, "home"))
+    home["timing"]["start"] = 2
+    scenario["events"].append(home)
     with pytest.raises(ConfigError) as caught:
         migrate_household(raw)
     assert (caught.value.scenario, caught.value.event_id) == (scenario["name"], "partner_job")
@@ -430,7 +472,11 @@ def test_unused_shared_job_linked_to_a_scenario_event_converts(replaced: bool) -
     raw = _earlier()
     job = _shared(raw, "partner_job")
     job["timing"]["start"] = _ref("start", event="cue")
-    cue = copy.deepcopy(_shared(raw, "holiday")) | {"id": "cue"}
+    cue = copy.deepcopy(_shared(raw, "child_1")) | {
+        "id": "cue",
+        "timing": {"start": 0, "end": None},
+    }
+    cue["config"]["parental_leave"] = []
     for scenario in raw["scenarios"]:
         scenario["events"].append(copy.deepcopy(cue))
         if replaced:
@@ -507,3 +553,110 @@ def test_income_cap_without_a_child_is_refused() -> None:
         "primary_job",
         "config.income_cap",
     )
+
+
+def test_shared_goals_become_items_and_pots() -> None:
+    """Check that converted goals keep their months, growth, and earlier draw names."""
+    raw = _earlier()
+    gifts = next(event for event in raw["shared_events"] if event["id"] == "gifts")
+    gifts["config"]["growth"] = {"mode": "linked", "rate": 0.01}
+    pot = next(event for event in raw["shared_events"] if event["id"] == "savings_pot")
+    pot["config"]["growth"] = {"mode": "fixed", "rate": 0.02}
+    pot["timing"]["start"] = 3
+
+    migrated = migrate_household(raw)
+    loaded = event_household_from_mapping(migrated, SCHEMA)
+
+    holiday = next(item for item in loaded.household.spending.items if item.id == "holiday")
+    grown = next(item for item in loaded.household.spending.items if item.id == "gifts")
+    saved = loaded.household.savings_pots[0]
+    assert holiday.growth.mode == "fixed" and holiday.growth.rate == 0.0
+    assert holiday.end == 6
+    assert grown.growth.mode == "linked" and grown.growth.rate == 0.01
+    assert (saved.start, saved.growth.rate if saved.growth else None) == (3, 0.02)
+    assert all(event["type"] != "spending_goal" for event in migrated["shared_events"])
+
+
+def test_scenario_goal_changes_become_overrides() -> None:
+    """Check that a scenario can change or remove a converted item or pot."""
+    raw = _earlier()
+    holiday = copy.deepcopy(
+        next(event for event in raw["shared_events"] if event["id"] == "holiday")
+    )
+    holiday["config"]["monthly_gbp"] = 200.0
+    raw["scenarios"][1]["events"].append(holiday)
+    raw["scenarios"][2]["remove_events"] = ["savings_pot"]
+
+    migrated = migrate_household(raw)
+    scenarios = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    assert scenarios[1].household.spending.items[0].monthly_gbp == 200.0
+    assert scenarios[2].household.savings_pots == ()
+
+
+@pytest.mark.parametrize(
+    ("change", "event_id", "key"),
+    [
+        (
+            lambda raw: next(e for e in raw["shared_events"] if e["id"] == "holiday").update(
+                timing={"start": 2, "end": 6}
+            ),
+            "holiday",
+            "timing.start",
+        ),
+        (
+            lambda raw: raw["scenarios"][0]["events"].append(
+                {
+                    "id": "extra",
+                    "type": "spending_goal",
+                    "name": "Extra",
+                    "timing": {"start": 0, "end": None},
+                    "config": {"kind": "outflow", "monthly_gbp": 10.0, "target_gbp": 0.0},
+                }
+            ),
+            "extra",
+            "type",
+        ),
+    ],
+)
+def test_unconvertible_goals_are_refused(change: Any, event_id: str, key: str) -> None:
+    """Check that a late outflow or a scenario-only goal is refused and named."""
+    raw = _earlier()
+    change(raw)
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert error.event_id == event_id and error.key == key
+
+
+@pytest.mark.parametrize("where", ["shared", "replacement", "unused"])
+def test_outflow_target_is_refused(where: str) -> None:
+    """Check that an earlier outflow with a non-zero target is refused and named."""
+    raw = _earlier()
+    holiday = next(event for event in raw["shared_events"] if event["id"] == "holiday")
+    if where == "shared":
+        holiday["config"]["target_gbp"] = 5.0
+        scenario = raw["scenarios"][0]["name"]
+    elif where == "replacement":
+        changed = copy.deepcopy(holiday)
+        changed["config"]["target_gbp"] = 5.0
+        raw["scenarios"][1]["events"].append(changed)
+        scenario = raw["scenarios"][1]["name"]
+    else:
+        holiday["config"]["target_gbp"] = 5.0
+        for item in raw["scenarios"]:
+            item["remove_events"] = ["holiday"]
+        scenario = "shared_events"
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert (error.scenario, error.event_id, error.key) == (
+        scenario,
+        "holiday",
+        "config.target_gbp",
+    )
+    assert "must be 0 for an outflow" in str(error)

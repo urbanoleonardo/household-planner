@@ -9,9 +9,11 @@
 #   inside current_job: end
 #   starting_balances: isa_mix
 #   spending: living_growth, fixed_bills_growth, discretionary_growth, shock_growth
+#   inside a spending item: end
+#   inside a savings pot: start, end, growth
 #   mortgage: area, property_type
 #   job: growth, bonus_variation, rsu_index, rsu_company_std
-#   child and spending_goal: growth
+#   child: growth
 #   inside a growth setting: driver, variation_std
 #   inside an investment mix holding: annual_fee, hedged
 #
@@ -117,6 +119,24 @@ spending:
   # monthly noise, and keeps the floor. fixed_bills_growth and discretionary_growth replace
   # their CPI growth. shock_growth turns one-off costs into their expected monthly amount, or
   # scales the random costs when its variation_std is above 0.
+  # Named spending items start at month 0. Each has an id, a name, a monthly amount, and a
+  # growth setting. The optional end is the first month the item is no longer spent.
+  items:
+    - id: holiday
+      name: Holiday
+      monthly_gbp: 150.0
+      growth: {mode: fixed, rate: 0.0}
+      end: 6
+    - id: laptop
+      name: New laptop
+      monthly_gbp: 100.0
+      growth: {mode: fixed, rate: 0.0}
+      end: 12
+    - id: gifts
+      name: Gifts
+      monthly_gbp: 80.0
+      growth: {mode: fixed, rate: 0.0}
+      end: 120
 
 # Cash reserve. Surplus fills it up to the target, which rises with CPI.
 emergency_fund:
@@ -126,6 +146,16 @@ emergency_fund:
   switch_month: 60
   # Cash below this level counts as cash stress.
   cash_stress_threshold_gbp: 3000.0
+
+# Savings pots. Each has an id, a name, a monthly amount, and a target balance. Surplus fills
+# a pot up to the target. Pots earn no return. The optional start and end are the first month
+# of saving and the first month saving stops. start defaults to month 0. The optional growth
+# setting grows the monthly amount from the start of the simulation. The target stays as entered.
+savings_pots:
+  - id: savings_pot
+    name: Savings pot
+    monthly_gbp: 500.0
+    target_gbp: 4000.0
 
 # Estate charge, paid on top of fixed bills only when run_simulation is called with
 # use_rpi_estate_charge=True. It is off by default.
@@ -193,33 +223,6 @@ shared_events:
       # The optional growth setting replaces CPI for the childcare fees and the costs after
       # childcare.
 
-  # Spending goals. outflow spends monthly_gbp each month and needs target_gbp: 0.0.
-  # reserve saves up to monthly_gbp each month until it reaches target_gbp.
-  # The optional growth setting grows monthly_gbp from the start of the simulation.
-  - id: holiday
-    type: spending_goal
-    name: Holiday
-    timing: {start: 0, end: 6}
-    config: {kind: outflow, monthly_gbp: 150.0, target_gbp: 0.0}
-
-  - id: laptop
-    type: spending_goal
-    name: New laptop
-    timing: {start: 0, end: 12}
-    config: {kind: outflow, monthly_gbp: 100.0, target_gbp: 0.0}
-
-  - id: gifts
-    type: spending_goal
-    name: Gifts
-    timing: {start: 0, end: 120}
-    config: {kind: outflow, monthly_gbp: 80.0, target_gbp: 0.0}
-
-  - id: savings_pot
-    type: spending_goal
-    name: Savings pot
-    timing: {start: 0, end: null}
-    config: {kind: reserve, monthly_gbp: 500.0, target_gbp: 4000.0}
-
   # Refinancing of the mortgage and the budget for a future home.
   - id: home
     type: housing
@@ -283,7 +286,9 @@ scenarios:
     # Changes to starting values, such as {key: spending.living_monthly_gbp, value: 1000.0}
     # or {key: members.primary.pension_gbp, value: 50000.0} or {key: country, value: uk}.
     # members.<id>.current_job.<key> changes a current job, and a null members.<id>.current_job
-    # removes it.
+    # removes it. spending.items.<id>.<key> changes a spending item, savings_pots.<id>.<key>
+    # changes a savings pot, and a null value for spending.items.<id> or savings_pots.<id>
+    # removes that item or pot.
     overrides: []
 
   - name: Offer A without income cap

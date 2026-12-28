@@ -69,14 +69,19 @@ def test_new_scenario_needs_only_yaml(tmp_path: Path) -> None:
     """Check that a new scenario can be added in YAML alone."""
     raw = _example_raw()
     raw["scenarios"].append(
-        {"name": "No holiday", "events": [], "remove_events": ["holiday"], "overrides": []}
+        {
+            "name": "No holiday",
+            "events": [],
+            "remove_events": [],
+            "overrides": [{"key": "spending.items.holiday", "value": None}],
+        }
     )
     path = _write(tmp_path / "household.yaml", raw)
 
     added = load_scenarios(path)[-1]
 
     assert added.name == "No holiday"
-    assert "holiday" not in {event.id for event in added.events}
+    assert "holiday" not in {item.id for item in added.household.spending.items}
 
 
 def test_missing_scenario_key_raises(tmp_path: Path) -> None:

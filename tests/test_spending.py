@@ -28,6 +28,7 @@ CONFIG = SpendingConfig(
     shock_annual_probability=0.1,
     shock_min_gbp=500.0,
     shock_max_gbp=1500.0,
+    items=(),
 )
 ESTATE = EstateChargeSettings(
     initial_monthly_gbp=100.0, index_type="fixed_pct", fixed_annual_pct=0.05, annual_reset_month=3

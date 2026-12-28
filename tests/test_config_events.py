@@ -68,10 +68,17 @@ def _event(
     }
 
 
-def _goal(event_id: str, monthly: float, end: Any = None) -> dict[str, Any]:
-    """Return a raw outflow goal."""
-    settings = {"kind": "outflow", "monthly_gbp": monthly, "target_gbp": 0.0}
-    return _event(event_id, "spending_goal", settings, end=end)
+def _item(item_id: str, monthly: float, end: Any = None) -> dict[str, Any]:
+    """Return a raw spending item."""
+    item = {
+        "id": item_id,
+        "name": item_id.title(),
+        "monthly_gbp": monthly,
+        "growth": {"mode": "fixed", "rate": 0.0},
+    }
+    if end is not None:
+        item["end"] = end
+    return item
 
 
 def _raw() -> dict[str, Any]:
@@ -93,6 +100,7 @@ def _raw() -> dict[str, Any]:
             "shock_annual_probability": 0.1,
             "shock_min_gbp": 500.0,
             "shock_max_gbp": 1500.0,
+            "items": [_item("holiday", 100.0, end=12), _item("gifts", 50.0)],
         },
         "emergency_fund": {
             "initial_target_gbp": 10000.0,
@@ -113,10 +121,9 @@ def _raw() -> dict[str, Any]:
             "remaining_months": 240,
             "monthly_payment_gbp": 1200.0,
         },
+        "savings_pots": [],
         "shared_events": [
             _event("child_1", "child", CHILD, start=6),
-            _goal("holiday", 100.0, end=12),
-            _goal("gifts", 50.0),
         ],
         "scenarios": [
             {
@@ -147,20 +154,21 @@ def test_loads_events_with_null_and_timing_references(tmp_path: Path) -> None:
     """Check that events load with their own config types, null ends, and references."""
     raw = _raw()
     reference = {"event": "child_1", "milestone": "start", "offset_months": 2}
-    raw["shared_events"][2]["timing"]["start"] = reference
+    raw["shared_events"][0]["timing"]["start"] = 6
 
     (scenario,) = _load(tmp_path, raw)
     events = {event.id: event for event in scenario.events}
 
     assert events["primary_job"].timing == Timing(0, None)
-    assert events["gifts"].timing.start == TimingReference("child_1", "start", 2)
     job = events["primary_job"].config
     assert isinstance(job, JobConfig)
     (cap,) = events["child_1"].config.income_caps
     assert cap.end == TimingReference("child_1", "childcare_end", 0)
     assert events["child_1"].config.parental_leave[0].months == 6
     assert scenario.members == ("primary", "partner")
-    assert len(scenario.view(120).events) == 4
+    assert len(scenario.view(120).events) == 2
+    assert [item.id for item in scenario.household.spending.items] == ["holiday", "gifts"]
+    del reference
 
 
 def test_scenario_replaces_removes_and_overrides(tmp_path: Path) -> None:
@@ -169,19 +177,22 @@ def test_scenario_replaces_removes_and_overrides(tmp_path: Path) -> None:
     raw["scenarios"].append(
         {
             "name": "Changed",
-            "events": [_goal("holiday", 300.0, end=6), _goal("car", 80.0)],
-            "remove_events": ["gifts"],
+            "events": [],
+            "remove_events": [],
             "overrides": [
                 {"key": "spending.discretionary_monthly_gbp", "value": 250.0},
                 {"key": "members.partner.pension_gbp", "value": 15000},
+                {"key": "spending.items.holiday.monthly_gbp", "value": 300.0},
+                {"key": "spending.items.gifts", "value": None},
             ],
         }
     )
 
     base, changed = _load(tmp_path, raw)
 
-    assert [event.id for event in changed.events] == ["child_1", "holiday", "car"]
-    assert changed.events[1].config.monthly_gbp == 300.0
+    assert [event.id for event in changed.events] == ["child_1"]
+    assert changed.household.spending.items[0].monthly_gbp == 300.0
+    assert [item.id for item in changed.household.spending.items] == ["holiday"]
     assert changed.household.spending.discretionary_monthly_gbp == 250.0
     assert changed.household.members[1].pension_gbp == 15000.0
     assert base.household.spending.discretionary_monthly_gbp == 200.0

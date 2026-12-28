@@ -67,13 +67,13 @@ def test_new_events_start_from_existing_ones() -> None:
     """Check that a new event copies an existing event of its type under a new id."""
     assert set(events.event_types()) == set(REGISTRY.config_types())
     assert events.event_types()[:2] == ("job", "child")
-    goal = next(e for e in HOUSEHOLD.shared_events if e.type == "spending_goal")
-    new = events.new_event(HOUSEHOLD, FIRST, "spending_goal")
-    assert new.config == goal.config and new.timing == goal.timing
-    assert new.id == "spending_goal_1" and new.name == "New spending goal"
+    child = next(e for e in HOUSEHOLD.shared_events if e.type == "child")
+    new = events.new_event(HOUSEHOLD, FIRST, "child")
+    assert new.config.parental_leave == child.config.parental_leave
+    assert new.id == "child_2" and new.name == "New child"
     added = events.add_event(HOUSEHOLD, FIRST, new)
-    again = events.new_event(added, FIRST, "spending_goal")
-    assert again.id == "spending_goal_2" and again.name == "New spending goal 2"
+    again = events.new_event(added, FIRST, "child")
+    assert again.id == "child_3" and again.name == "New child 2"
     assert events.new_event(HOUSEHOLD, FIRST, "child", frozenset({"child_2"})).id == "child_3"
 
 
@@ -94,7 +94,7 @@ def test_new_events_fall_back_to_the_example_with_mapped_people() -> None:
     child = events.new_event(household, None, "child")
     assert [leave.member for leave in child.config.parental_leave] == ["person_0"]
     assert child.config.income_caps == ()
-    for kind in ("child", "housing", "spending_goal"):
+    for kind in ("child", "housing"):
         household = events.add_event(household, None, events.new_event(household, None, kind))
     assert check(replace(CONFIG, household=household), [FIRST]) == []
 
@@ -110,7 +110,7 @@ def test_housing_is_offered_once() -> None:
 def test_removing_events_finds_links_and_clears_changes() -> None:
     """Check that linked events are named and a removed shared event leaves no changes."""
     assert events.dependents(_linked().household, None, "child_1")
-    assert events.dependents(HOUSEHOLD, None, "holiday") == []
+    assert events.dependents(HOUSEHOLD, None, "home") == []
     child = next(e for e in HOUSEHOLD.shared_events if e.id == "child_1")
     first, second, *rest = HOUSEHOLD.scenarios
     changed = replace(
@@ -135,10 +135,10 @@ def test_add_event_opens_the_editor() -> None:
         await user.should_see("Add a life event")
         housing = next(iter(user.find(marker="add:housing").elements))
         assert "disabled" in housing.props
-        user.find(marker="add:spending_goal").click()
-        await user.should_see("New spending goal")
+        user.find(marker="add:child").click()
+        await user.should_see("New child")
         user.find(marker="close-editor")
-        assert shell.state.config.household.scenarios[0].events[-1].id == "spending_goal_1"
+        assert shell.state.config.household.scenarios[0].events[-1].id == "child_2"
         assert shell.state.edited
         user.find(marker="editor-reset-all").click()
         assert shell.state.config == CONFIG

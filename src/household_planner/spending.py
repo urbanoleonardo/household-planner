@@ -2,18 +2,37 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from household_planner.config import (
     EstateChargeSettings,
     GrowthSetting,
     MarketPriors,
+    SavingsPot,
     SpendingConfig,
+    SpendingItem,
+    StartingHousehold,
 )
 from household_planner.draws import DrawSource
 from household_planner.growth import growth_index, spending_index
 from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
+from household_planner.ledger import Account, Growth, Outflow
 from household_planner.macro import Inflation
+
+if TYPE_CHECKING:
+    from household_planner.engine import MonthState
+    from household_planner.events.base import MonthContext, Phase
+    from household_planner.ledger import HouseholdState
+
+GOAL_PREFIX = "spending_goal:"
+"""Prefix of a savings pot's account name and of a goal's growth draw source."""
+
+
+def goal_name(goal_id: str) -> str:
+    """Return the account and draw-source name kept from the earlier spending goal."""
+    return f"{GOAL_PREFIX}{goal_id}"
 
 
 class Spending:
@@ -131,3 +150,102 @@ class Spending:
         return (self._draws.random("spending.shock") < (config.shock_annual_probability / 12.0)) * (
             self._draws.uniform("spending.shock_size", config.shock_min_gbp, config.shock_max_gbp)
         )
+
+
+class SpendingItemRun:
+    """A spending item bound to a run."""
+
+    def __init__(self, item: SpendingItem, draws: DrawSource) -> None:
+        self._item = item
+        self._draws = draws
+
+    def start(self) -> int:
+        """Return the first month the item is spent."""
+        return 0
+
+    def end(self) -> int | None:
+        """Return the first month the item is no longer spent."""
+        return self._item.end
+
+    def phases(self) -> tuple[Phase, ...]:
+        """Return the phases this item uses."""
+        from household_planner.events.base import Phase as RunPhase
+
+        return (RunPhase.SPENDING,)
+
+    def active(self, month: int) -> bool:
+        """Return whether the item is spent in `month`."""
+        end = self._item.end
+        return month >= 0 and (end is None or month < end)
+
+    def step(self, phase: Phase, month: MonthContext) -> None:
+        """Spend this month's amount."""
+        from household_planner.events.base import Phase as RunPhase
+
+        if phase is not RunPhase.SPENDING or not self.active(month.month):
+            return
+        state: MonthState = month.state
+        item = self._item
+        index = spending_index(
+            item.growth, month.month, state.inflation, self._draws, goal_name(item.id)
+        )
+        state.ledger.add_outflow(Outflow.OUTFLOW_GOALS, item.monthly_gbp * index)
+
+
+class SavingsPotRun:
+    """A savings pot bound to a run."""
+
+    def __init__(self, pot: SavingsPot, account: Account, draws: DrawSource) -> None:
+        self._pot = pot
+        self._account = account
+        self._draws = draws
+
+    def start(self) -> int:
+        """Return the first month the pot is filled."""
+        return 0 if self._pot.start is None else self._pot.start
+
+    def end(self) -> int | None:
+        """Return the first month the pot stops filling."""
+        return self._pot.end
+
+    def phases(self) -> tuple[Phase, ...]:
+        """Return the phases this pot uses."""
+        from household_planner.events.base import Phase as RunPhase
+
+        return (RunPhase.SAVING,)
+
+    def active(self, month: int) -> bool:
+        """Return whether the pot is filled in `month`."""
+        end = self._pot.end
+        return month >= self.start() and (end is None or month < end)
+
+    def step(self, phase: Phase, month: MonthContext) -> None:
+        """Add this month's saving, up to the target."""
+        from household_planner.events.base import Phase as RunPhase
+
+        if phase is not RunPhase.SAVING or not self.active(month.month):
+            return
+        state: MonthState = month.state
+        pot = self._pot
+        amount: np.ndarray | float = pot.monthly_gbp
+        if pot.growth is not None:
+            index = spending_index(
+                pot.growth, month.month, state.inflation, self._draws, goal_name(pot.id)
+            )
+            amount = pot.monthly_gbp * index
+        room = np.maximum(0.0, pot.target_gbp - self._account.balance)
+        state.ledger.add_surplus_saving(goal_name(pot.id), np.minimum(amount, room))
+
+
+def bind_goals(
+    household: StartingHousehold, state: HouseholdState, draws: DrawSource
+) -> tuple[SpendingItemRun | SavingsPotRun, ...]:
+    """Declare each savings pot's account and bind the household's items and pots."""
+    items = tuple(SpendingItemRun(item, draws) for item in household.spending.items)
+    pots = []
+    for pot in household.savings_pots:
+        account = state.declare_account(
+            goal_name(pot.id), Growth.NONE, liquid=True, cap=pot.target_gbp
+        )
+        pots.append(SavingsPotRun(pot, account, draws))
+    return (*items, *pots)

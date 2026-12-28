@@ -158,9 +158,9 @@ def test_pay_growth_starts_fixed_and_switches_modes() -> None:
     _visit(state, visit)
 
 
-@pytest.mark.parametrize("event_id", ["child_1", "holiday"])
+@pytest.mark.parametrize("event_id", ["child_1"])
 def test_other_events_offer_growth(event_id: str) -> None:
-    """Check that children and spending goals offer linked growth."""
+    """Check that children offer linked growth."""
     state = _state()
 
     async def visit(user: User, shell: Shell) -> None:

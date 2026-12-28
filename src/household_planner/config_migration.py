@@ -16,6 +16,8 @@ from household_planner.config import (
     EventSchema,
     GrowthSetting,
     Override,
+    SavingsPot,
+    SpendingItem,
     event_household_from_mapping,
     located_error,
     market_priors_from_mapping,
@@ -41,7 +43,9 @@ from household_planner.events.timing import ResolvedEvents, TimingError, resolve
 _COUNTRY = "country"
 _JOB = "job"
 _CHILD = "child"
+_GOAL = "spending_goal"
 _RATE = "usd_to_gbp"
+_FLAT = GrowthSetting("fixed", 0.0)
 _TIMING_ERROR = re.compile(
     r"scenario '.*?', event '(?P<event>.*?)', (?P<key>[^:]+): (?P<problem>.*)", re.DOTALL
 )
@@ -109,6 +113,16 @@ class _LegacyJob:
     rsu_company_std: float | None = None
 
 
+@dataclass(frozen=True)
+class _LegacySpendingGoal:
+    """Settings of a `spending_goal` event in the earlier format."""
+
+    kind: str
+    monthly_gbp: float
+    target_gbp: float
+    growth: GrowthSetting | None = None
+
+
 def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     """Convert an earlier household mapping to the current format.
 
@@ -117,7 +131,8 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     months they resolved to. Jobs drop their own `usd_to_gbp`, which `migrate_market` moves to
     the market assumptions. Shared jobs that start at month 0 become their members' current
     jobs, and scenario changes to them become overrides. Each job's income cap moves to the
-    child its end refers to, or else to the scenario's earliest child.
+    child its end refers to, or else to the scenario's earliest child. Shared spending goals
+    become spending items and savings pots.
 
     Args:
         raw: The mapping of an earlier household file. It is left unchanged.
@@ -142,7 +157,8 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     moved = _move_country(config, where)
     _job_rate(config, where)
     capped = _move_income_caps(moved, where)
-    migrated = event_household_to_mapping(_move_current_jobs(_convert_jobs(capped), where))
+    moved_goals = _move_spending_goals(_move_current_jobs(_convert_jobs(capped), where), where)
+    migrated = event_household_to_mapping(moved_goals)
     current = EventSchema(EventConfig, Timing, REGISTRY.config_types())
     resolve_scenarios(event_household_from_mapping(migrated, current, where), where)
     return migrated
@@ -196,6 +212,7 @@ def _load_legacy(raw: object, where: str) -> EventHousehold:
         _COUNTRY: _LegacyCountry,
         _JOB: _LegacyJob,
         _CHILD: _LegacyChild,
+        _GOAL: _LegacySpendingGoal,
     }
     legacy = EventSchema(EventConfig, Timing, configs)
     placeholder = next(iter(jurisdictions.JURISDICTIONS))
@@ -203,7 +220,15 @@ def _load_legacy(raw: object, where: str) -> EventHousehold:
     for i, member in enumerate(members if isinstance(members, list) else ()):
         if isinstance(member, dict) and "current_job" in member:
             raise located_error(where, f"members[{i}].current_job", "unknown key.")
-    return event_household_from_mapping(raw | {_COUNTRY: placeholder}, legacy, where)
+    spending = raw.get("spending")
+    if isinstance(spending, dict) and "items" in spending:
+        raise located_error(where, "spending.items", "unknown key.")
+    if "savings_pots" in raw:
+        raise located_error(where, "savings_pots", "unknown key.")
+    filled = raw | {_COUNTRY: placeholder, "savings_pots": []}
+    if isinstance(spending, dict):
+        filled["spending"] = spending | {"items": []}
+    return event_household_from_mapping(filled, legacy, where)
 
 
 def _job_rate(config: EventHousehold, where: str) -> float | None:
@@ -531,6 +556,157 @@ def _field_differences(base: Any, changed: Any, key: str) -> list[Override]:
     return found
 
 
+def _is_goal(event: EventConfig[Any]) -> bool:
+    """Return whether an earlier event is a `spending_goal` event."""
+    return event.type == _GOAL
+
+
+def _move_spending_goals(config: EventHousehold, where: str) -> EventHousehold:
+    """Move shared spending goals into spending items and savings pots."""
+    resolved = resolve_scenarios(config, where)
+    shared_goals = [event for event in config.shared_events if event.type == _GOAL]
+    shared_ids = {event.id for event in shared_goals}
+    rewritten: list[dict[str, EventConfig[Any]]] = []
+    versions: list[dict[str, EventConfig[Any]]] = []
+    for scenario in resolved:
+        timing = _timing(scenario.events, scenario.simulation_months, scenario.name, where)
+        kept = {}
+        goals = {}
+        for event in scenario.events:
+            if event.type != _GOAL:
+                fixed = event
+                for goal_id in (e.id for e in scenario.events if e.type == _GOAL):
+                    fixed = _fixed(fixed, timing, goal_id, where, scenario.name)
+                kept[event.id] = fixed
+                continue
+            if event.id not in shared_ids:
+                raise located_error(
+                    where,
+                    "type",
+                    "exists only in this scenario.",
+                    scenario.name,
+                    event.id,
+                )
+            done = next(item for item in timing.events if item.id == event.id)
+            _check_legacy_goal(event, done.timing.start, where, scenario.name)
+            goals[event.id] = replace(event, timing=Timing(done.timing.start, done.timing.end))
+        rewritten.append(kept)
+        versions.append(goals)
+
+    bases: dict[str, EventConfig[Any]] = {}
+    for event in shared_goals:
+        users = [i for i, goals in enumerate(versions) if event.id in goals]
+        if users:
+            bases[event.id] = versions[users[0]][event.id]
+        else:
+            timing = _timing(
+                (*config.shared_events,), config.simulation_months, "shared_events", where
+            )
+            done = next(item for item in timing.events if item.id == event.id)
+            _check_legacy_goal(event, done.timing.start, where, "shared_events")
+            bases[event.id] = replace(event, timing=Timing(done.timing.start, done.timing.end))
+
+    items = tuple(
+        _item(bases[event.id]) for event in shared_goals if bases[event.id].config.kind == "outflow"
+    )
+    pots = tuple(
+        _pot(bases[event.id]) for event in shared_goals if bases[event.id].config.kind == "reserve"
+    )
+    scenarios = []
+    for scenario, events, goals in zip(config.scenarios, rewritten, versions, strict=True):
+        own = [events[event.id] for event in scenario.events if event.id in events]
+        overrides = list(scenario.overrides)
+        for goal in shared_goals:
+            base = bases[goal.id]
+            version = goals.get(goal.id)
+            key = (
+                f"spending.items.{goal.id}"
+                if base.config.kind == "outflow"
+                else f"savings_pots.{goal.id}"
+            )
+            if version is None:
+                overrides.append(Override(key, None))
+            elif version.config.kind != base.config.kind:
+                raise located_error(
+                    where, "config.kind", "changes kind in this scenario.", scenario.name, goal.id
+                )
+            else:
+                overrides += _goal_differences(base, version, key)
+        scenarios.append(
+            replace(
+                scenario,
+                events=tuple(own),
+                remove_events=tuple(i for i in scenario.remove_events if i not in shared_ids),
+                overrides=tuple(overrides),
+            )
+        )
+    shared = [event for event in config.shared_events if event.type != _GOAL]
+    shared_events, scenarios = _settle_shared(
+        config, shared, scenarios, rewritten, resolved, where, _is_goal
+    )
+    household = replace(
+        config.household,
+        spending=replace(config.household.spending, items=items),
+        savings_pots=pots,
+    )
+    return replace(
+        config, household=household, shared_events=shared_events, scenarios=tuple(scenarios)
+    )
+
+
+def _check_legacy_goal(event: EventConfig[Any], start: int, where: str, scenario: str) -> None:
+    """Refuse an earlier spending goal the current format cannot represent."""
+    if event.config.kind not in ("outflow", "reserve"):
+        raise located_error(where, "config.kind", "must be outflow or reserve.", scenario, event.id)
+    if event.config.kind == "outflow" and start != 0:
+        raise located_error(where, "timing.start", "must be month 0.", scenario, event.id)
+    if event.config.kind == "outflow" and event.config.target_gbp != 0.0:
+        raise located_error(
+            where, "config.target_gbp", "must be 0 for an outflow.", scenario, event.id
+        )
+
+
+def _month(value: object) -> int | None:
+    """Return a resolved month, or `None` when the goal has no end."""
+    if value is None or isinstance(value, int):
+        return value
+    raise TypeError(f"Expected a resolved month, got {type(value).__name__}.")
+
+
+def _item(event: EventConfig[Any]) -> SpendingItem:
+    """Return the spending item for an earlier outflow goal."""
+    growth = event.config.growth if event.config.growth is not None else _FLAT
+    return SpendingItem(
+        event.id, event.name, event.config.monthly_gbp, growth, _month(event.timing.end)
+    )
+
+
+def _pot(event: EventConfig[Any]) -> SavingsPot:
+    """Return the savings pot for an earlier reserve goal."""
+    start = _month(event.timing.start)
+    return SavingsPot(
+        event.id,
+        event.name,
+        event.config.monthly_gbp,
+        event.config.target_gbp,
+        None if start == 0 else start,
+        _month(event.timing.end),
+        event.config.growth,
+    )
+
+
+def _goal_differences(
+    base: EventConfig[Any], changed: EventConfig[Any], key: str
+) -> list[Override]:
+    """Return the overrides that turn one converted goal into another."""
+    if base.config.kind == "outflow":
+        old, new = _item(base), _item(changed)
+    else:
+        old, new = _pot(base), _pot(changed)
+    found = _field_differences(old, new, key)
+    return [override for override in found if not override.key.endswith(".id")]
+
+
 def _move_country(config: EventHousehold, where: str) -> EventHousehold:
     """Replace the `country` events with the household's country."""
     countries: list[str] = []
@@ -649,7 +825,7 @@ def _resolve(events: tuple[EventConfig[Any], ...], horizon: int, name: str) -> R
         events,
         horizon,
         name,
-        lambda e: {} if e.type == _COUNTRY else REGISTRY.get(e.type).milestones(e),
+        lambda e: {} if e.type in (_COUNTRY, _GOAL) else REGISTRY.get(e.type).milestones(e),
     )
 
 

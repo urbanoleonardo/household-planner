@@ -89,19 +89,16 @@ def test_end_month_and_until_the_end() -> None:
 
     async def check(user: User, state: AppState) -> None:
         user.find(marker="Shared setup").click()
-        user.find(marker="event:holiday").click()
-        await user.should_see("Last active month: Jun 2030")
-        note = next(iter(user.find("Last active month: Jun 2030").elements))
-        assert "hp-last-month" in note.classes and "hp-hint" not in note.classes
-        _set(user, "month:timing.end", "2030-10")
-        assert _event(state, "holiday").timing.end == 9
-        await user.should_see("Last active month: Sep 2030")
+        user.find(marker="event:child_1").click()
+        _set(user, "until:timing.end", False)
+        _set(user, "month:timing.end", "2032-10")
+        assert _event(state, "child_1").timing.end == 33
+        await user.should_see("Last active month: Sep 2032")
 
-        _set(user, "until:timing.end", True)
-        assert _event(state, "holiday").timing.end is None
         user.find(marker="reset:timing.end").click()
-        assert _event(state, "holiday").timing.end == 6
-        assert _find(user, "month:timing.end").value == "2030-07"
+        assert _event(state, "child_1").timing.end is None
+        _set(user, "until:timing.end", True)
+        assert _event(state, "child_1").timing.end is None
 
         user.find(marker="close-editor").click()
         await user.should_see("Shared life events")
@@ -129,9 +126,9 @@ def test_shared_event_is_read_only_in_a_scenario() -> None:
     """Check that a shared event opened from a scenario cannot be edited."""
 
     async def check(user: User, state: AppState) -> None:
-        user.find(marker="event:holiday").click()
+        user.find(marker="event:child_1").click()
         await user.should_see("Open it in Shared setup to edit it.")
-        assert not _find(user, "config.monthly_gbp").enabled
+        assert not _find(user, "config.childcare_early_monthly_gbp").enabled
         await user.should_not_see(marker="editor-reset-all")
 
     _visit(check)
@@ -149,10 +146,10 @@ def test_hidden_settings_take_the_values_the_engine_requires() -> None:
         assert state.config == CONFIG
 
         user.find(marker="Shared setup").click()
-        user.find(marker="event:savings_pot").click()
-        _set(user, "config.kind", "outflow")
-        assert _event(state, "savings_pot").config.target_gbp == 0.0
-        _set(user, "config.kind", "reserve")
+        user.find(marker="event:home").click()
+        _set(user, "config.remortgage.ltv_mode", "lump_always")
+        assert _event(state, "home").config.remortgage.ltv_mode == "lump_always"
+        user.find(marker="reset:config.remortgage.ltv_mode").click()
         assert state.config == CONFIG
 
     _visit(check)
@@ -160,14 +157,14 @@ def test_hidden_settings_take_the_values_the_engine_requires() -> None:
 
 def test_invalid_timing_stays_reachable() -> None:
     """Check that an event with invalid timing can still be opened and fixed."""
-    holiday = next(e for e in CONFIG.household.shared_events if e.id == "holiday")
-    broken = replace(holiday, timing=Timing(5, 3))
+    child = next(e for e in CONFIG.household.shared_events if e.id == "child_1")
+    broken = replace(child, timing=Timing(5, 3))
     config = replace(CONFIG, household=replace_event(CONFIG.household, None, broken))
 
     async def check(user: User, state: AppState) -> None:
-        await user.should_see("Holiday, Ends: month 3 must be after the start month 5.")
+        await user.should_see("First child, Ends: month 3 must be after the start month 5.")
         user.find(marker="Shared setup").click()
-        user.find(marker="event:holiday").click()
+        user.find(marker="event:child_1").click()
         await user.should_see("Fix the timing to see the milestones.")
         _set(user, "month:timing.end", "2031-01")
         await user.should_see("Starts: Jun 2030")
