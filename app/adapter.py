@@ -6,6 +6,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from app.fits import NO_FITS, LoadedFits, engine_fits
 from app.outputs import Output, describe_outputs
 from household_planner.calendar import CalendarMonth, SimulationPeriod
 from household_planner.config import (
@@ -34,11 +35,13 @@ class ScenarioResult:
         result: The engine's result.
         outputs: The same outputs with their labels and bases.
         period: The months of the run that produced the result.
+        fits: The saved fits the run used, by driver.
     """
 
     result: SimulationResult
     outputs: tuple[Output, ...]
     period: SimulationPeriod
+    fits: LoadedFits = NO_FITS
 
     @property
     def name(self) -> str:
@@ -87,15 +90,23 @@ def _run(
     n_paths: int,
     seed: int,
     months: int | None,
+    fits: LoadedFits,
 ) -> Iterator[ScenarioResult]:
     """Simulate the scenarios one at a time."""
     for scenario in scenarios:
         length = scenario.simulation_months if months is None else months
         result = run_10y_sim(
-            scenario, market, n_paths=n_paths, months=length, seed=seed, monthly=True
+            scenario,
+            market,
+            n_paths=n_paths,
+            months=length,
+            seed=seed,
+            monthly=True,
+            fits=engine_fits(fits),
         )
         period = SimulationPeriod(scenario.calendar.start, length)
-        yield ScenarioResult(result, describe_outputs(result, scenario, market, length), period)
+        outputs = describe_outputs(result, scenario, market, length)
+        yield ScenarioResult(result, outputs, period, fits)
 
 
 def run_scenarios(
@@ -106,6 +117,7 @@ def run_scenarios(
     seed: int = DEFAULT_SEED,
     months: int | None = None,
     current_month: CalendarMonth | None = None,
+    fits: LoadedFits = NO_FITS,
 ) -> Iterator[ScenarioResult]:
     """Simulate chosen scenarios with one seed and path count.
 
@@ -118,6 +130,7 @@ def run_scenarios(
         seed: Seed for the random draws of every scenario.
         months: Number of simulated months. Defaults to the configured length.
         current_month: The month a current-month start resolves to.
+        fits: Saved fits by driver. Drivers without one use the fixed assumptions.
 
     Returns:
         An iterator that yields each scenario's result, with its monthly metrics, as it finishes.
@@ -127,4 +140,4 @@ def run_scenarios(
             during a run are raised when its result is requested.
     """
     scenarios = _choose(config, scenario_names, current_month)
-    return _run(scenarios, config.market, n_paths, seed, months)
+    return _run(scenarios, config.market, n_paths, seed, months, fits)
