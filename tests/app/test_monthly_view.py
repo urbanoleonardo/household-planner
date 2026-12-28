@@ -255,7 +255,7 @@ def test_switching_metrics_does_not_rerun(
     def refuse(*args: object, **kwargs: object) -> None:
         raise AssertionError("The simulation ran again.")
 
-    monkeypatch.setattr(adapter, "run_10y_sim", refuse)
+    monkeypatch.setattr(adapter, "run_simulation", refuse)
     monkeypatch.setattr(layout, "run_scenarios", refuse)
 
     async def check(user: User, shell: Shell) -> None:

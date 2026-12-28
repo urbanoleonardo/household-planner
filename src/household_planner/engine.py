@@ -71,7 +71,7 @@ class MonthState:
 def _housing_outputs(reports: dict[str, float]) -> dict[str, float]:
     """Round the recorded housing reports. Missing reports stay empty."""
     return {
-        name: round(value, 1) if name == "p_under_85" else round(value)
+        name: round(value, 1) if name == "ltv_within_threshold_pct" else round(value)
         for name, value in reports.items()
     }
 
@@ -89,7 +89,7 @@ def _check_run(name: str, n_paths: int, months: int, seed: int) -> None:
         )
 
 
-def run_10y_sim(
+def run_simulation(
     scenario: ResolvedScenario,
     priors: MarketPriors,
     jurisdiction: Jurisdiction | None = None,
@@ -241,13 +241,13 @@ def run_10y_sim(
     tot_real = liq_real + pen_real
     return SimulationResult(
         name=scenario.name,
-        y10_liq=round(float(np.percentile(liq_real, 50))),
-        y10_pen=round(float(np.percentile(pen_real, 50))),
-        y10_jisa=round(float(np.percentile(child_savings(state) / cpi_cum, 50))),
-        y10_p10=round(float(np.percentile(tot_real, 10))),
-        y10_p50=round(float(np.percentile(tot_real, 50))),
-        y10_p90=round(float(np.percentile(tot_real, 90))),
-        crunch_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
+        end_liquid=round(float(np.percentile(liq_real, 50))),
+        end_pension=round(float(np.percentile(pen_real, 50))),
+        end_child_savings=round(float(np.percentile(child_savings(state) / cpi_cum, 50))),
+        end_wealth_p10=round(float(np.percentile(tot_real, 10))),
+        end_wealth_p50=round(float(np.percentile(tot_real, 50))),
+        end_wealth_p90=round(float(np.percentile(tot_real, 90))),
+        low_cash_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
         **_housing_outputs(run.reports),
         monthly=None if recorder is None else recorder.metrics(),
         per_path=per_path_results(state, cpi_cum, seed, months) if per_path else None,

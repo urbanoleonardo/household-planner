@@ -89,7 +89,7 @@ def _home_values(
 
     with monkeypatch.context() as patch:
         patch.setattr(engine, "settle", record)
-        engine.run_10y_sim(scenario, PRIORS, n_paths=4, months=months, **kwargs)
+        engine.run_simulation(scenario, PRIORS, n_paths=4, months=months, **kwargs)
     return np.array(seen)
 
 
@@ -155,7 +155,7 @@ def test_configured_area_and_type_choose_the_fit(monkeypatch: pytest.MonkeyPatch
     np.testing.assert_allclose(chosen[11], 105.0)
     np.testing.assert_allclose(fallback[11], 101.0)
     with pytest.raises(FitError, match=driver_id(AREA, "terraced")):
-        engine.run_10y_sim(_home(property_type="terraced"), PRIORS, n_paths=2, fits=fits)
+        engine.run_simulation(_home(property_type="terraced"), PRIORS, n_paths=2, fits=fits)
 
 
 def test_real_growth_combines_with_fixed_cpi(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -272,7 +272,7 @@ def test_registered_process_matches_the_fitting_code(tmp_path: Path) -> None:
 
     driver = HousePriceProcess.drivers[0]
     fit = read_fit(write_fit(_fit(driver, 0.02, model=macro.YEARLY_INDEPENDENT), tmp_path / "f"))
-    assert engine.run_10y_sim(SCENARIO, PRIORS, n_paths=4, months=13, fits={driver: fit})
+    assert engine.run_simulation(SCENARIO, PRIORS, n_paths=4, months=13, fits={driver: fit})
 
 
 @pytest.mark.parametrize(

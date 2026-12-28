@@ -13,7 +13,7 @@ from household_planner import inflation_model, macro
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.draws import DrawSource
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 from household_planner.fits import DataSource, FitError, SavedFit, read_fit, write_fit
 from household_planner.macro import (
@@ -144,7 +144,7 @@ def test_saved_fit_without_diagnostics_is_accepted(tmp_path: Path) -> None:
     fits = {k: read_fit(write_fit(v, tmp_path / f"{k}.json")) for k, v in _fits().items()}
 
     assert all(fit.diagnostics is None for fit in fits.values())
-    result = run_10y_sim(SCENARIO, PRIORS, n_paths=10, months=14, fits=fits)
+    result = run_simulation(SCENARIO, PRIORS, n_paths=10, months=14, fits=fits)
     assert result.name == SCENARIO.name
 
 
@@ -209,15 +209,15 @@ def test_engine_uses_the_fits_and_the_scenario_calendar(monkeypatch: pytest.Monk
         _fit(RPI_GAP_PRE_REFORM, 0.01, start=0.01),
         _fit(RPI_GAP_POST_REFORM, 0.004, start=0.004),
     )
-    fitted = run_10y_sim(scenario, PRIORS, n_paths=20, months=24, fits=fits)
+    fitted = run_simulation(scenario, PRIORS, n_paths=20, months=24, fits=fits)
 
     np.testing.assert_allclose(seen[0].annual, 0.05)
     np.testing.assert_allclose(seen[0].rpi.trailing, 0.054)
     seen.clear()
-    fixed = run_10y_sim(scenario, PRIORS, n_paths=20, months=24)
+    fixed = run_simulation(scenario, PRIORS, n_paths=20, months=24)
     assert all(month.rpi is None for month in seen)
     assert fitted != fixed
-    assert run_10y_sim(scenario, PRIORS, n_paths=20, months=24, fits={}) == fixed
+    assert run_simulation(scenario, PRIORS, n_paths=20, months=24, fits={}) == fixed
 
 
 def test_later_processes_plug_into_the_same_hook(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -49,9 +49,9 @@ def _shortened(
     start = housing.timing.start
     remortgage = start + housing.config.remortgage.offset_months
     offsets = housing.config.goal.report_offsets_months
-    when = {"p_under_85": remortgage, "pmt_p50": remortgage}
+    when = {"ltv_within_threshold_pct": remortgage, "remortgage_payment_p50": remortgage}
     checks = (start + offset for offset in offsets)
-    when |= dict(zip(("age6_house", "age7_house", "age9_house"), checks, strict=True))
+    when |= dict(zip(("home_budget_1", "home_budget_2", "home_budget_3"), checks, strict=True))
     result = replace(
         run.result,
         monthly=None,
@@ -119,7 +119,7 @@ def test_outputs_after_the_end_are_marked(
     """Check that only housing outputs after the end are marked."""
     short = _shortened(config, runs[0], 80, monkeypatch)
     late = {o.key for o in short.outputs if o.after_end}
-    assert late == {"age7_house", "age9_house"}
+    assert late == {"home_budget_2", "home_budget_3"}
     assert not any(o.after_end for o in runs[0].outputs)
 
 
@@ -223,5 +223,5 @@ def test_title_without_a_shared_check(
                 outputs[o.key] = replace(o, value=None, after_end=True)
         return replace(row, outputs=outputs)
 
-    title = charts.house_title([only(a, "age6_house"), only(b, "age7_house")], a.name, None)
+    title = charts.house_title([only(a, "home_budget_1"), only(b, "home_budget_2")], a.name, None)
     assert title.startswith(f"{a.name} typically has")

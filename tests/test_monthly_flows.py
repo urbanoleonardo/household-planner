@@ -7,7 +7,7 @@ import pytest
 
 from household_planner import engine
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.ledger import HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.monthly import (
@@ -26,7 +26,7 @@ MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
 
 def _run(months: int, scenario: ResolvedScenario = SCENARIO, n_paths: int = 20) -> SimulationResult:
-    return run_10y_sim(scenario, MARKET, n_paths=n_paths, months=months, seed=7, monthly=True)
+    return run_simulation(scenario, MARKET, n_paths=n_paths, months=months, seed=7, monthly=True)
 
 
 def _state() -> HouseholdState:
@@ -141,12 +141,12 @@ def test_single_future_left_over_is_income_minus_spending(monkeypatch: pytest.Mo
 
 
 def test_remortgage_payment_matches_the_summary(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Check that the mortgage payment in the first remortgage month equals `pmt_p50`."""
+    """Check that the mortgage payment in the first remortgage month equals `remortgage_payment_p50`."""
     months: list[int] = []
     settle = engine.settle
 
     def recording(state: HouseholdState, ledger: Ledger, month: int, *args: object) -> None:
-        if "pmt_p50" in ledger.reports:
+        if "remortgage_payment_p50" in ledger.reports:
             months.append(month)
         settle(state, ledger, month, *args)
 
@@ -154,4 +154,4 @@ def test_remortgage_payment_matches_the_summary(monkeypatch: pytest.MonkeyPatch)
     result = _run(120, n_paths=100)
 
     assert len(months) == 1
-    assert result.monthly["mortgage_payment"].p50[months[0]] == result.pmt_p50
+    assert result.monthly["mortgage_payment"].p50[months[0]] == result.remortgage_payment_p50

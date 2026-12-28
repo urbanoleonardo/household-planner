@@ -71,14 +71,14 @@ Save this as `example.py` in the repository root and run `uv run python example.
 
 ```python
 from household_planner.config import load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 
 market = load_market_priors("configs/example_market.yaml")
 
 for scenario in load_scenarios("configs/example_household.yaml"):
-    result = run_10y_sim(scenario, market, n_paths=10_000)
-    print(scenario.name, result.y10_p10, result.y10_p50, result.y10_p90)
+    result = run_simulation(scenario, market, n_paths=10_000)
+    print(scenario.name, result.end_wealth_p10, result.end_wealth_p50, result.end_wealth_p90)
 ```
 
 This prints each scenario's 10th, 50th, and 90th percentile wealth at the end of the simulation,
@@ -137,7 +137,7 @@ them to the engine:
 from pathlib import Path
 
 from household_planner.config import load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 from household_planner.fits import read_fit
 
@@ -145,7 +145,7 @@ folder = Path("~/household-planner-data").expanduser()
 market = load_market_priors(folder / "market.yaml")
 scenario = load_scenarios(folder / "household.yaml")[0]
 fits = {fit.driver: fit for fit in map(read_fit, (folder / "fits").glob("*.json"))}
-result = run_10y_sim(scenario, market, n_paths=10_000, fits=fits)
+result = run_simulation(scenario, market, n_paths=10_000, fits=fits)
 ```
 
 ## Architecture

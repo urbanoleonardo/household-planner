@@ -19,7 +19,7 @@ from household_planner.config import (
 )
 from household_planner.config_io import event_household_from_mapping, event_household_to_mapping
 from household_planner.draws import DrawSource
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, MonthContext, Phase, RunContext, Timing
 from household_planner.events.scenario import load_scenarios
@@ -303,5 +303,5 @@ def test_engine_runs_with_growth_settings() -> None:
         SCENARIO, household=replace(SCENARIO.household, spending=spending), events=events
     )
 
-    result = run_10y_sim(scenario, PRIORS, n_paths=20, months=36)
-    assert np.isfinite(result.y10_p50)
+    result = run_simulation(scenario, PRIORS, n_paths=20, months=36)
+    assert np.isfinite(result.end_wealth_p50)

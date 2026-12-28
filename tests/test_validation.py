@@ -14,7 +14,7 @@ from household_planner.config import (
     check_starting_household,
     load_market_priors,
 )
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 
@@ -53,7 +53,7 @@ def _changed(event_id: str, path: str, value: Any) -> ResolvedScenario:
 def test_invalid_run_settings_are_rejected(settings: dict[str, Any], key: str) -> None:
     """Check that invalid path counts, horizons, and seeds are rejected."""
     with pytest.raises(ConfigError, match=key) as caught:
-        run_10y_sim(SCENARIO, MARKET, **({"n_paths": 2} | settings))
+        run_simulation(SCENARIO, MARKET, **({"n_paths": 2} | settings))
 
     assert (caught.value.scenario, caught.value.key) == (SCENARIO.name, key)
 
@@ -75,7 +75,7 @@ def test_invalid_run_settings_are_rejected(settings: dict[str, Any], key: str) -
 def test_invalid_market_values_are_rejected(key: str, value: Any) -> None:
     """Check that out-of-range market assumptions are rejected before a run."""
     with pytest.raises(ConfigError, match=key) as caught:
-        run_10y_sim(SCENARIO, dataclasses.replace(MARKET, **{key: value}), n_paths=2)
+        run_simulation(SCENARIO, dataclasses.replace(MARKET, **{key: value}), n_paths=2)
 
     assert (caught.value.scenario, caught.value.key) == (SCENARIO.name, key)
 

@@ -60,7 +60,7 @@ def _run(
     scenario: ResolvedScenario, market: MarketPriors, use_rpi_estate_charge: bool
 ) -> SimulationResult:
     """Run a scenario with 10 paths."""
-    return engine.run_10y_sim(
+    return engine.run_simulation(
         scenario,
         market,
         use_rpi_estate_charge=use_rpi_estate_charge,

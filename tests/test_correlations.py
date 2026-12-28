@@ -19,7 +19,7 @@ from household_planner.config import (
     load_market_priors,
 )
 from household_planner.draws import DrawSource
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 from household_planner.fits import DataSource, FitError, SavedFit, read_fit, write_fit
 from household_planner.house_prices import DEFAULT_AREA, DEFAULT_PROPERTY_TYPE, driver_id
@@ -417,18 +417,18 @@ def test_shared_shock_is_dropped_only_with_the_fit() -> None:
 def test_engine_runs_with_correlations() -> None:
     """Check that a run with correlated shocks is finite and repeatable."""
     fits = _all(_link(_matrix(0.3), shock_scale=0.01))
-    first = run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=30, fits=fits)
-    assert np.isfinite(first.y10_p50)
-    assert first == run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=30, fits=fits)
-    assert first != run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=30, fits=_all())
+    first = run_simulation(SCENARIO, PRIORS, n_paths=20, months=30, fits=fits)
+    assert np.isfinite(first.end_wealth_p50)
+    assert first == run_simulation(SCENARIO, PRIORS, n_paths=20, months=30, fits=fits)
+    assert first != run_simulation(SCENARIO, PRIORS, n_paths=20, months=30, fits=_all())
 
 
 def test_correlated_run_replays_from_supplied_paths() -> None:
     """Check that supplying a correlated run's market paths reproduces it."""
     fits = _all(_link(_matrix(0.3), shock_scale=0.01))
     settings = {"n_paths": 20, "months": 30, "fits": fits, "per_path": True}
-    original = run_10y_sim(SCENARIO, PRIORS, market_paths="paths", **settings)
-    replay = run_10y_sim(
+    original = run_simulation(SCENARIO, PRIORS, market_paths="paths", **settings)
+    replay = run_simulation(
         SCENARIO, PRIORS, market_paths="paths", supplied_paths=original.market_paths, **settings
     )
     assert replace(replay, market_paths=None, per_path=None) == replace(
@@ -442,7 +442,7 @@ def test_correlated_run_replays_from_supplied_paths() -> None:
         np.testing.assert_array_equal(replay.market_paths[name].values, path.values)
 
     bank = original.market_paths[BANK_RATE].values + 0.02
-    higher = run_10y_sim(
+    higher = run_simulation(
         SCENARIO, PRIORS, market_paths="paths", supplied_paths={BANK_RATE: bank}, **settings
     )
     assert np.all(

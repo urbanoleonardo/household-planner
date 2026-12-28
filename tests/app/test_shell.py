@@ -135,7 +135,7 @@ def test_main_listens_on_localhost(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_values_are_formatted() -> None:
     """Check money, percentage, and empty values."""
-    money = Output("y10_p50", "Median wealth", Basis.TODAYS_MONEY, 1234567)
+    money = Output("end_wealth_p50", "Median wealth", Basis.TODAYS_MONEY, 1234567)
 
     assert format_value(money) == "£1,234,567"
     assert format_value(replace(money, value=-50)) == "-£50"
@@ -145,7 +145,7 @@ def test_values_are_formatted() -> None:
 
 def test_row_label_handles_differing_check_months() -> None:
     """Check that rows share a label and fall back when check months differ."""
-    budget = Output("age6_house", "Next-home budget at month 72", Basis.MIXED, 100, 72)
+    budget = Output("home_budget_1", "Next-home budget at month 72", Basis.MIXED, 100, 72)
     empty = replace(budget, label="Next-home budget (check 1)", value=None, check_month=None)
     other = replace(budget, label="Next-home budget at month 80", check_month=80)
 
