@@ -8,8 +8,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from household_planner.events.child import child_savings
-from household_planner.ledger import HouseholdState
-from household_planner.result import PER_PATH_WEALTH, OutputBasis, PerPathResults, SimulationResult
+from household_planner.ledger import ISA, HouseholdState
+from household_planner.result import (
+    PER_PATH_WEALTH,
+    MemberResult,
+    OutputBasis,
+    PerPathResults,
+    SavingsBreakdown,
+    SimulationResult,
+)
 
 PERCENTILES = (10, 50, 90)
 
@@ -51,6 +58,61 @@ def _read_only(values: np.ndarray) -> np.ndarray:
     copy = np.array(values, copy=True)
     copy.flags.writeable = False
     return copy
+
+
+def _median_pounds(values: np.ndarray) -> int:
+    """Return the median of a per-path amount, rounded to whole pounds."""
+    return round(float(np.percentile(values, 50)))
+
+
+def savings_breakdown(state: HouseholdState, cpi_cum: np.ndarray) -> SavingsBreakdown:
+    """Return the median cash, ISA, and other savings in today's money."""
+    cash = state.cash / cpi_cum
+    isa = state.account(ISA).balance / cpi_cum
+    other = (state.liquid_wealth() - state.cash - state.account(ISA).balance) / cpi_cum
+    return SavingsBreakdown(
+        emergency_cash=_median_pounds(cash),
+        isa=_median_pounds(isa),
+        other_savings=_median_pounds(other),
+    )
+
+
+def member_results(
+    state: HouseholdState,
+    cpi_cum: np.ndarray,
+    start_pensions: Mapping[str, float],
+    start_savings: float,
+) -> tuple[MemberResult, ...]:
+    """Return each adult's ending pension, savings share, and wealth.
+
+    Each adult keeps that adult's pension. Accessible savings are split equally. A one-adult
+    household gives that person all of the savings. Wealth added is ending wealth minus
+    starting wealth. Starting wealth uses each person's starting pension and an equal share of
+    starting cash and ISA.
+    """
+    adults = state.members
+    if not adults:
+        raise ValueError("A household needs at least one adult.")
+    liquid = state.liquid_wealth() / cpi_cum
+    share = liquid / len(adults)
+    start_share = start_savings / len(adults)
+    results = []
+    for member in adults:
+        pension = state.pensions[member] / cpi_cum
+        end_pension = _median_pounds(pension)
+        end_wealth = _median_pounds(pension + share)
+        start_wealth = start_pensions[member] + start_share
+        results.append(
+            MemberResult(
+                member=member,
+                end_pension=end_pension,
+                pension_added=end_pension - round(start_pensions[member]),
+                savings_share=_median_pounds(share),
+                end_wealth=end_wealth,
+                wealth_added=end_wealth - round(start_wealth),
+            )
+        )
+    return tuple(results)
 
 
 def per_path_results(

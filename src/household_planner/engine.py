@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from household_planner.comparison import per_path_results
+from household_planner.comparison import member_results, per_path_results, savings_breakdown
 from household_planner.config import (
     ConfigError,
     EmergencyFundConfig,
@@ -251,4 +251,11 @@ def run_simulation(
         monthly=None if recorder is None else recorder.metrics(),
         per_path=per_path_results(state, cpi_cum, seed, months) if per_path else None,
         market_paths=None if market is None else market.outputs(),
+        members=member_results(
+            state,
+            cpi_cum,
+            {member.id: member.pension_gbp for member in household.members},
+            balances.cash_gbp + balances.isa_gbp,
+        ),
+        savings=savings_breakdown(state, cpi_cum),
     )

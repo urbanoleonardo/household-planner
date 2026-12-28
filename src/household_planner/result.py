@@ -44,6 +44,44 @@ MonthlyMetric = MonthlyRange | MonthlyShare
 PER_PATH_WEALTH = ("total_wealth", "accessible_savings", "pension", "child_savings")
 """The wealth metrics that `PerPathResults` holds for each future."""
 
+MEMBER_PENSION_PREFIX = "pension:"
+"""Prefix of a monthly metric that holds one member's pension. The member id follows it."""
+
+
+def member_pension_metric(member: str) -> str:
+    """Return the monthly metric name for one member's pension."""
+    return f"{MEMBER_PENSION_PREFIX}{member}"
+
+
+@dataclass(frozen=True)
+class MemberResult:
+    """One adult's pension, savings share, and wealth at the end of a run.
+
+    Money figures are whole pounds in today's money. `member` is the member id.
+    Each figure is its own median, so a person's wealth need not equal that person's
+    pension plus the savings share.
+    """
+
+    member: str
+    end_pension: int
+    pension_added: int
+    savings_share: int
+    end_wealth: int
+    wealth_added: int
+
+
+@dataclass(frozen=True)
+class SavingsBreakdown:
+    """Accessible savings split into emergency cash, the ISA, and other savings.
+
+    Other savings are remortgage savings and any other savings pot. Each figure is its own
+    median in today's money, so the parts need not add up to accessible savings.
+    """
+
+    emergency_cash: int
+    isa: int
+    other_savings: int
+
 
 @dataclass(frozen=True, eq=False)
 class PerPathResults:
@@ -148,6 +186,9 @@ class SimulationResult:
     `monthly` holds the monthly metrics by name when the run asked for them.
     `per_path` holds each future's final results when the run asked for them.
     `market_paths` holds the simulated market drivers by name when the run asked for them.
+    `members` holds each adult's pension, savings share, and wealth. `savings` splits
+    accessible savings into cash, the ISA, and other savings. These reporting figures leave
+    the household totals unchanged.
     """
 
     name: str
@@ -166,6 +207,8 @@ class SimulationResult:
     monthly: Mapping[str, MonthlyMetric] | None = None
     per_path: PerPathResults | None = None
     market_paths: Mapping[str, MarketOutput] | None = None
+    members: tuple[MemberResult, ...] = ()
+    savings: SavingsBreakdown | None = None
 
 
 OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(
