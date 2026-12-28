@@ -1,0 +1,107 @@
+"""Fixed and driver-linked growth of household amounts."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, Protocol
+
+import numpy as np
+
+from household_planner.config import GrowthSetting
+from household_planner.draws import DrawSource
+
+MONTHS_PER_YEAR = 12
+
+
+class DriverPath(Protocol):
+    """One economic driver's simulated path in one month.
+
+    Attributes:
+        monthly: This month's growth of the driver on each path.
+        cumulative: The driver's index since the start of the simulation, including this month.
+    """
+
+    @property
+    def monthly(self) -> np.ndarray: ...
+
+    @property
+    def cumulative(self) -> np.ndarray: ...
+
+
+DRIVERS: dict[str, Callable[[Any], DriverPath]] = {"cpi": lambda inflation: inflation}
+"""Readers of each driver's path from the month's inflation. Add later drivers here."""
+
+
+def driver_path(setting: GrowthSetting, inflation: Any) -> DriverPath:
+    """Return this month's path of the driver a setting follows."""
+    return DRIVERS[setting.driver](inflation)
+
+
+def growth_index(setting: GrowthSetting, month: int, inflation: Any) -> np.ndarray | float:
+    """Return the growth of an amount from the start of the simulation through `month`.
+
+    Fixed growth compounds the set yearly rate. Linked growth compounds the driver's yearly
+    growth over the same months plus the margin.
+    """
+    years = (month + 1) / MONTHS_PER_YEAR
+    if setting.mode == "fixed":
+        return (1.0 + setting.rate) ** years
+    cumulative = driver_path(setting, inflation).cumulative
+    if setting.rate == 0.0:
+        return cumulative
+    yearly = cumulative ** (1.0 / years) - 1.0 + setting.rate
+    return np.maximum(0.0, 1.0 + yearly) ** years
+
+
+def around_level(
+    level: np.ndarray | float, setting: GrowthSetting, draws: DrawSource, source: str
+) -> np.ndarray | float:
+    """Return this month's amount, varied around `level` when variation is on."""
+    if setting.variation_std == 0.0:
+        return level
+    noise = draws.normal(source, 0.0, setting.variation_std)
+    return level * np.maximum(0.0, 1.0 + noise)
+
+
+def spending_index(
+    setting: GrowthSetting, month: int, inflation: Any, draws: DrawSource, source: str
+) -> np.ndarray | float:
+    """Return the factor that scales a spending amount in `month`, with any variation."""
+    return around_level(growth_index(setting, month, inflation), setting, draws, source)
+
+
+class YearlyGrowth:
+    """Yearly raises of an amount on each anniversary of its start.
+
+    Args:
+        setting: The growth setting.
+        draws: The draws used for personal variation.
+        source: Name of the variation draw.
+    """
+
+    def __init__(self, setting: GrowthSetting, draws: DrawSource, source: str) -> None:
+        self._setting = setting
+        self._draws = draws
+        self._source = source
+        self._base: np.ndarray | float = 1.0
+
+    def step(self, elapsed: int, inflation: Any) -> np.ndarray | float:
+        """Return the factor for the month `elapsed` months after the start.
+
+        On each anniversary the factor is 1 plus the yearly raise. A linked raise follows the
+        driver's growth over the 12 months before the anniversary. Other months return 1.
+        """
+        setting = self._setting
+        if elapsed % MONTHS_PER_YEAR:
+            return 1.0
+        rate: np.ndarray | float = setting.rate
+        if setting.mode == "linked":
+            path = driver_path(setting, inflation)
+            opening = path.cumulative / (1.0 + path.monthly)
+            rate = opening / self._base - 1.0 + setting.rate
+            self._base = opening
+        if elapsed == 0:
+            return 1.0
+        if setting.variation_std > 0.0:
+            rate = rate + self._draws.normal(self._source, 0.0, setting.variation_std)
+        return np.maximum(0.0, 1.0 + rate)

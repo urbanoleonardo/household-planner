@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from nicegui import ui
 
 from app.edits import Path, value_at
-from app.inputs import editor
+from app.inputs import editor, period
 from app.inputs.fields import (
     FieldDef,
     Kind,
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from app.layout import Shell
 
 HOUSEHOLD, MARKET, EVENT, SCENARIO = "household", "market", "event", "scenario"
+PERIOD = "period"
 
 CSS = """
 .hp-banner.hp-problems { max-height: 40vh; overflow-y: auto; }
@@ -420,8 +421,12 @@ class Validation:
         self._checked: tuple[Any, ...] | None = None
         self._cached: list[Problem] = []
         self._reset_buttons: list[ui.element] = []
-        ON_RESET_ALL[shell] = self._entries.clear
+        ON_RESET_ALL[shell] = self._clear
         ui.add_css(CSS)
+
+    def _clear(self) -> None:
+        self._entries.clear()
+        period.clear(self.shell)
 
     def _forms(self) -> list[EditableForm]:
         forms = [
@@ -482,6 +487,10 @@ class Validation:
             self._cached = check(state.config, names, state.baseline, state.current_month)
             self._checked = marker
         found = {problem.location: problem for problem in self._entry_problems(names)}
+        for key, message in period.problems(self.shell).items():
+            where = f"Shared setup › {period.TITLE} › {period.LABELS[key]}"
+            problem = Problem(None, PERIOD, None, (key,), where, message)
+            found[problem.location] = problem
         for problem in self._cached:
             found.setdefault(problem.location, problem)
         return list(found.values())
@@ -520,7 +529,7 @@ class Validation:
 
     def _enable_reset(self) -> None:
         """Let Reset all edits clear unreadable entries."""
-        if self._entries:
+        if self._entries or period.problems(self.shell):
             for element in self._reset_buttons:
                 if not element.is_deleted:
                     element.props(remove="disabled")
@@ -637,6 +646,11 @@ class Validation:
         shell.show("inputs")
         state.selected = problem.scope
         editor.open_event(shell, problem.event_id)
+        if problem.area == PERIOD and problem.path is not None:
+            target = period.field_of(shell, str(problem.path[0]))
+            if target is not None:
+                shell.root.client.run_javascript(_FOCUS % target.id)
+                return
         key = _form_key(problem.scope, problem.area, problem.event_id)
         for form in self._forms():
             if form.key == key and problem.path in form._controls:

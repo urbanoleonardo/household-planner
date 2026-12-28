@@ -261,8 +261,8 @@ def test_current_month_start_opens_runs_and_saves(
             shell = shells[-1]
             await user.should_see("Mar 2031 onwards")
             user.find(marker="Shared setup").click()
-            await user.should_see("Starts in the current month.")
-            await user.should_see("Aug 2031")
+            assert next(iter(user.find(marker="current-month").elements)).value
+            assert next(iter(user.find(marker="simulation_months").elements)).value == "2031-08"
             await user.should_see("6 months")
             with user:
                 await shell.start_run()
@@ -278,6 +278,6 @@ def test_current_month_start_opens_runs_and_saves(
             saved = shell.saver.store.load("Rolling")[0].household
             assert (saved.start_month, saved.simulation_months) == (CURRENT_MONTH, 6)
             assert state.current_month == CalendarMonth(2031, 4)
-            await user.should_see("Sep 2031")
+            assert next(iter(user.find(marker="simulation_months").elements)).value == "2031-09"
 
     asyncio.run(visit())

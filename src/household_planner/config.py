@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import MISSING, Field, dataclass, fields, is_dataclass
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, Union, get_args, get_origin, get_type_hints
@@ -82,9 +82,39 @@ class MarketPriors:
     weeks_per_month: float
 
 
+def is_optional(item: Field[Any]) -> bool:
+    """Return whether a config file may leave out a dataclass field, which then has a default."""
+    return item.default is not MISSING
+
+
+GROWTH_MODES = ("fixed", "linked")
+GROWTH_DRIVERS = ("cpi",)
+"""Economic drivers that linked growth can follow."""
+
+
+@dataclass(frozen=True)
+class GrowthSetting:
+    """How an amount grows each year.
+
+    Attributes:
+        mode: `fixed` for a set yearly rate, or `linked` to follow a driver.
+        rate: Yearly growth for `fixed`, or the margin added to the driver for `linked`.
+        driver: Economic driver followed by `linked`. Ignored by `fixed`.
+        variation_std: Standard deviation of personal variation. 0 turns it off.
+    """
+
+    mode: str
+    rate: float
+    driver: str = "cpi"
+    variation_std: float = 0.0
+
+
 @dataclass(frozen=True)
 class SpendingConfig:
-    """Monthly household spending and occasional one-off costs."""
+    """Monthly household spending and occasional one-off costs.
+
+    Each `_growth` setting is optional. Without it, that item keeps its original behavior.
+    """
 
     living_monthly_gbp: float
     living_floor_monthly_gbp: float
@@ -94,6 +124,10 @@ class SpendingConfig:
     shock_annual_probability: float
     shock_min_gbp: float
     shock_max_gbp: float
+    living_growth: GrowthSetting | None = None
+    fixed_bills_growth: GrowthSetting | None = None
+    discretionary_growth: GrowthSetting | None = None
+    shock_growth: GrowthSetting | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +221,26 @@ def check_event_values(
         key = f"{prefix}.{problem[0]}"
         message = f"scenario '{scenario}', event '{event_id}', {key}: {problem[1]}"
         raise ConfigError(message, scenario, event_id, key)
+
+
+GROWTH_RULES: dict[str, Rule] = {
+    "mode": (lambda v: v in GROWTH_MODES, "must be fixed or linked."),
+    "rate": (lambda v: v > -1, "must be above -1."),
+    "driver": (lambda v: v in GROWTH_DRIVERS, f"must be one of: {', '.join(GROWTH_DRIVERS)}."),
+    "variation_std": NON_NEGATIVE,
+}
+
+
+def check_event_growth(
+    growth: GrowthSetting | None, scenario: str, event_id: str, key: str = "growth"
+) -> None:
+    """Check an event's optional growth setting.
+
+    Raises:
+        ConfigError: If a value of the setting is invalid.
+    """
+    if growth is not None:
+        check_event_values(growth, GROWTH_RULES, scenario, event_id, f"config.{key}")
 
 
 def check_market_priors(
@@ -342,7 +396,7 @@ def _load_section[T](cls: type[T], raw: object, where: str) -> T:
     if not isinstance(raw, dict):
         raise ConfigError(f"{where} must be a mapping of config keys.")
     hints = get_type_hints(cls)
-    keys = [f.name for f in fields(cls)]
+    keys = [f.name for f in fields(cls) if f.name in raw or not is_optional(f)]
     _check_keys(raw, keys, where)
     return cls(**{key: _load_value(hints[key], raw[key], f"{where}.{key}") for key in keys})
 
@@ -763,6 +817,11 @@ def check_starting_household(
             | {"purchase_price_gbp": POSITIVE, "remaining_months": POSITIVE},
         ),
     ]
+    sections += [
+        (f"spending.{f.name}", growth, GROWTH_RULES)
+        for f in fields(SpendingConfig)
+        if is_optional(f) and (growth := getattr(household.spending, f.name)) is not None
+    ]
     for prefix, section, rules in sections:
         problem = invalid_value(section, rules)
         if problem:
@@ -771,7 +830,7 @@ def check_starting_household(
 
 def _non_negative(cls: type) -> dict[str, Rule]:
     """Return a non-negative rule for every field of a dataclass."""
-    return {f.name: NON_NEGATIVE for f in fields(cls)}
+    return {f.name: NON_NEGATIVE for f in fields(cls) if not is_optional(f)}
 
 
 MortgageState = LoanConfig

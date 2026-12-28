@@ -91,7 +91,9 @@ def _run(
     """Simulate the scenarios one at a time."""
     for scenario in scenarios:
         length = scenario.simulation_months if months is None else months
-        result = run_10y_sim(scenario, market, n_paths=n_paths, months=length, seed=seed)
+        result = run_10y_sim(
+            scenario, market, n_paths=n_paths, months=length, seed=seed, monthly=True
+        )
         period = SimulationPeriod(scenario.calendar.start, length)
         yield ScenarioResult(result, describe_outputs(result, scenario, market, length), period)
 
@@ -118,7 +120,7 @@ def run_scenarios(
         current_month: The month a current-month start resolves to.
 
     Returns:
-        An iterator that yields each scenario's result as it finishes.
+        An iterator that yields each scenario's result, with its monthly metrics, as it finishes.
 
     Raises:
         ConfigError: If a name is unknown or repeated, or a scenario is invalid. Errors found

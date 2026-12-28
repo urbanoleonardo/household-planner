@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from household_planner.comparison import per_path_results
 from household_planner.config import (
     ConfigError,
     EmergencyFundConfig,
@@ -21,7 +22,7 @@ from household_planner.events.scenario import ResolvedScenario
 from household_planner.events.timeline import Timeline
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
-from household_planner.macro import Inflation, Macro, cash_isa_monthly_rate
+from household_planner.macro import Fits, Inflation, Macro, cash_isa_monthly_rate
 from household_planner.monthly import MonthlyRecorder
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
@@ -89,6 +90,8 @@ def run_10y_sim(
     months: int | None = None,
     seed: int = 2026,
     monthly: bool = False,
+    per_path: bool = False,
+    fits: Fits | None = None,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
 
@@ -100,7 +103,9 @@ def run_10y_sim(
         n_paths: Number of simulated paths.
         months: Number of months to simulate. Defaults to the scenario's simulation length.
         seed: Seed for the random draws.
-        monthly: Whether to also return the monthly wealth and risk metrics.
+        monthly: Whether to also return the monthly wealth, flow, home, and risk metrics.
+        per_path: Whether to also return each future's final results.
+        fits: Saved fits by economic driver. Without them the fixed assumptions apply.
 
     Returns:
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
@@ -138,7 +143,7 @@ def run_10y_sim(
         household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
     )
 
-    macro = Macro(priors, draws, n_paths)
+    macro = Macro(priors, draws, n_paths, fits, scenario.calendar)
     r_cash_isa_m = cash_isa_monthly_rate(priors)
 
     run = RunState(state, draws, priors, macro, None, emergency)
@@ -167,7 +172,7 @@ def run_10y_sim(
 
         timeline.step(Phase.SPENDING, context)
 
-        ledger.add_outflow(Outflow.SHOCK, spending.shock())
+        ledger.add_outflow(Outflow.SHOCK, spending.shock(inflation))
 
         loan.balance = np.maximum(
             0.0, loan.balance - np.maximum(0.0, loan.payment - loan.balance * (loan.rate / 12.0))
@@ -182,7 +187,7 @@ def run_10y_sim(
         timeline.step(Phase.REPORT, context)
         run.reports.update(ledger.reports)
         if recorder is not None:
-            recorder.record(state, cpi_cum)
+            recorder.record(state, cpi_cum, ledger)
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
@@ -198,4 +203,5 @@ def run_10y_sim(
         crunch_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
         **_housing_outputs(run.reports),
         monthly=None if recorder is None else recorder.metrics(),
+        per_path=per_path_results(state, cpi_cum, seed, months) if per_path else None,
     )

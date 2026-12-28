@@ -6,13 +6,18 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.outputs import month_label
-from app.results import charts, table
+from app.results import charts, monthly, table
 from app.style import box, text
 
 if TYPE_CHECKING:
     from app.layout import Shell
 
-SECTIONS: list[Callable[[Shell], None]] = [charts.render_wealth, table.render, charts.render_others]
+SECTIONS: list[Callable[[Shell], None]] = [
+    charts.render_wealth,
+    monthly.render,
+    table.render,
+    charts.render_others,
+]
 """Builders of the sections shown once a run has results."""
 
 

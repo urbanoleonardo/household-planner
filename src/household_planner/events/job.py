@@ -13,7 +13,9 @@ from household_planner.config import (
     NON_NEGATIVE,
     POSITIVE,
     SHARE,
+    GrowthSetting,
     Rule,
+    check_event_growth,
     check_event_values,
 )
 from household_planner.events.base import (
@@ -26,6 +28,7 @@ from household_planner.events.base import (
     RunContext,
     ScenarioView,
 )
+from household_planner.growth import YearlyGrowth
 from household_planner.ledger import Ledger
 
 if TYPE_CHECKING:
@@ -55,7 +58,11 @@ class IncomeCap:
 
 @dataclass(frozen=True)
 class JobConfig:
-    """Settings of a `job` event."""
+    """Settings of a `job` event.
+
+    `growth` optionally replaces `salary_growth_mean` and `salary_growth_std`. `bonus_variation`
+    optionally turns random bonuses on or off. It defaults to off when `growth` is set.
+    """
 
     member: str
     base_salary_gbp: float
@@ -76,6 +83,8 @@ class JobConfig:
     income_cap: IncomeCap
     pay_rules: str
     bonus_net_share: float
+    growth: GrowthSetting | None = None
+    bonus_variation: bool | None = None
 
 
 RULES: dict[str, Rule] = {
@@ -130,6 +139,10 @@ class JobInstance:
         self._cap_end = cap_end
         self._gross = np.full(n_paths, event.config.base_salary_gbp)
         self._paid_months = event.config.paid_parental_leave_weeks / run.priors.weeks_per_month
+        growth = event.config.growth
+        self._growth = (
+            None if growth is None else YearlyGrowth(growth, self._draws, "job.salary_growth")
+        )
 
     def _cap_active(self, month: int) -> bool:
         """Return whether the income cap applies in `month`."""
@@ -141,7 +154,9 @@ class JobInstance:
         config = self._config
         elapsed = month.month - self._start
         if phase is Phase.PAY_GROWTH:
-            if config.pay_rules == "full" and elapsed > 0 and elapsed % 12 == 0:
+            if self._growth is not None:
+                self._gross *= self._growth.step(elapsed, state.inflation)
+            elif config.pay_rules == "full" and elapsed > 0 and elapsed % 12 == 0:
                 self._gross *= 1.0 + self._draws.normal(
                     "job.salary_growth", config.salary_growth_mean, config.salary_growth_std
                 )
@@ -157,8 +172,14 @@ class JobInstance:
     def _bonus(self) -> np.ndarray:
         """Draw the bonus as a share of salary."""
         config = self._config
+        varies = config.growth is None if config.bonus_variation is None else config.bonus_variation
+        bonus = (
+            self._draws.normal("job.bonus", config.bonus_target_pct, config.bonus_std)
+            if varies
+            else np.full(self._n_paths, config.bonus_target_pct)
+        )
         return np.clip(
-            self._draws.normal("job.bonus", config.bonus_target_pct, config.bonus_std),
+            bonus,
             0.0,
             config.bonus_max_pct,
         )
@@ -225,7 +246,7 @@ class JobInstance:
     def _flat_pay(self, month: int, ledger: Ledger) -> None:
         """Record pay under the `flat_salary` rules."""
         config = self._config
-        salary = config.base_salary_gbp
+        salary = config.base_salary_gbp if self._growth is None else self._gross
         bonus = (
             self._bonus() if month % 12 == config.bonus_month_of_year else np.zeros(self._n_paths)
         )
@@ -262,6 +283,7 @@ class JobPrimitive:
         config = event.config
         rules = RULES | {"rsu_vest_years": POSITIVE if config.rsu_total_usd > 0 else NON_NEGATIVE}
         check_event_values(config, rules, scenario.name, event.id)
+        check_event_growth(config.growth, scenario.name, event.id)
         if config.income_cap.enabled:
             check_event_values(
                 config.income_cap,

@@ -12,10 +12,10 @@ from nicegui import ui
 
 from app.edits import Path, edited_paths, replace_at, value_at
 from app.inputs.fields import FieldDef, Kind
-from app.inputs.form import Form, month_label
+from app.inputs.form import Form
 from app.style import box, button, text
 from household_planner.calendar import Calendar
-from household_planner.config import CURRENT_MONTH, ConfigSet, MemberConfig
+from household_planner.config import ConfigSet, MemberConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -24,9 +24,6 @@ ESTATE_NOTE = "The estate charge is currently off, so these values do not affect
 ADVANCED = "Market assumptions (advanced)"
 
 CSS = """
-.hp-period { display: flex; flex-wrap: wrap; gap: 8px; }
-.hp-period .hp-field { flex: 1 1 auto; }
-.hp-period .hp-fixed { white-space: nowrap; }
 .hp-banner.hp-stale {
   background: #fff4dc; color: #8a5a00; flex-direction: row; align-items: center;
   justify-content: space-between; flex-wrap: wrap;
@@ -270,32 +267,9 @@ def render(shell: Shell) -> None:
     _toggle(reset, state.edited)
     if state.selected is not None:
         head.set_visibility(state.edited)
-        with box("hp-card"):
-            text(
-                f"{state.selected} uses the household and market inputs of Shared setup.",
-                "hp-muted",
-            )
-            button("Edit Shared setup", partial(shell.select, None))
         return
 
-    period = state.period
-    calendar = Calendar(period.start)
-    note = "Shared by every scenario. It cannot be changed in the app."
-    if config.household.start_month == CURRENT_MONTH:
-        note = f"Starts in the current month. {note}"
-    length = "1 month" if period.months == 1 else f"{period.months} months"
-    with box("hp-field").mark("period"):
-        text("Simulation period", "hp-label")
-        with box("hp-period"):
-            for label, value in (
-                ("Start", month_label(period.start)),
-                ("Last month", month_label(period.end)),
-                ("Length", length),
-            ):
-                with box("hp-field"):
-                    text(label, "hp-muted")
-                    text(value, "hp-fixed")
-        text(note, "hp-muted")
+    calendar = Calendar(state.period.start)
 
     def update(setter: Callable[[ConfigSet, Any], ConfigSet], value: Any) -> None:
         if state.config is None:
