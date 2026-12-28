@@ -130,13 +130,27 @@ Of the 69 blended series, 62 keep the autoregression and 7 property-type series 
 2004 or 2005 fall back to independent draws. 35 of them fail at least one check, most often the
 1-year width (20 series). Review these series before the engine or the Models area offers them.
 
+## In the engine
+
+`run_10y_sim` runs this process when `fits` holds a `house_prices.<area>.<property_type>` fit.
+Without one it keeps the fixed assumptions.
+
+- The optional `mortgage.area` and `mortgage.property_type` settings choose the fit. When unset
+  they are `K02000001` (United Kingdom) and `all`. If house price fits are given but none
+  matches, the run stops with an error.
+- Each path takes one set of fitted parameters and starts from the latest observed growth.
+- A new real growth rate is drawn at the start of each simulation year and applied evenly across
+  its months, combined with that month's simulated CPI.
+- The home value starts at `mortgage.purchase_price_gbp` and follows this process for the whole
+  run, before and after the remortgage. The fixed remortgage valuation and yearly growth draws
+  are skipped.
+
 ## Expected effect
 
-Once the engine uses this fit, simulated home values rise faster and spread more widely than
-under the synthetic example. Over 10 years from the latest observed growth, the real value of a
-home has a p10 to p90 range of 0.70x to 1.89x its starting value, with a median of 1.19x. The
-synthetic fixed assumptions give 0.77x to 1.06x and a median of 0.91x. The engine does not use
-this fit yet, so current results are unchanged.
+With this fit, simulated home values rise faster and spread more widely than under the synthetic
+example. Over 10 years from the latest observed growth, the real value of a home has a p10 to
+p90 range of 0.70x to 1.89x its starting value, with a median of 1.19x. The synthetic fixed
+assumptions give 0.77x to 1.06x and a median of 0.91x. Runs without saved fits are unchanged.
 
 ## Limits
 
