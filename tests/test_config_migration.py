@@ -704,3 +704,30 @@ def test_unconvertible_housing_is_refused(change: Any, key: str) -> None:
 
     error = caught.value
     assert error.event_id == "home" and error.key == key
+
+
+@pytest.mark.parametrize("where", ["shared", "replacement"])
+def test_unsorted_housing_reports_are_refused(where: str) -> None:
+    """Check that housing report months out of date order are refused and named."""
+    raw = _earlier()
+    home = next(event for event in raw["shared_events"] if event["id"] == "home")
+    offsets = [108, 72, 84]
+    if where == "shared":
+        home["config"]["goal"]["report_offsets_months"] = offsets
+        scenario = raw["scenarios"][0]["name"]
+    else:
+        changed = copy.deepcopy(home)
+        changed["config"]["goal"]["report_offsets_months"] = offsets
+        raw["scenarios"][0]["events"].append(changed)
+        scenario = raw["scenarios"][0]["name"]
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert (error.scenario, error.event_id, error.key) == (
+        scenario,
+        "home",
+        "config.goal.report_offsets_months",
+    )
+    assert "must be in date order" in str(error)

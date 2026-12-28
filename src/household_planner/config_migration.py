@@ -886,6 +886,14 @@ def _check_legacy_housing(
             scenario,
             event.id,
         )
+    if months != tuple(sorted(months)):
+        raise located_error(
+            where,
+            "config.goal.report_offsets_months",
+            "must be in date order.",
+            scenario,
+            event.id,
+        )
 
 
 def _converted_remortgage(event: EventConfig[Any], start: int) -> RemortgageConfig:
@@ -904,7 +912,7 @@ def _converted_remortgage(event: EventConfig[Any], start: int) -> RemortgageConf
 def _new_home(event: EventConfig[Any], start: int) -> EventConfig[Any]:
     """Return the New home event for an earlier housing event."""
     goal = event.config.goal
-    months = tuple(sorted(start + offset for offset in goal.report_offsets_months))
+    months = tuple(start + offset for offset in goal.report_offsets_months)
     return EventConfig(
         event.id,
         _NEW_HOME,
