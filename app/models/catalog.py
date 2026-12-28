@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
-from app.fits import driver_label, registered_drivers
+from app.fits import driver_label, supports
 from app.inputs.fields import readable
 from app.models.driver import (
     Driver,
@@ -94,7 +94,7 @@ def _other_page(fit: SavedFit) -> Fitted:
         for name, values in fit.draws.items()
         if values.ndim == 1
     )
-    note = "" if fit.driver in registered_drivers() else NOT_RUN
+    note = "" if supports(fit.driver) else NOT_RUN
     return Fitted(
         fit.data, fit.evidence_strength, fit.validation, parameters, None, None, "readings", note
     )

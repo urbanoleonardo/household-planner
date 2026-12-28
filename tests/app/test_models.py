@@ -15,6 +15,7 @@ from app.models import catalog
 from app.models.driver import Futures, FuturesRequest, rate
 from app.models.inflation import EngineFutures, read_inflation
 from app.models.saved import example_fits, shown_fits
+from household_planner import macro
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
 from household_planner.config import ConfigSet
 from household_planner.fits import DataSource, FitError, SavedFit, write_fit
@@ -76,6 +77,19 @@ def test_shown_fits_include_unsupported_drivers(tmp_path: Path) -> None:
     (tmp_path / FITS_FOLDER / "broken.json").write_text("{", encoding="utf-8")
     with pytest.raises(FitError, match="broken.json"):
         shown_fits(load_fits(tmp_path, calendar))
+
+
+def test_prefixed_driver_counts_as_supported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that a driver matched by a process's prefix is not marked as unsupported."""
+
+    class Family:
+        drivers: tuple[str, ...] = ()
+        driver_prefix = "index."
+
+    monkeypatch.setattr(macro, "FITTED_PROCESSES", (*macro.FITTED_PROCESSES, Family))
+    fit = replace(_fits()[CPI], driver="index.world")
+    pages = catalog.read_pages(FuturesRequest({fit.driver: fit}, PERIOD, 5, 1), EngineFutures())
+    assert pages["index.world"].note == ""
 
 
 def test_inflation_pages_read_saved_fits() -> None:
