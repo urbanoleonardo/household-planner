@@ -17,7 +17,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app import adapter, layout, results
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.results import charts, monthly, table
+from app.results import charts, monthly, monthly_table, table
 from app.results.monthly import Line, View
 from app.state import AppState
 from household_planner.calendar import CalendarMonth, SimulationPeriod
@@ -250,7 +250,7 @@ def test_switching_metrics_does_not_rerun(
     """Check the picker, the basis, and that the choice survives a new reference."""
     state = _state(config, runs)
     seen: list[View] = []
-    monkeypatch.setattr(monthly, "EXACT_VALUES", [lambda shell, view: seen.append(view)])
+    monkeypatch.setattr(monthly_table, "render", lambda shell, view, move: seen.append(view))
 
     def refuse(*args: object, **kwargs: object) -> None:
         raise AssertionError("The simulation ran again.")
