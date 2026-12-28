@@ -120,8 +120,10 @@ def settle(
             balance = np.minimum(account.cap, balance)
         account.balance = balance
 
+    investments = getattr(macro, "investments", None)
     for member, pension in state.pensions.items():
         added = channel_total(ledger.pension_contribution, member)
-        state.pensions[member] = np.maximum(0.0, pension * (1.0 + r_pen) + added)
+        growth = r_pen if investments is None else investments.pension_return(member)
+        state.pensions[member] = np.maximum(0.0, pension * (1.0 + growth) + added)
 
     state.cash_stress |= state.cash < emergency.cash_stress_threshold_gbp

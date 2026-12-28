@@ -7,10 +7,11 @@ ones take it over.
 ## Separation of concerns
 
 - **General simulation core:** `engine.py` runs the monthly loop. `draws.py`, `macro.py`,
-  `rates.py`, `spending.py`, `ledger.py`, `settlement.py`, and `result.py` hold the shared
-  simulation parts, and `tax_and_mortgage.py`, `inflation.py`, and `calibration_pymc.py` hold
-  supporting logic. The core reads household values from config, calls country rules through the
-  `Jurisdiction` protocol, and applies the scenario's life events.
+  `investments.py`, `rates.py`, `spending.py`, `ledger.py`, `settlement.py`, and `result.py` hold
+  the shared simulation parts, and `tax_and_mortgage.py`, `inflation.py`, and
+  `calibration_pymc.py` hold supporting logic. The core reads household values from config,
+  calls country rules through the `Jurisdiction` protocol, and applies the scenario's life
+  events.
 - **Jurisdiction rules:** `jurisdictions/` holds country-specific tax, pension, and property-tax
   rules.
 - **Life-event primitives:** `events/` holds reusable kinds of life event. A new kind of event
@@ -57,8 +58,9 @@ The single source of random draws for a run. Each draw is requested with a sourc
 
 CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. With saved
 inflation fits, `InflationProcess` runs the yearly CPI and RPI processes described in
-`docs/modeling/inflation.md`. Later fitted processes join `FITTED_PROCESSES`. `Macro.inflation`
-also advances the fitted interest rates.
+`docs/modeling/inflation.md`. With saved investment fits, ISA and pension returns come from
+`investments.py`. Later fitted processes join `FITTED_PROCESSES`. `Macro.inflation` also
+advances the fitted interest rates.
 
 - **Owner:** C1 General engine core, then C9 Market and inflation dynamics and C5 Calibration.
 - **Inputs:** market assumptions and the draw source. Optionally, saved fits and the simulation
@@ -76,6 +78,20 @@ Yearly Bank Rate, mortgage rates, and savings rate from saved fits, as described
 - **Owner:** C9 Market and inflation dynamics.
 - **Inputs:** the four interest rate fits, the draw source, and each month's simulated CPI.
 - **Outputs:** Bank Rate, the mortgage rate for a loan's LTV, and the savings rate for each path.
+
+### `src/household_planner/investments.py`
+
+Equity, bond, and USD/GBP returns from saved investment fits, as described in
+`docs/modeling/investment.md`. It converts each holding to pounds unless hedged, subtracts its
+fee, and combines holdings into the ISA's and each pension's mix. Without a chosen mix, the ISA
+and RSUs follow 100% developed-market equity, and pensions follow 70% developed-market equity
+and 30% bonds, all unhedged and without fees. `ShareAward` values RSUs from an equity index and
+the exchange rate.
+
+- **Owner:** C9 Market and inflation dynamics.
+- **Inputs:** the saved investment fits, the draw source, and the household's investment mixes.
+- **Outputs:** monthly index returns, gilt yield, and USD/GBP for each path, and the returns of
+  the ISA and each pension.
 
 ### `src/household_planner/house_prices.py`
 
@@ -108,7 +124,8 @@ pension, the mortgage, and the home value. `Ledger` records one month's flows, f
 
 ### `src/household_planner/settlement.py`
 
-Settles one month's ledger into the household's balances.
+Settles one month's ledger into the household's balances. With saved investment fits, each
+pension grows with its own mix.
 
 - **Owner:** C1 General engine core.
 - **Inputs:** the household state, the month's ledger, emergency fund settings, and returns.
@@ -192,7 +209,7 @@ several scenarios, or more than once in one scenario, with different configs.
 
 Frozen dataclasses, YAML loading, and range checks for an example or external path. It has no
 simulation logic and no personal defaults, and it receives the event config types from its
-caller.
+caller. Optional `isa_mix` and `pension_mix` lists of `Holding` set each account's investments.
 
 - **Owner:** B1 Config, then C1 General engine core, C12 Life-event primitives, and C13 Calendar
   and config export.
