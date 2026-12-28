@@ -388,7 +388,7 @@ def test_rsus_follow_equity_and_the_exchange_rate() -> None:
     config = _job().config
 
     growth = np.prod([1 + m.returns[US] for m in history[:12]], axis=0)
-    rate = config.usd_to_gbp * history[11].usd_to_gbp / 0.75
+    rate = PRIORS.usd_to_gbp * history[11].usd_to_gbp / 0.75
     grant = config.rsu_total_usd / config.rsu_vest_years
     np.testing.assert_allclose(values[12], grant * growth * rate)
     assert not values[11].any()
@@ -401,7 +401,7 @@ def test_later_jobs_grant_rsus_at_their_start() -> None:
     config = event.config
 
     grant = config.rsu_total_usd / config.rsu_vest_years
-    np.testing.assert_allclose(values[18], grant * config.usd_to_gbp * np.exp(0.05))
+    np.testing.assert_allclose(values[18], grant * PRIORS.usd_to_gbp * np.exp(0.05))
 
 
 def test_company_variation_widens_rsus() -> None:
@@ -409,7 +409,7 @@ def test_company_variation_widens_rsus() -> None:
     n_paths = 20_000
     values = _rsus(_job(rsu_company_std=0.3), _steady(), months=13, n_paths=n_paths)
     config = _job().config
-    base = config.rsu_total_usd / config.rsu_vest_years * config.usd_to_gbp * np.exp(0.05)
+    base = config.rsu_total_usd / config.rsu_vest_years * PRIORS.usd_to_gbp * np.exp(0.05)
 
     assert np.log(values[12] / base).std() == pytest.approx(0.3, rel=0.03)
 

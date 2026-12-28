@@ -78,6 +78,7 @@ class MarketPriors:
     rsu_value_multiplier_mean: float
     rsu_value_multiplier_std: float
     rsu_value_multiplier_bounds: tuple[float, float]
+    usd_to_gbp: float
     fixed_bills_cpi_multiplier: float
     weeks_per_month: float
 
@@ -262,6 +263,7 @@ def check_market_priors(
         ),
         "spillover_tax_rate": SHARE,
         "min_remaining_term_months": POSITIVE,
+        "usd_to_gbp": POSITIVE,
         "weeks_per_month": POSITIVE,
         "isa_tail_df": (lambda v: v > 2, "must be above 2."),
         "mortgage_rate_triangle": (

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
@@ -62,6 +62,12 @@ class IncomeCap:
 class JobConfig:
     """Settings of a `job` event.
 
+    `salary_growth_mean`, `bonus_target_pct`, `employee_pension_pct`, `employer_pension_pct`,
+    `salary_sacrifice`, `paid_parental_leave_weeks`, and `rsu_total_usd` may be `None`, which
+    means none. Without `salary_growth_mean`, salary growth has no variation either. The
+    settings listed in `DEPENDENTS` may be `None` only while their main setting is `None`.
+    RSUs convert at the market assumptions' `usd_to_gbp`.
+
     `growth` optionally replaces `salary_growth_mean` and `salary_growth_std`. `bonus_variation`
     optionally turns random bonuses on or off. It defaults to off when `growth` is set.
     With saved investment fits, `rsu_index` optionally chooses the equity index RSUs follow,
@@ -70,20 +76,19 @@ class JobConfig:
 
     member: str
     base_salary_gbp: float
-    salary_growth_mean: float
-    salary_growth_std: float
-    bonus_target_pct: float
-    bonus_std: float
-    bonus_max_pct: float
-    bonus_month_of_year: int
-    employee_pension_pct: float
-    employer_pension_pct: float
-    salary_sacrifice: bool
-    paid_parental_leave_weeks: int
-    rsu_total_usd: float
-    rsu_vest_years: int
-    rsu_cliff_months: int
-    usd_to_gbp: float
+    salary_growth_mean: float | None
+    salary_growth_std: float | None
+    bonus_target_pct: float | None
+    bonus_std: float | None
+    bonus_max_pct: float | None
+    bonus_month_of_year: int | None
+    employee_pension_pct: float | None
+    employer_pension_pct: float | None
+    salary_sacrifice: bool | None
+    paid_parental_leave_weeks: int | None
+    rsu_total_usd: float | None
+    rsu_vest_years: int | None
+    rsu_cliff_months: int | None
     income_cap: IncomeCap
     pay_rules: str
     bonus_net_share: float
@@ -105,7 +110,6 @@ RULES: dict[str, Rule] = {
     "paid_parental_leave_weeks": NON_NEGATIVE,
     "rsu_total_usd": NON_NEGATIVE,
     "rsu_cliff_months": NON_NEGATIVE,
-    "usd_to_gbp": POSITIVE,
     "bonus_net_share": SHARE,
     "rsu_index": (
         lambda v: v is None or v in EQUITY_INDICES,
@@ -113,6 +117,36 @@ RULES: dict[str, Rule] = {
     ),
     "rsu_company_std": (lambda v: v is None or v >= 0, "must be 0 or more."),
 }
+
+DEPENDENTS: dict[str, tuple[str, ...]] = {
+    "salary_growth_mean": ("salary_growth_std",),
+    "bonus_target_pct": ("bonus_std", "bonus_max_pct", "bonus_month_of_year"),
+    "rsu_total_usd": ("rsu_vest_years", "rsu_cliff_months"),
+}
+"""Settings that depend on a main setting and are required once it is filled."""
+
+_EMPTY: dict[str, float | int | bool] = {
+    "salary_growth_mean": 0.0,
+    "salary_growth_std": 0.0,
+    "bonus_target_pct": 0.0,
+    "bonus_std": 0.0,
+    "bonus_max_pct": 0.0,
+    "bonus_month_of_year": 0,
+    "employee_pension_pct": 0.0,
+    "employer_pension_pct": 0.0,
+    "salary_sacrifice": False,
+    "paid_parental_leave_weeks": 0,
+    "rsu_total_usd": 0.0,
+    "rsu_vest_years": 0,
+    "rsu_cliff_months": 0,
+}
+"""Values that stand in for empty settings while a job runs."""
+
+
+def _filled(config: JobConfig) -> JobConfig:
+    """Return a job's settings with each empty one replaced by its stand-in value."""
+    empty = {name: value for name, value in _EMPTY.items() if getattr(config, name) is None}
+    return replace(config, **empty) if empty else config
 
 
 @dataclass(frozen=True)
@@ -142,25 +176,26 @@ class JobInstance:
     def __init__(
         self, event: ResolvedEvent[JobConfig], run: RunState, n_paths: int, cap_end: int | None
     ) -> None:
-        self._config = event.config
+        config = self._config = _filled(event.config)
+        self._grows = event.config.salary_growth_mean is not None
+        self._has_bonus = event.config.bonus_target_pct is not None
         self._start = event.timing.start
         self._run = run
-        self._draws = run.draws.for_member(event.config.member)
+        self._draws = run.draws.for_member(config.member)
         self._n_paths = n_paths
         self._cap_end = cap_end
-        self._gross = np.full(n_paths, event.config.base_salary_gbp)
-        self._paid_months = event.config.paid_parental_leave_weeks / run.priors.weeks_per_month
-        growth = event.config.growth
+        self._gross = np.full(n_paths, config.base_salary_gbp)
+        self._paid_months = config.paid_parental_leave_weeks / run.priors.weeks_per_month
+        growth = config.growth
         self._growth = (
             None if growth is None else YearlyGrowth(growth, self._draws, "job.salary_growth")
         )
-        config = event.config
         investments = getattr(getattr(run, "macro", None), "investments", None)
         self._award = (
             ShareAward(
                 investments,
                 self._draws,
-                config.usd_to_gbp,
+                run.priors.usd_to_gbp,
                 config.rsu_index,
                 config.rsu_company_std,
             )
@@ -180,7 +215,7 @@ class JobInstance:
         if phase is Phase.PAY_GROWTH:
             if self._growth is not None:
                 self._gross *= self._growth.step(elapsed, state.inflation)
-            elif config.pay_rules == "full" and elapsed > 0 and elapsed % 12 == 0:
+            elif self._grows and config.pay_rules == "full" and elapsed > 0 and elapsed % 12 == 0:
                 self._gross *= 1.0 + self._draws.normal(
                     "job.salary_growth", config.salary_growth_mean, config.salary_growth_std
                 )
@@ -236,7 +271,7 @@ class JobInstance:
                 ),
                 *priors.rsu_value_multiplier_bounds,
             )
-            return (config.rsu_total_usd / config.rsu_vest_years) * config.usd_to_gbp * multiplier
+            return (config.rsu_total_usd / config.rsu_vest_years) * priors.usd_to_gbp * multiplier
         return np.zeros(self._n_paths)
 
     def _full_pay(self, month: int, ledger: Ledger) -> None:
@@ -278,7 +313,9 @@ class JobInstance:
         config = self._config
         salary = config.base_salary_gbp if self._growth is None else self._gross
         bonus = (
-            self._bonus() if month % 12 == config.bonus_month_of_year else np.zeros(self._n_paths)
+            self._bonus()
+            if self._has_bonus and month % 12 == config.bonus_month_of_year
+            else np.zeros(self._n_paths)
         )
         net_yr, employee_yr = self._run.jurisdiction.net_pay(
             np.full(self._n_paths, salary),
@@ -311,8 +348,15 @@ class JobPrimitive:
     def validate(self, event: ResolvedEvent[JobConfig], scenario: ScenarioView) -> None:
         """Check the job's values, its pay rules, and an enabled income cap's end."""
         config = event.config
-        rules = RULES | {"rsu_vest_years": POSITIVE if config.rsu_total_usd > 0 else NON_NEGATIVE}
-        check_event_values(config, rules, scenario.name, event.id)
+        for main, dependents in DEPENDENTS.items():
+            if getattr(config, main) is None:
+                continue
+            for name in dependents:
+                if getattr(config, name) is None:
+                    raise scenario.error(event.id, f"config.{name}", f"is required with {main}.")
+        filled = _filled(config)
+        rules = RULES | {"rsu_vest_years": POSITIVE if filled.rsu_total_usd > 0 else NON_NEGATIVE}
+        check_event_values(filled, rules, scenario.name, event.id)
         check_event_growth(config.growth, scenario.name, event.id)
         if config.income_cap.enabled:
             check_event_values(
@@ -325,7 +369,7 @@ class JobPrimitive:
         if config.pay_rules not in PAY_RULES:
             raise scenario.error(event.id, "config.pay_rules", "must be full or flat_salary.")
         if config.pay_rules == "flat_salary":
-            if config.rsu_total_usd != 0.0:
+            if filled.rsu_total_usd != 0.0:
                 raise scenario.error(event.id, "config.rsu_total_usd", "must be 0 for flat_salary.")
             if config.income_cap.enabled:
                 raise scenario.error(

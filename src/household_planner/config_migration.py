@@ -1,4 +1,4 @@
-"""Conversion of household configs written in an earlier format."""
+"""Conversion of household and market configs written in an earlier format."""
 
 from __future__ import annotations
 
@@ -13,17 +13,22 @@ from household_planner.config import (
     EventHousehold,
     EventScenario,
     EventSchema,
+    GrowthSetting,
     Override,
     event_household_from_mapping,
     located_error,
+    market_priors_from_mapping,
 )
-from household_planner.config_io import event_household_to_mapping
+from household_planner.config_io import event_household_to_mapping, market_priors_to_mapping
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, ResolvedEvent, Timing, TimingReference
+from household_planner.events.job import IncomeCap, JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.events.timing import ResolvedEvents, TimingError, resolve_timing
 
 _COUNTRY = "country"
+_JOB = "job"
+_RATE = "usd_to_gbp"
 _TIMING_ERROR = re.compile(
     r"scenario '.*?', event '(?P<event>.*?)', (?P<key>[^:]+): (?P<problem>.*)", re.DOTALL
 )
@@ -36,12 +41,42 @@ class _LegacyCountry:
     jurisdiction: str
 
 
+@dataclass(frozen=True)
+class _LegacyJob:
+    """Settings of a `job` event in the earlier format."""
+
+    member: str
+    base_salary_gbp: float
+    salary_growth_mean: float
+    salary_growth_std: float
+    bonus_target_pct: float
+    bonus_std: float
+    bonus_max_pct: float
+    bonus_month_of_year: int
+    employee_pension_pct: float
+    employer_pension_pct: float
+    salary_sacrifice: bool
+    paid_parental_leave_weeks: int
+    rsu_total_usd: float
+    rsu_vest_years: int
+    rsu_cliff_months: int
+    usd_to_gbp: float
+    income_cap: IncomeCap
+    pay_rules: str
+    bonus_net_share: float
+    growth: GrowthSetting | None = None
+    bonus_variation: bool | None = None
+    rsu_index: str | None = None
+    rsu_company_std: float | None = None
+
+
 def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     """Convert an earlier household mapping to the current format.
 
     Each scenario's single `country` event becomes the household's `country`, with an override
     for any scenario that uses a different one. Months that referred to that event become the
-    months they resolved to.
+    months they resolved to. Jobs drop their own `usd_to_gbp`, which `migrate_market` moves to
+    the market assumptions.
 
     Args:
         raw: The mapping of an earlier household file. It is left unchanged.
@@ -53,14 +88,7 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     Raises:
         ConfigError: If the input is invalid or cannot be represented in the current format.
     """
-    if not isinstance(raw, dict):
-        raise ConfigError(f"{where}: expected a mapping of config keys.")
-    if _COUNTRY in raw:
-        raise located_error(where, _COUNTRY, "is already in the current format.")
-    configs = REGISTRY.config_types()
-    legacy = EventSchema(EventConfig, Timing, dict(configs) | {_COUNTRY: _LegacyCountry})
-    placeholder = next(iter(jurisdictions.JURISDICTIONS))
-    config = event_household_from_mapping(raw | {_COUNTRY: placeholder}, legacy, where)
+    config = _load_legacy(raw, where)
     for scenario in config.scenarios:
         for i, override in enumerate(scenario.overrides):
             if override.key.split(".")[0] == _COUNTRY:
@@ -70,10 +98,115 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
                     "does not name a scalar household value.",
                     scenario.name,
                 )
-    migrated = event_household_to_mapping(_move_country(config, where))
-    current = EventSchema(EventConfig, Timing, configs)
+    moved = _move_country(config, where)
+    _job_rate(config, where)
+    migrated = event_household_to_mapping(_convert_jobs(moved))
+    current = EventSchema(EventConfig, Timing, REGISTRY.config_types())
     resolve_scenarios(event_household_from_mapping(migrated, current, where), where)
     return migrated
+
+
+def migrate_market(
+    raw: object,
+    household: object,
+    usd_to_gbp: float | None = None,
+    where: str = "market",
+    household_where: str = "household",
+) -> dict[str, Any]:
+    """Convert an earlier market mapping to the current format.
+
+    The market assumptions gain the `usd_to_gbp` that the earlier household's jobs shared.
+
+    Args:
+        raw: The mapping of an earlier market file. It is left unchanged.
+        household: The mapping of the earlier household file used with it. It is left unchanged.
+        usd_to_gbp: Pounds per US dollar, needed when the household has no jobs.
+        where: Name of the market input used in error messages.
+        household_where: Name of the household input used in error messages.
+
+    Returns:
+        A new mapping in the current format.
+
+    Raises:
+        ConfigError: If an input is invalid, jobs use different rates, or no rate is known.
+    """
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: expected a mapping of config keys.")
+    if _RATE in raw:
+        raise located_error(where, _RATE, "is already in the current format.")
+    rate = _job_rate(_load_legacy(household, household_where), household_where)
+    if rate is None:
+        if usd_to_gbp is None:
+            raise located_error(where, _RATE, "must be supplied when the household has no jobs.")
+        rate = usd_to_gbp
+    elif usd_to_gbp is not None and usd_to_gbp != rate:
+        raise located_error(where, _RATE, f"differs from the {rate} that the jobs use.")
+    return market_priors_to_mapping(market_priors_from_mapping(raw | {_RATE: rate}, where))
+
+
+def _load_legacy(raw: object, where: str) -> EventHousehold:
+    """Load an earlier household mapping with the earlier event settings."""
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: expected a mapping of config keys.")
+    if _COUNTRY in raw:
+        raise located_error(where, _COUNTRY, "is already in the current format.")
+    configs = dict(REGISTRY.config_types()) | {_COUNTRY: _LegacyCountry, _JOB: _LegacyJob}
+    legacy = EventSchema(EventConfig, Timing, configs)
+    placeholder = next(iter(jurisdictions.JURISDICTIONS))
+    return event_household_from_mapping(raw | {_COUNTRY: placeholder}, legacy, where)
+
+
+def _job_rate(config: EventHousehold, where: str) -> float | None:
+    """Return the exchange rate every earlier job uses, or `None` without jobs."""
+    key = f"config.{_RATE}"
+    scenarios = resolve_scenarios(config, where)
+    found: list[tuple[str | None, str, float]] = []
+    for event in config.shared_events:
+        if event.type == _JOB:
+            user = next((s.name for s in scenarios if any(e is event for e in s.events)), None)
+            found.append((user, event.id, event.config.usd_to_gbp))
+    for scenario in config.scenarios:
+        found += [
+            (scenario.name, event.id, event.config.usd_to_gbp)
+            for event in scenario.events
+            if event.type == _JOB
+        ]
+    if not found:
+        return None
+    first_scenario, first_id, rate = found[0]
+    for scenario, event_id, value in found:
+        if value <= 0:
+            raise located_error(where, key, "must be above 0.", scenario, event_id)
+        if value != rate:
+            other = f"event '{first_id}'"
+            if first_scenario is not None:
+                other = f"scenario '{first_scenario}', {other}"
+            problem = f"is {value}, but {other} uses {rate}; jobs must share one rate."
+            raise located_error(where, key, problem, scenario, event_id)
+    return rate
+
+
+def _convert_jobs(config: EventHousehold) -> EventHousehold:
+    """Return a household whose jobs use the current settings."""
+
+    def convert(events: tuple[EventConfig[Any], ...]) -> tuple[EventConfig[Any], ...]:
+        return tuple(
+            replace(
+                event,
+                config=JobConfig(
+                    **{f.name: getattr(event.config, f.name) for f in fields(JobConfig)}
+                ),
+            )
+            if event.type == _JOB
+            else event
+            for event in events
+        )
+
+    return replace(
+        config,
+        shared_events=convert(config.shared_events),
+        scenarios=tuple(replace(s, events=convert(s.events)) for s in config.scenarios),
+    )
 
 
 def _move_country(config: EventHousehold, where: str) -> EventHousehold:

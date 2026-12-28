@@ -15,15 +15,18 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app import layout
-from app.adapter import load_inputs
+from app.adapter import load_inputs, run_scenarios
 from app.inputs import growth
+from app.inputs.editor import replace_event
 from app.inputs.fields import FLAT_WITH_GROWTH
 from app.inputs.household import FORMS
 from app.inputs.validation import check
 from app.layout import Shell
+from app.models.investments import investment_users
 from app.state import AppState
 from app.storage import Store
 from household_planner.config import ConfigSet, GrowthSetting
+from household_planner.events.job import _EMPTY
 
 CONFIG: ConfigSet = load_inputs()
 LIVING = "spending.living_growth"
@@ -373,5 +376,50 @@ def test_flat_salary_label_holds_when_the_editor_opens() -> None:
         assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
         _set(user, PAY, False)
         assert "no growth" in rules.options["flat_salary"]
+
+    _visit(state, visit)
+
+
+@pytest.mark.parametrize("event_id", ["primary_job", "partner_job"])
+def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
+    """Check that editing a job keeps its empty settings empty and the config runnable."""
+    household = CONFIG.household
+    first = household.scenarios[0]
+    scope = first.name if event_id == "primary_job" else None
+    events = first.events if scope else household.shared_events
+    event = next(e for e in events if e.id == event_id)
+    empty = replace(event, config=replace(event.config, **dict.fromkeys(_EMPTY)))
+    config = replace(CONFIG, household=replace_event(household, scope, empty))
+    state = _state(config)
+    assert not any(
+        u.scope == scope and u.event_id == event_id for u in investment_users(config, "usd_gbp")
+    )
+
+    def edited() -> Any:
+        now = state.config.household
+        pool = now.scenarios[0].events if scope else now.shared_events
+        job = next(e for e in pool if e.id == event_id).config
+        assert all(getattr(job, name) is None for name in _EMPTY)
+        assert not check(state.config, state.scenario_names, config)
+        run_scenarios(state.config, [first.name], n_paths=2, months=13)
+        return job
+
+    async def visit(user: User, shell: Shell) -> None:
+        if scope is None:
+            _click(user, "Shared setup")
+        _click(user, f"event:{event_id}")
+        _set(user, "config.base_salary_gbp", "60000")
+        assert edited().base_salary_gbp == 60_000.0
+        _set(user, PAY, True)
+        assert edited().growth == GrowthSetting("fixed", 0.0)
+        _set(user, "config.bonus_variation", True)
+        edited()
+        _set(user, "config.bonus_variation", False)
+        edited()
+        for rules in ("flat_salary", "full", "flat_salary"):
+            _set(user, "config.pay_rules", rules)
+            assert edited().pay_rules == rules
+        _set(user, PAY, False)
+        edited()
 
     _visit(state, visit)

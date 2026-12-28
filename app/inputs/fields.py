@@ -327,6 +327,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
                 "RSU value variation", "× grant", low=0, variation=True
             ),
             "rsu_value_multiplier_bounds": _factor("RSU value limit", "× grant", items=_BOUNDS),
+            "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0),
             "fixed_bills_cpi_multiplier": _factor("Bill growth", "× CPI"),
             "weeks_per_month": _factor("Weeks in a month", "weeks", above=0),
         },
@@ -370,7 +371,6 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),
             "rsu_vest_years": _count("Vesting period", "years", visible=_full),
             "rsu_cliff_months": _count("Time before first vesting", visible=_full),
-            "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0, visible=_full),
             "rsu_index": _choice(
                 "RSU market index",
                 {

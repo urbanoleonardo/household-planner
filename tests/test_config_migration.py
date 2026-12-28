@@ -16,9 +16,10 @@ from household_planner.config import (
     EventSchema,
     event_household_from_mapping,
     load_market_priors,
+    market_priors_from_mapping,
 )
-from household_planner.config_io import event_household_to_mapping
-from household_planner.config_migration import migrate_household
+from household_planner.config_io import event_household_to_mapping, market_priors_to_mapping
+from household_planner.config_migration import migrate_household, migrate_market
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
@@ -51,6 +52,21 @@ def _earlier() -> dict[str, Any]:
     raw = _example()
     del raw["country"]
     raw["shared_events"].insert(0, _country())
+    for event in _events(raw):
+        if event["type"] == "job":
+            event["config"]["usd_to_gbp"] = MARKET.usd_to_gbp
+    return raw
+
+
+def _events(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return every event of a raw household."""
+    return [*raw["shared_events"], *(e for s in raw["scenarios"] for e in s["events"])]
+
+
+def _earlier_market() -> dict[str, Any]:
+    """Return the example market assumptions in the earlier format."""
+    raw = market_priors_to_mapping(MARKET)
+    del raw["usd_to_gbp"]
     return raw
 
 
@@ -97,7 +113,9 @@ def test_converted_config_matches_with_saved_fits() -> None:
     )
     run = {"n_paths": 5, "months": 24, "fits": fits, "monthly": True}
 
-    assert run_simulation(converted, MARKET, **run) == run_simulation(current, MARKET, **run)
+    market = market_priors_from_mapping(migrate_market(_earlier_market(), _earlier()))
+
+    assert run_simulation(converted, market, **run) == run_simulation(current, MARKET, **run)
 
 
 def test_scenario_country_becomes_an_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -211,3 +229,70 @@ def test_current_format_is_refused() -> None:
     """Check that a config already in the current format is not converted again."""
     with pytest.raises(ConfigError, match="already in the current format"):
         migrate_household(_example())
+
+
+def test_job_exchange_rate_moves_to_the_market() -> None:
+    """Check that the jobs' shared exchange rate becomes a market assumption."""
+    raw = _earlier_market()
+    before = copy.deepcopy(raw)
+
+    migrated = migrate_market(raw, _earlier())
+
+    assert raw == before
+    assert market_priors_from_mapping(migrated) == MARKET
+    assert all("usd_to_gbp" not in e["config"] for e in _events(migrate_household(_earlier())))
+
+
+def test_converted_jobs_keep_their_optional_settings() -> None:
+    """Check that conversion keeps growth, bonus, and RSU settings."""
+    raw = _earlier()
+    settings = {
+        "growth": {"mode": "linked", "rate": 0.01, "variation_std": 0.02},
+        "bonus_variation": True,
+        "rsu_index": "equity_developed",
+        "rsu_company_std": 0.2,
+    }
+    raw["scenarios"][0]["events"][0]["config"] |= settings
+
+    migrated = migrate_household(raw)
+
+    job = migrated["scenarios"][0]["events"][0]["config"]
+    assert {key: job[key] for key in settings} == settings
+
+
+def test_different_exchange_rates_are_refused() -> None:
+    """Check that jobs with different exchange rates are refused and named."""
+    raw = _earlier()
+    scenario = raw["scenarios"][1]
+    scenario["events"][0]["config"]["usd_to_gbp"] = 0.7
+
+    for convert in (
+        lambda: migrate_household(raw),
+        lambda: migrate_market(_earlier_market(), raw),
+    ):
+        with pytest.raises(ConfigError, match="partner_job") as caught:
+            convert()
+        error = caught.value
+        assert (error.scenario, error.event_id, error.key) == (
+            scenario["name"],
+            "primary_job",
+            "config.usd_to_gbp",
+        )
+
+
+def test_market_without_jobs_needs_a_rate() -> None:
+    """Check that a household without jobs needs the exchange rate supplied."""
+    raw = _earlier()
+    raw["shared_events"] = [e for e in raw["shared_events"] if e["type"] != "job"]
+    for scenario in raw["scenarios"]:
+        scenario["events"] = [e for e in scenario["events"] if e["type"] != "job"]
+
+    with pytest.raises(ConfigError, match="must be supplied"):
+        migrate_market(_earlier_market(), raw)
+    assert migrate_market(_earlier_market(), raw, usd_to_gbp=0.75)["usd_to_gbp"] == 0.75
+
+
+def test_current_market_format_is_refused() -> None:
+    """Check that market assumptions already in the current format are not converted again."""
+    with pytest.raises(ConfigError, match="already in the current format"):
+        migrate_market(market_priors_to_mapping(MARKET), _earlier())

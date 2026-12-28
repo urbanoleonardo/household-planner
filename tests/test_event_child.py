@@ -65,7 +65,6 @@ JOB = JobConfig(
     rsu_total_usd=0.0,
     rsu_vest_years=4,
     rsu_cliff_months=12,
-    usd_to_gbp=0.8,
     income_cap=IncomeCap(True, 70_000.0, TimingReference("child_1", "childcare_end", 0)),
     pay_rules="full",
     bonus_net_share=0.0,

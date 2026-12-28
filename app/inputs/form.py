@@ -250,7 +250,7 @@ class Form:
             link = f"Linked to {value.event}: {milestone} ({value.offset_months:+d} months)"
             return text(link, "hp-fixed")
         if value is None:
-            return text("Until the end", "hp-fixed")
+            return text("Until the end" if kind is Kind.MONTH else "None", "hp-fixed")
         if value == ():
             return text("None", "hp-fixed")
         if definition.readonly or kind is Kind.SECTION:
