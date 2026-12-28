@@ -14,6 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
 from app.edits import replace_at
+from app.inputs import events
 from app.inputs.editor import replace_event
 from app.inputs.validation import EVENT, HOUSEHOLD, SCENARIO, check
 from app.layout import Shell
@@ -81,6 +82,35 @@ def test_engine_errors_are_readable() -> None:
     (problem,) = check(_household(("spending", "shock_max_gbp"), 10.0), NAMES, CONFIG)
     assert problem.area == HOUSEHOLD
     assert problem.message == "Must be at least Smallest one-off cost."
+
+    first = CONFIG.household.scenarios[0]
+    job = first.events[0]
+    clash = replace(job, id="job_2", name="Second offer")
+    config = replace(
+        CONFIG,
+        household=replace(
+            CONFIG.household,
+            scenarios=(
+                replace(first, events=(*first.events, clash)),
+                *CONFIG.household.scenarios[1:],
+            ),
+        ),
+    )
+    (problem,) = [p for p in check(config, NAMES) if p.event_id == "job_2"]
+    assert problem.path == ("timing", "start")
+    assert problem.message == "Primary earner already starts a job in this month."
+
+    first = NAMES[0]
+    added = events.add_event(
+        CONFIG.household, first, events.new_event(CONFIG.household, first, "child")
+    )
+    problems = [
+        p
+        for p in check(replace(CONFIG, household=added), NAMES)
+        if p.event_id == "child_2" and p.path == ("timing", "start")
+    ]
+    assert problems
+    assert problems[0].message == "Overlaps First child's parental leave for Primary earner."
 
 
 def _bad_override() -> ConfigSet:

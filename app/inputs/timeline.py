@@ -10,12 +10,14 @@ from nicegui import ui
 
 from app.inputs import editor
 from app.inputs import events as event_actions
-from app.inputs.fields import readable
+from app.inputs.fields import event_label
 from app.inputs.form import month_label
 from app.style import box, text
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar
 from household_planner.config import ConfigError, EventHousehold
-from household_planner.events.base import ResolvedEvent
+from household_planner.events.base import ResolvedEvent, ResolvedTiming
+from household_planner.events.child import ChildConfig
+from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -112,7 +114,7 @@ def timeline_rows(
             badge = SHARED
         else:
             badge = CHANGED if event.id in shared else OWN
-        rows.append(TimelineRow(event, badge))
+        rows.append(TimelineRow(_replaced_job(event, resolved.events), badge))
     rows.sort(
         key=lambda row: (
             (OWN, CHANGED, SHARED).index(row.badge),
@@ -120,6 +122,30 @@ def timeline_rows(
         )
     )
     return tuple(rows)
+
+
+def _replaced_job(
+    event: ResolvedEvent[Any], events: tuple[ResolvedEvent[Any], ...]
+) -> ResolvedEvent[Any]:
+    """End a New job's timeline bar when the same person's next job starts."""
+    if event.type != "job" or not isinstance(event.config, JobConfig):
+        return event
+    later = [
+        other.timing.start
+        for other in events
+        if other.type == "job"
+        and isinstance(other.config, JobConfig)
+        and other.config.member == event.config.member
+        and other.timing.start > event.timing.start
+    ]
+    if not later:
+        return event
+    stop = min(later)
+    end = event.timing.end
+    if end is not None and end <= stop:
+        return event
+    timing = ResolvedTiming(event.timing.start, stop, event.timing.milestones)
+    return ResolvedEvent(event.id, event.type, event.name, timing, event.config)
 
 
 def _money(value: float) -> str:
@@ -133,21 +159,27 @@ def summary(
     c = event.config
     match event.type:
         case "job":
-            parts = [members.get(c.member, c.member), f"{_money(c.base_salary_gbp)}/yr"]
-            return " · ".join(parts)
+            return f"{members.get(c.member, c.member)} · {_money(c.base_salary_gbp)} a year"
         case "child":
             early, late = (
                 _money(c.childcare_early_monthly_gbp),
                 _money(c.childcare_late_monthly_gbp),
             )
-            return f"Childcare {early} to {late}/mo"
+            caps = ""
+            if isinstance(c, ChildConfig):
+                caps = (
+                    " · income cap " + ", ".join(_money(cap.cap_gbp) for cap in c.income_caps)
+                    if c.income_caps
+                    else " · no income cap"
+                )
+            return f"Childcare {early}–{late} a month{caps}"
         case "new_home":
             return (
-                f"Budget up to {_money(c.max_monthly_mortgage_gbp)}/mo"
+                f"Budget up to {_money(c.max_monthly_mortgage_gbp)} a month"
                 f" · {c.mortgage_term_months} months"
             )
         case _:
-            return readable(event.type)
+            return event_label(event.type)
 
 
 def dates(event: ResolvedEvent[Any], calendar: Calendar) -> str:
@@ -243,7 +275,7 @@ def _row(
     late = timing.start >= horizon
     with _opener(shell, event.id, event.name) as element:
         _head(event, row.badge if badged else None, event.id not in _known_ids(shell))
-        text(f"{readable(event.type)} · {dates(event, calendar)}", "hp-meta")
+        text(f"{event_label(event.type)} · {dates(event, calendar)}", "hp-meta")
         text(summary(event, members, calendar), "hp-meta")
         if late:
             element.classes("hp-late")
@@ -304,13 +336,11 @@ def render(shell: Shell) -> None:
             for event in events:
                 with _opener(shell, event.id, event.name):
                     _head(event, None, event.id not in _known_ids(shell))
-                    text(f"{readable(event.type)} · Open to check its timing", "hp-meta")
+                    text(f"{event_label(event.type)} · Open to check its timing", "hp-meta")
             return
+        text("Each event changes the situation from its start month.", "hp-muted")
         if not rows:
-            text(
-                "No life events yet. Use Add event to add a job.",
-                "hp-muted",
-            )
+            text("No life events yet. Add one to describe a change.", "hp-muted")
             return
         _axis(calendar, period.months)
         for row in rows:

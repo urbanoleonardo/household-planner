@@ -13,13 +13,14 @@ from nicegui import ui
 from app.adapter import load_inputs
 from app.edits import Path
 from app.inputs import editor
-from app.inputs.fields import EVENT_TYPES, SINGLE_EVENT_TYPES, field_def, readable
+from app.inputs.fields import EVENT_TYPES, SINGLE_EVENT_TYPES, event_label, field_def
 from app.inputs.household import FORMS, EditableForm
 from app.style import box, button, text
 from household_planner.config import ConfigError, EventHousehold
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing, TimingReference
-from household_planner.events.child import ChildConfig, ParentalLeave
+from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
+from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -88,10 +89,7 @@ def unavailable(config: EventHousehold, scope: str | None, kind: str) -> str | N
     if kind in SINGLE_EVENT_TYPES and any(
         event.type == kind for view in _views(config, scope) for event in view
     ):
-        label = readable(kind).lower()
-        if scope is None:
-            return f"A {label} event is already in use."
-        return f"This scenario already has a {label} event."
+        return f"This timeline already has a {event_label(kind)}."
     if _template(config, scope, kind) is None:
         return "No example of this event type is available."
     return None
@@ -185,7 +183,7 @@ def new_event(
     number = 1
     while f"{kind}_{number}" in taken:
         number += 1
-    label = f"New {readable(kind).lower()}"
+    label = "New child" if kind == "child" else event_label(kind)
     names = {e.name for e in _all_events(config)}
     name, count = label, 1
     while name in names:
@@ -201,7 +199,62 @@ def new_event(
         event = replace(
             _map(event, _freezer(template, around, set(), months)), timing=Timing(0, None)
         )
+    if isinstance(event.config, JobConfig):
+        event = _free_job_start(config, scope, event)
     return event
+
+
+def _resolved_start(
+    events: tuple[EventConfig[Any], ...], event: EventConfig[Any], scope: str | None, months: int
+) -> int | None:
+    """Return an event's start month, or `None` if it cannot be resolved."""
+    if isinstance(event.timing.start, int):
+        return event.timing.start
+    pool = events if any(item.id == event.id for item in events) else (*events, event)
+    try:
+        resolved = editor.resolve(pool, scope, months)
+    except ConfigError:
+        return None
+    found = next((item for item in resolved.events if item.id == event.id), None)
+    return None if found is None else found.timing.start
+
+
+def _free_job_start(
+    config: EventHousehold, scope: str | None, event: EventConfig[Any]
+) -> EventConfig[Any]:
+    """Move a new New job off a month when that person already starts a job."""
+    present = editor.known_events(config, scope)
+    months = config.simulation_months
+    taken: set[int] = set()
+    for other in present:
+        if (
+            other.type != "job"
+            or not isinstance(other.config, JobConfig)
+            or other.config.member != event.config.member
+        ):
+            continue
+        start = _resolved_start(present, other, scope, months)
+        if start is not None:
+            taken.add(start)
+    start = _resolved_start(present, event, scope, months)
+    if start is None:
+        start = 0
+    if start not in taken:
+        return event
+    while start in taken:
+        start += 1
+    end = event.timing.end
+    if isinstance(end, int) and end <= start:
+        end = None
+    moved = replace(event, timing=Timing(start, end))
+    try:
+        resolved = editor.resolve((*present, moved), scope, months)
+    except ConfigError:
+        return replace(event, timing=Timing(start, None))
+    found = next((item for item in resolved.events if item.id == moved.id), None)
+    if found is not None and found.timing.end is not None and found.timing.end <= start:
+        return replace(moved, timing=Timing(start, None))
+    return moved
 
 
 def _store_events(
@@ -238,14 +291,32 @@ def remove_event(config: EventHousehold, scope: str | None, event_id: str) -> Ev
 
 
 def dependents(config: EventHousehold, scope: str | None, event_id: str) -> list[str]:
-    """Return the names of events whose timing links to an event."""
-    pool = _all_events(config) if scope is None else editor.known_events(config, scope)
-    names = [
-        event.name
-        for event in pool
-        if event.id != event_id and any(link.event == event_id for link in _links(event))
-    ]
+    """Return the names of events, income caps, and current jobs linked to an event."""
+    pool = tuple(_all_events(config) if scope is None else editor.known_events(config, scope))
+    members = {member.id: member.name for member in config.household.members}
+    names: list[str] = []
+    for event in pool:
+        if event.id == event_id:
+            continue
+        if any(link.event == event_id for link in _links(event.timing)):
+            names.append(event.name)
+        if isinstance(event.config, ChildConfig):
+            for cap in event.config.income_caps:
+                if any(link.event == event_id for link in _links(cap)):
+                    names.append(_cap_name(event, cap, members))
+        elif any(link.event == event_id for link in _links(event.config)):
+            names.append(event.name)
+    for member in config.household.members:
+        job = member.current_job
+        if job is not None and any(link.event == event_id for link in _links(job.end)):
+            names.append(f"{member.name}'s current job")
     return list(dict.fromkeys(names))
+
+
+def _cap_name(event: EventConfig[Any], cap: IncomeCap, members: dict[str, str]) -> str:
+    """Return a readable name for one income cap."""
+    who = members.get(cap.member, cap.member)
+    return f"{event.name}: income cap for {who}"
 
 
 def _created(shell: Shell) -> dict[str, EventConfig[Any]]:
@@ -306,7 +377,7 @@ def _open_add(shell: Shell, icons: dict[str, str]) -> None:
                 with box("hp-icon", "span"):
                     ui.icon(icons.get(kind, "event"))
                 with box():
-                    text(readable(kind))
+                    text(event_label(kind))
                     text(reason or EVENT_TYPES.get(kind, ""), "hp-muted")
         with box("hp-dialog-actions"):
             button("Cancel", dialog.close)

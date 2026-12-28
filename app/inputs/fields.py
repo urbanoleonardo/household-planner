@@ -561,6 +561,13 @@ HIDDEN_VALUES: Mapping[tuple[type, str | int], Any] = {
 END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
 """Month fields that mark the first inactive month and may stay open."""
 
+EVENT_LABELS: Mapping[str, str] = {
+    "job": "New job",
+    "child": "Child",
+    "new_home": "New home",
+}
+"""Display names of the event types on the timeline and in Add event."""
+
 EVENT_TYPES: Mapping[str, str] = {
     "job": "Replaces one person's job from its start month.",
     "child": "Birth, parental leave, childcare, income caps, and child savings.",
@@ -598,6 +605,11 @@ _SUFFIXES: tuple[tuple[str, Kind, str], ...] = (
     ("_years", Kind.NUMBER, "years"),
     ("_weeks", Kind.NUMBER, "weeks"),
 )
+
+
+def event_label(kind: str) -> str:
+    """Return the display name of an event type."""
+    return EVENT_LABELS.get(kind, readable(kind))
 
 
 def readable(name: str) -> str:

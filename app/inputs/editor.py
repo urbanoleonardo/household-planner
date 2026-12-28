@@ -17,6 +17,7 @@ from app.inputs.fields import (
     MILESTONE_LABELS,
     FieldDef,
     Kind,
+    event_label,
     field_def,
     readable,
 )
@@ -347,7 +348,7 @@ class _Editor:
             with box():
                 self._title = text(event.name, "hp-editor-title", "h3")
                 where = "Shared setup" if state.selected is None else state.selected
-                kind = "New job" if event.type == "job" else readable(event.type)
+                kind = event_label(event.type)
                 text(f"{kind} · {where}", "hp-muted")
             if readonly:
                 text(

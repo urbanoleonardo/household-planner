@@ -14,6 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app.adapter import load_inputs
 from app.edits import add_scenario
 from app.inputs import events
+from app.inputs.editor import resolve
 from app.inputs.validation import check
 from app.layout import Shell
 from app.state import AppState
@@ -71,10 +72,58 @@ def test_new_events_start_from_existing_ones() -> None:
     new = events.new_event(HOUSEHOLD, FIRST, "child")
     assert new.config.parental_leave == child.config.parental_leave
     assert new.id == "child_2" and new.name == "New child"
+    assert new.config.income_caps == ()
     added = events.add_event(HOUSEHOLD, FIRST, new)
     again = events.new_event(added, FIRST, "child")
     assert again.id == "child_3" and again.name == "New child 2"
     assert events.new_event(HOUSEHOLD, FIRST, "child", frozenset({"child_2"})).id == "child_3"
+    job = events.new_event(HOUSEHOLD, FIRST, "job")
+    assert job.config.member == "partner" and job.timing.start == 0
+    taken = events.add_event(HOUSEHOLD, FIRST, job)
+    later = events.new_event(taken, FIRST, "job")
+    assert later.config.member == "primary" and later.timing.start == 1
+
+
+def test_new_job_avoids_a_linked_start_month() -> None:
+    """Check that a new New job does not reuse a linked start month."""
+    first = HOUSEHOLD.scenarios[0]
+    offer = first.events[0]
+    linked = replace(
+        offer, timing=replace(offer.timing, start=TimingReference("child_1", "start", 0))
+    )
+    household = replace(
+        HOUSEHOLD,
+        scenarios=(replace(first, events=(linked,)), *HOUSEHOLD.scenarios[1:]),
+    )
+    partner = events.new_event(household, FIRST, "job")
+    household = events.add_event(household, FIRST, partner)
+    later = events.new_event(household, FIRST, "job")
+    assert later.config.member == "primary"
+    household = events.add_event(household, FIRST, later)
+    present = (*household.shared_events, *household.scenarios[0].events)
+    resolved = next(
+        event
+        for event in resolve(present, FIRST, household.simulation_months).events
+        if event.id == later.id
+    )
+    assert resolved.timing.start != 12
+
+
+def test_moved_new_job_keeps_a_linked_end() -> None:
+    """Check that moving a new New job keeps a copied linked end."""
+    first = HOUSEHOLD.scenarios[0]
+    offer = first.events[0]
+    end = TimingReference("child_1", "childcare_end", 0)
+    linked = replace(offer, timing=replace(offer.timing, end=end))
+    household = replace(
+        HOUSEHOLD,
+        scenarios=(replace(first, events=(linked,)), *HOUSEHOLD.scenarios[1:]),
+    )
+    partner = events.new_event(household, FIRST, "job")
+    household = events.add_event(household, FIRST, partner)
+    later = events.new_event(household, FIRST, "job")
+    assert later.config.member == "primary" and later.timing.start == 1
+    assert later.timing.end == end
 
 
 def test_new_events_fall_back_to_the_example_with_mapped_people() -> None:
@@ -112,6 +161,25 @@ def test_removing_events_finds_links_and_clears_changes() -> None:
     assert events.dependents(_linked().household, None, "child_1")
     assert events.dependents(HOUSEHOLD, None, "home") == []
     child = next(e for e in HOUSEHOLD.shared_events if e.id == "child_1")
+    cap = replace(child.config.income_caps[0], start=TimingReference("home", "start", 0))
+    capped = replace(child, config=replace(child.config, income_caps=(cap,)))
+    household = replace(
+        HOUSEHOLD,
+        shared_events=tuple(capped if e.id == "child_1" else e for e in HOUSEHOLD.shared_events),
+    )
+    assert events.dependents(household, None, "home") == [
+        "First child: income cap for Primary earner"
+    ]
+    partner = next(m for m in HOUSEHOLD.household.members if m.id == "partner")
+    assert partner.current_job is not None
+    linked_job = replace(partner.current_job, end=TimingReference("child_1", "childcare_end", 0))
+    members = tuple(
+        replace(m, current_job=linked_job) if m.id == "partner" else m
+        for m in HOUSEHOLD.household.members
+    )
+    household = replace(HOUSEHOLD, household=replace(HOUSEHOLD.household, members=members))
+    assert "Partner's current job" in events.dependents(household, None, "child_1")
+    child = next(e for e in HOUSEHOLD.shared_events if e.id == "child_1")
     first, second, *rest = HOUSEHOLD.scenarios
     changed = replace(
         HOUSEHOLD,
@@ -133,8 +201,18 @@ def test_add_event_opens_the_editor() -> None:
     async def visit(user: User, shell: Shell) -> None:
         user.find(marker="add-event").click()
         await user.should_see("Add a life event")
+        await user.should_see("New job")
+        await user.should_see("Replaces one person's job from its start month.")
+        await user.should_see("Child")
+        await user.should_see("Birth, parental leave, childcare, income caps, and child savings.")
+        await user.should_see("New home")
         housing = next(iter(user.find(marker="add:new_home").elements))
         assert "disabled" in housing.props
+        await user.should_see("This timeline already has a New home.")
+        user.find(marker="add:job").click()
+        await user.should_see("Replaces Partner's current job from Jan 2030.")
+        user.find(marker="close-editor").click()
+        user.find(marker="add-event").click()
         user.find(marker="add:child").click()
         await user.should_see("New child")
         user.find(marker="close-editor")
@@ -150,7 +228,7 @@ def test_empty_timeline_offers_add_event() -> None:
     """Check that an empty timeline can be filled from the app."""
 
     async def visit(user: User, shell: Shell) -> None:
-        await user.should_see("Use Add event to add a job.")
+        await user.should_see("Add one to describe a change.")
         user.find(marker="add-event").click()
         user.find(marker="add:job").click()
         await user.should_see("New job")
