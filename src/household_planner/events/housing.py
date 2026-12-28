@@ -18,6 +18,7 @@ from household_planner.events.base import (
     RunContext,
     ScenarioView,
 )
+from household_planner.house_prices import HOUSE_PRICES
 from household_planner.ledger import ISA, Growth, Ledger, Outflow
 from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
 
@@ -74,6 +75,7 @@ class HousingInstance:
         self._state = run.household
         self._remortgage = event.config.remortgage
         self._goal = event.config.goal
+        self._fitted_prices = HOUSE_PRICES in run.macro.processes
         start = event.timing.start
         self._first = start + self._remortgage.offset_months
         self._report_months = tuple(start + offset for offset in self._goal.report_offsets_months)
@@ -87,7 +89,8 @@ class HousingInstance:
         state: MonthState = month.state
         m = month.month
         if phase is Phase.HOME_VALUE:
-            self._update_home_value(m)
+            if not self._fitted_prices:
+                self._update_home_value(m)
         elif phase is Phase.FINANCING:
             if m >= self._first and (m - self._first) % self._remortgage.interval_months == 0:
                 self._refinance(m, state.ledger)

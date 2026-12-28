@@ -14,7 +14,12 @@ from nicegui.testing.user_simulation import user_simulation
 from app.inputs.fields import FIELDS, Kind, field_def, readable
 from app.inputs.form import Form
 from household_planner.calendar import Calendar, CalendarMonth
-from household_planner.config import DEFAULT_CONFIG_FOLDER, GrowthSetting, load_market_priors
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    GrowthSetting,
+    LoanConfig,
+    load_market_priors,
+)
 from household_planner.events.scenario import load_scenarios
 
 SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
@@ -31,7 +36,9 @@ def _event(kind: str) -> Any:
 @pytest.mark.parametrize("cls", list(FIELDS))
 def test_every_config_field_is_defined(cls: type) -> None:
     """Check that each known config dataclass has a definition for every field."""
-    assert set(FIELDS[cls]) == {f.name for f in fields(cls)}
+    # The house price settings have no app field yet and use the readable fallback.
+    fallback = {"area", "property_type"} if cls is LoanConfig else set()
+    assert set(FIELDS[cls]) == {f.name for f in fields(cls)} - fallback
     for definition in FIELDS[cls].values():
         assert definition.label
         assert definition.unit or definition.kind is Kind.SECTION

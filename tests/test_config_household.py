@@ -58,6 +58,9 @@ def test_example_household_loads() -> None:
     for item in dataclasses.fields(SpendingConfig):
         if is_optional(item):
             assert sections["spending"].pop(item.name) is None
+    for item in dataclasses.fields(LoanConfig):
+        if is_optional(item):
+            assert sections["mortgage"].pop(item.name) is None
     assert sections == {name: raw[name] for name in sections}
     assert [member.id for member in household.members] == ["primary", "partner"]
 
