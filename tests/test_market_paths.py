@@ -133,7 +133,7 @@ def _replay(months: int, fits: dict[str, SavedFit] | None = None) -> list[dict[s
                 "usd_to_gbp": market.usd_to_gbp,
                 "fx_change": market.fx_change,
                 "bank_rate": rates.bank_rate,
-                "reference_mortgage_rate": rates.reference_mortgage_rate,
+                "reference_mortgage_rate": rates.bank_rate + rates.paths[MORTGAGE_SPREAD].value,
                 "savings_rate": rates.savings_rate,
                 "house_prices_real": house.real,
                 "house_prices_nominal": house.nominal,
@@ -260,7 +260,7 @@ def test_fitted_floors_report_clipped_share() -> None:
     paths = _run(months=13, fits=fits).market_paths
 
     assert paths["bank_rate"].clipped_share == 1.0
-    assert paths["reference_mortgage_rate"].clipped_share == 0.0
+    assert paths["reference_mortgage_rate"].clipped_share is None
     assert paths["savings_rate"].clipped_share == 1.0
     assert paths["house_prices_real"].clipped_share == pytest.approx(1 / 13)
     np.testing.assert_allclose(paths["house_prices_real"].values[12], -0.99)

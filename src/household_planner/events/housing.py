@@ -89,6 +89,19 @@ class HousingInstance:
         self._pot = self._state.declare_account(
             LTV_POT, Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE, before=ISA
         )
+        self._supplied = run.macro.supplied_paths
+        if self._supplied is not None:
+            months = [
+                m for m in range(self._first, self._supplied.months) if event.timing.is_active(m)
+            ]
+            interval = self._remortgage.interval_months
+            self._supplied.require(
+                MORTGAGE_RATE, [m for m in months if (m - self._first) % interval == 0]
+            )
+            self._supplied.require(
+                HOME_VALUE_GROWTH,
+                [m for m in months if m > self._first and (m - self._first) % 12 == 0],
+            )
 
     def step(self, phase: Phase, month: MonthContext) -> None:
         """Update the home value, refinance, save into the LTV pot, or report the budget."""
@@ -130,6 +143,8 @@ class HousingInstance:
                 priors.home_value_growth_std,
             )
             growth = np.clip(raw, *priors.home_value_growth_bounds)
+            if self._supplied is not None and HOME_VALUE_GROWTH in self._supplied:
+                growth = 1.0 + self._supplied.now(HOME_VALUE_GROWTH)
             state.home_value *= growth
             if (paths := self._run.macro.market_paths) is not None:
                 paths.observe(HOME_VALUE_GROWTH, growth - 1.0, clipped=growth != raw)
@@ -183,6 +198,8 @@ class HousingInstance:
             lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
             hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
         )
+        if self._supplied is not None and MORTGAGE_RATE in self._supplied:
+            r_base = self._supplied.now(MORTGAGE_RATE)
         if (paths := self._run.macro.market_paths) is not None:
             paths.observe(MORTGAGE_RATE, r_base, clipped=u_rate != position)
         return np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)

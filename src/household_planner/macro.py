@@ -17,7 +17,7 @@ from household_planner.investments import InvestmentProcess
 from household_planner.rates import InterestRatesProcess
 
 if TYPE_CHECKING:
-    from household_planner.market_paths import MarketPathRecorder
+    from household_planner.market_paths import MarketPathRecorder, SuppliedPaths
 
 Fits = Mapping[str, SavedFit]
 
@@ -259,6 +259,7 @@ class Macro:
             InterestRatesProcess.name
         )
         self.market_paths: MarketPathRecorder | None = None
+        self.supplied_paths: SuppliedPaths | None = None
 
     def inflation(self, month: int) -> Inflation:
         """Draw this month's CPI, add it to the cumulative index, and update fitted rates."""
