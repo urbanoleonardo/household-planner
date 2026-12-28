@@ -164,7 +164,8 @@ def _field_label(root: Any, path: Path) -> str:
         if isinstance(key, int):
             item = owner[key]
             if is_dataclass(item):
-                parts.append(getattr(item, "name", None) or f"{parts.pop()} {key + 1}")
+                fallback = f"{parts[-1]} {key + 1}" if parts else f"Entry {key + 1}"
+                parts.append(getattr(item, "name", None) or fallback)
             elif definition is not None:
                 parts[-1] = definition.item_label(key)
             owner = item

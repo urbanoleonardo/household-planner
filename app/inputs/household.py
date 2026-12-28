@@ -16,7 +16,13 @@ from app.inputs.form import Form, month_label
 from app.inputs.mixes import MixForm, can_hedge
 from app.style import box, button, text
 from household_planner.calendar import Calendar
-from household_planner.config import ConfigSet, MarketPriors, MemberConfig
+from household_planner.config import (
+    ConfigSet,
+    MarketPriors,
+    MemberConfig,
+    SavingsPot,
+    SpendingItem,
+)
 from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
@@ -188,6 +194,12 @@ class EditableForm(MixForm):
             and unsigned
         ):
             widget.props("inputmode=decimal")
+        if isinstance(widget, ui.input) and definition.kind is Kind.MONTH:
+            owner = value_at(self.value, path[:-1]) if path[:-1] else self.value
+            if isinstance(owner, SpendingItem | SavingsPot) and path[-1] == "end":
+                widget.props('placeholder="Until the end"')
+            if isinstance(owner, SavingsPot) and path[-1] == "start":
+                widget.props('placeholder="From the start"')
         with control.element:
             reset = button("Reset", partial(self.reset, path)).classes(replace="hp-reset")
             reset.props["aria-label"] = f"Reset {label}"
@@ -254,6 +266,9 @@ class EditableForm(MixForm):
             for path in edited_paths(self._baseline, self.value)
             if self._applies(path) and not self._follows_mode(path)
         }
+        if hasattr(self.value, "spending"):
+            edited |= _entry_field_edits(self._baseline, self.value, ("spending", "items"))
+            edited |= _entry_field_edits(self._baseline, self.value, ("savings_pots",))
         self.edit_count = len(edited)
         for path, control in self._controls.items():
             is_edited = path in edited
@@ -264,14 +279,19 @@ class EditableForm(MixForm):
                 control.element.classes(remove="hp-edited")
         for name, (_, controls) in self._group_elements.items():
             count = sum(control.path in edited for control in controls)
+            if name == "Monthly spending":
+                count += _list_changed(self._baseline, self.value, ("spending", "items"))
+            if name == "Emergency fund and savings pots":
+                count += _list_changed(self._baseline, self.value, ("savings_pots",))
             self._counts[name].set_text(_count_label(count))
 
     def reset(self, path: Path) -> None:
         """Restore one field to its loaded value."""
-        value = value_at(self._baseline, path)
+        loaded = _loaded_path(self._baseline, self.value, path)
+        value = value_at(self._baseline, loaded)
         panel = self._panel_of(path)
         if panel is not None and (path[-1] == "mode" or self._follows_mode(path)):
-            panel.choose(value_at(self._baseline, panel.part("mode")))
+            panel.choose(value_at(self._baseline, (*loaded[:-1], "mode")))
             self.shell.refresh_banner()
             return
         if self.on_display is not None:
@@ -306,6 +326,45 @@ def _set_market(config: ConfigSet, market: Any) -> ConfigSet:
 
 def _money(value: float) -> str:
     return f"£{value:,.0f}"
+
+
+def _list_changed(baseline: Any, current: Any, path: Path) -> int:
+    """Return 1 when a list of entries was added to, removed from, or replaced."""
+    loaded = tuple(entry.id for entry in value_at(baseline, path))
+    now = tuple(entry.id for entry in value_at(current, path))
+    return int(loaded != now)
+
+
+def _loaded_path(baseline: Any, current: Any, path: Path) -> Path:
+    """Map an item or pot field back to its loaded index, matching by id."""
+    if not hasattr(current, "spending"):
+        return path
+    for prefix in (("spending", "items"), ("savings_pots",)):
+        if path[: len(prefix)] != prefix or len(path) <= len(prefix):
+            continue
+        index = path[len(prefix)]
+        if not isinstance(index, int):
+            continue
+        entry = value_at(current, (*prefix, index))
+        loaded = value_at(baseline, prefix)
+        match = next((i for i, item in enumerate(loaded) if item.id == entry.id), None)
+        if match is None:
+            return path
+        return (*prefix, match, *path[len(prefix) + 1 :])
+    return path
+
+
+def _entry_field_edits(baseline: Any, current: Any, path: Path) -> set[Path]:
+    """Return edited fields of entries that still exist after the list changed."""
+    loaded = {entry.id: entry for entry in value_at(baseline, path)}
+    found: set[Path] = set()
+    for index, entry in enumerate(value_at(current, path)):
+        previous = loaded.get(entry.id)
+        if previous is None:
+            continue
+        for item in edited_paths(previous, entry):
+            found.add((*path, index, *item))
+    return found
 
 
 def setup_summaries(household: Any, calendar: Calendar) -> dict[str, str]:
@@ -427,6 +486,11 @@ def render(shell: Shell) -> None:
         summaries=setup_summaries(config.household.household, calendar),
     )
     job.attach_rows(shell, form)
+    from app.inputs import entries
+    from app.inputs.mixes import attach_home
+
+    attach_home(shell, form)
+    entries.attach(shell, form)
     ui.run_javascript(KEEP_IN_PLACE)
 
 

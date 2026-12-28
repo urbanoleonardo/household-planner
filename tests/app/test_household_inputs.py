@@ -81,6 +81,9 @@ def test_shared_setup_shows_sections(config: ConfigSet) -> None:
         ):
             await user.should_see(name)
         await user.should_see("United Kingdom")
+        await user.should_see("Purchase price")
+        await user.should_see("Spending items")
+        await user.should_see("Savings pots")
         await user.should_not_see("Shared life events")
         await user.should_see(ESTATE_NOTE)
         await user.should_see("Jan 2030 to Dec 2039")

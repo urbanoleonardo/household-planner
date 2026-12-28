@@ -504,6 +504,8 @@ class GrowthForm(Form):
     def _toggle_growth(self, path: Path, on: bool) -> None:
         if self._growth_syncing:
             return
+        if isinstance(value_at(self.value, path[:-1]), SpendingItem) and not on:
+            return
         if not on:
             self.edit(path, None)
             return
@@ -546,16 +548,31 @@ class GrowthForm(Form):
         if panel.setting is not None:
             self._pending.extend(panel.build())
             panel.refresh()
-        off.set_visibility(panel.setting is None)
+        required = isinstance(panel.owner, SpendingItem)
+        if required:
+            control.element.set_visibility(False)
+        off.set_visibility(panel.setting is None and not required)
         return control
+
+    def _refresh_visibility(self) -> None:
+        """Hide fields that do not apply, then keep required item growth always on."""
+        super()._refresh_visibility()
+        for path, panel in getattr(self, "_panels", {}).items():
+            if isinstance(panel.owner, SpendingItem) and path in self._controls:
+                self._controls[path].element.set_visibility(False)
 
     def _sync_growth(self) -> None:
         """Add or remove the controls of settings turned on or off."""
         for path, panel in self._panels.items():
             on = panel.setting is not None
             head = self._controls[path]
-            _with_sync(self, cast(ui.checkbox, list(head.element)[1]).set_value, on)
-            panel.off.set_visibility(not on)
+            required = isinstance(panel.owner, SpendingItem)
+            checkbox = list(head.element)[1]
+            if required:
+                head.element.set_visibility(False)
+            else:
+                _with_sync(self, cast(ui.checkbox, checkbox).set_value, on)
+            panel.off.set_visibility(not on and not required)
             panel.off.set_text(panel.slot.off_note(panel.owner))
             if isinstance(panel.owner, JobConfig):
                 self._label_pay_rules((*path[:-1], "pay_rules"), on)
