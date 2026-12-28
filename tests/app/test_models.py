@@ -1,5 +1,6 @@
 """Tests for the Models area on synthetic saved fits."""
 
+import asyncio
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -9,11 +10,13 @@ import pytest
 
 pytest.importorskip("nicegui")
 
+from nicegui.testing.user_simulation import user_simulation
+
 from app import adapter
 from app.fits import FITS_FOLDER, load_fits
-from app.models import catalog
-from app.models.driver import Futures, FuturesRequest, rate
-from app.models.inflation import EngineFutures, read_inflation
+from app.models import catalog, charts, page
+from app.models.driver import Futures, FuturesRequest, InputLink, rate
+from app.models.inflation import CPI_DRIVER, RPI_DRIVER, EngineFutures, read_inflation
 from app.models.licences import SYNTHETIC, UNKNOWN, Licence, licence_of, read_licences
 from app.models.saved import example_fits, shown_fits
 from household_planner import macro
@@ -26,6 +29,15 @@ from household_planner.macro import RPI_GAP_POST_REFORM as POST
 from household_planner.macro import RPI_GAP_PRE_REFORM as PRE
 
 PERIOD = SimulationPeriod(CalendarMonth(2028, 1), 120)
+SECTIONS = (
+    "In plain words",
+    "Data",
+    "History and fit",
+    "Simulated futures",
+    "Fitted parameters",
+    "Checks",
+    "Used by",
+)
 
 
 @pytest.fixture(scope="module")
@@ -147,8 +159,8 @@ def test_example_fits_run_in_the_engine() -> None:
     """Check that the synthetic example fits fill both inflation pages."""
     fits = example_fits(PERIOD.start)
     pages = read_inflation(FuturesRequest(fits, PERIOD, 20, 1), EngineFutures(), {})
-    for page in pages.values():
-        assert page.history is not None and page.futures is not None
+    for fitted in pages.values():
+        assert fitted.history is not None and fitted.futures is not None
 
 
 def test_futures_cover_the_period() -> None:
@@ -191,3 +203,66 @@ def test_catalog(config: ConfigSet) -> None:
     assert fixed["cpi"] is not None and fixed["rpi"] is not None
     assert fixed["rpi"].typical > fixed["cpi"].typical
     assert rate(-0.00001) == "0.00%"
+
+
+def test_charts_have_units_and_mark_the_reform() -> None:
+    """Check chart labels, the reform marker, and a one-year period."""
+    futures = EngineFutures()("rpi", FuturesRequest(_fits(), PERIOD, 50, 1))
+    assert futures is not None
+    axes = charts.futures_chart(RPI_DRIVER, futures, 5.0).axes[0]
+    assert axes.get_xlabel() == "Calendar year"
+    assert "% per year" in axes.get_ylabel()
+    assert any(line.get_gid() == "marker" for line in axes.lines)
+    assert charts.ends(CPI_DRIVER) == (4, 0)
+
+    short = EngineFutures()("cpi", FuturesRequest(_fits(), SimulationPeriod(PERIOD.start, 6), 5, 1))
+    assert short is not None
+    charts.futures_chart(CPI_DRIVER, short, 3.4)
+
+
+@pytest.mark.parametrize("months", [1, 12, 13, 24, 120, 600])
+def test_futures_axis_shows_whole_years(months: int) -> None:
+    """Check that the fan chart labels whole calendar years for any period."""
+    period = SimulationPeriod(CalendarMonth(2030, 6), months)
+    futures = EngineFutures()("rpi", FuturesRequest(_fits(), period, 5, 1))
+    assert futures is not None
+    for width in (3.4, 9.0):
+        axes = charts.futures_chart(RPI_DRIVER, futures, width, period).axes[0]
+        labels = [tick.get_text() for tick in axes.get_xticklabels()]
+        years = {str(month.year) for month in futures.months}
+        assert labels and set(labels) <= years
+        assert axes.yaxis.get_major_formatter()(2.0, 0) == "2.00%"
+
+
+def test_reform_marker_stays_inside_the_period() -> None:
+    """Check that a period ending before the reform does not mark it."""
+    period = SimulationPeriod(CalendarMonth(2030, 1), 1)
+    futures = EngineFutures()("rpi", FuturesRequest(_fits(), period, 5, 1))
+    assert futures is not None
+    axes = charts.futures_chart(RPI_DRIVER, futures, 5.0, period).axes[0]
+    assert not any(line.get_gid() == "marker" for line in axes.lines)
+
+
+def test_driver_page_sections() -> None:
+    """Check that a driver page draws its seven sections."""
+    fits = example_fits(PERIOD.start)
+    fitted = read_inflation(FuturesRequest(fits, PERIOD, 20, 1), EngineFutures(), {})["cpi"]
+    fitted = replace(fitted, note=catalog.NOT_RUN)
+    user_link = InputLink("Living costs", "cpi", None, None, "household", ("spending",))
+    opened: list[InputLink] = []
+
+    async def visit() -> None:
+        def root() -> None:
+            page.render(CPI_DRIVER, fitted, None, PERIOD, [user_link], opened.append)
+
+        async with user_simulation(root) as user:
+            await user.open("/")
+            for section in SECTIONS:
+                user.find(marker=f"section:{section}")
+            await user.should_see("Pessimistic")
+            await user.should_see(catalog.NOT_RUN)
+            await user.should_see(SYNTHETIC)
+            user.find("Edit in Inputs").click()
+            assert opened == [user_link]
+
+    asyncio.run(visit())
