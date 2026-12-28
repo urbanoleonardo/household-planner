@@ -20,24 +20,14 @@ from app.models.driver import (
     weakest,
 )
 from app.models.inflation import INFLATION
+from app.models.rates_housing import RATES_HOUSING
 from household_planner.config import BOND_INDEX, EQUITY_INDICES, ConfigSet
 from household_planner.fits import SavedFit
 from household_planner.house_prices import HousePriceProcess
 from household_planner.investments import EQUITY_CORRELATION, USD_GBP
-from household_planner.macro import cash_isa_monthly_rate
-from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 
-TABS: tuple[DriverTab, ...] = (INFLATION,)
+TABS: tuple[DriverTab, ...] = (INFLATION, RATES_HOUSING)
 """The driver tabs after Overview. A later phase adds its tab here."""
-
-
-def _savings(config: ConfigSet) -> Range:
-    return Range((1.0 + cash_isa_monthly_rate(config.market)) ** 12 - 1.0)
-
-
-def _mortgage(config: ConfigSet) -> Range:
-    low, typical, high = config.market.mortgage_rate_triangle
-    return Range(typical, low, high)
 
 
 def _planned(
@@ -55,25 +45,6 @@ PLANNED: tuple[Driver, ...] = (
     ),
     _planned("bonds", "Bond returns", "Bank of England gilt yields", lambda c: None),
     _planned("fx", "Exchange rate", "Bank of England USD/GBP spot rate (XUDLUSS)", lambda c: None),
-    _planned(
-        "policy",
-        "Policy rate",
-        "Bank of England Bank Rate (IUDBEDR)",
-        lambda c: Range(c.market.central_bank_rate_initial),
-    ),
-    _planned("mortgage", "Mortgage rates", "Bank of England quoted 2-year fixed rates", _mortgage),
-    _planned(
-        "savings",
-        "Cash savings rate",
-        "Bank of England variable cash ISA rate (IUMB6VL)",
-        _savings,
-    ),
-    _planned(
-        "housing",
-        "House prices",
-        "UK House Price Index",
-        lambda c: Range(c.market.home_value_growth_mean - 1.0),
-    ),
 )
 """Drivers whose Models tab arrives in a later phase."""
 
@@ -86,10 +57,6 @@ FIT_GROUPS: dict[str, str] = {
     **dict.fromkeys((*EQUITY_INDICES, EQUITY_CORRELATION), "equity"),
     BOND_INDEX: "bonds",
     USD_GBP: "fx",
-    BANK_RATE: "policy",
-    MORTGAGE_SPREAD: "mortgage",
-    LTV_PREMIUM: "mortgage",
-    SAVINGS_SPREAD: "savings",
 }
 """The Overview driver that each saved fit of the engine's other processes belongs to."""
 

@@ -483,14 +483,7 @@ def test_growth_setting_shows_one_link(config: ConfigSet, folder: Path) -> None:
 def test_overview_shows_each_engine_driver_once() -> None:
     """Check that the engine's other saved fits mark their Overview drivers as fitted."""
     base = _fits()[CPI]
-    names = [
-        name
-        for process in macro.FITTED_PROCESSES
-        if process is not macro.InflationProcess
-        for name in process.drivers
-    ]
-    fits = {name: replace(base, driver=name) for name in names}
-    fits["house_prices.E92000001.flat"] = replace(base, driver="house_prices.E92000001.flat")
+    fits = {name: replace(base, driver=name) for name in catalog.FIT_GROUPS}
     tabs = catalog.tabs(fits)
     ids = [driver.id for driver in catalog.drivers(tabs)]
     assert ids == [driver.id for driver in catalog.drivers()]
