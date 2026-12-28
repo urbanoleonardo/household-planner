@@ -7,7 +7,6 @@ See `docs/modeling/investment.md`.
 
 from __future__ import annotations
 
-import argparse
 import csv
 import hashlib
 import io
@@ -26,36 +25,59 @@ import numpy as np
 import yaml
 
 from household_planner.calendar import CalendarMonth
-from household_planner.config import MarketPriors, load_market_priors
+from household_planner.config import MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
-from household_planner.fits import DataSource, SavedFit, ValidationResult, write_fit
-from household_planner.inflation_model import (
-    PIT_BINS,
-    PIT_LIMIT,
-    _binomial_range,
-    _check,
-    _span,
-    crps,
-    prefer_fat_tails,
-)
+from household_planner.fits import DataSource, SavedFit, ValidationResult
 from household_planner.macro import Macro
+from household_planner.model_helpers import (
+    BACKTEST_START,
+    HORIZONS,
+    LONG_RECORD_START_YEAR,
+    MEDIAN_TOLERANCE,
+    SPREAD_CHECK,
+    Draws,
+    Fitter,
+    Noise,
+    Scores,
+    accept_limit,
+    accepted_draws,
+    add_score,
+    ar1_parameters,
+    average_scores,
+    check_result,
+    coverage_check,
+    crps,
+    data_source,
+    draw_means,
+    evidence_level,
+    example_priors,
+    fit_parser,
+    format_range,
+    history_checks,
+    info_result,
+    inverse_gamma,
+    long_coverage_check,
+    median_check,
+    parse_fit_args,
+    prefer_fat_tails,
+    print_backtests,
+    range_percentiles,
+    regression_posterior,
+    save_and_report,
+    saved_fit,
+    spread_check,
+)
 
 DATA_FOLDER = REPOSITORY_ROOT / "data" / "investment"
 START_MONTH = "1990-01"
-LONG_RECORD_START_YEAR = 1950
 ANCHOR_INFLATION = 0.02
 BOND_DURATION = 8.0
 PRIOR_CORRELATION = 0.7
 MAX_PERSISTENCE = 0.98
-BACKTEST_START = 10
-HORIZONS = (1, 5)
-MEDIAN_TOLERANCE = 0.015
 EQUITY_MEDIAN_TOLERANCE = {5: 0.03, 10: 0.015}
-ACCEPTED_PREFIX = "Accepted limit:"
 TAIL_LIMIT = "Normal shocks understate extreme months."
 SPREAD_LIMIT = "Outcomes leaned above the forecast during a strong period for US stocks."
-SPREAD_CHECK = "Spread across the forecast distribution"
 ACCEPTED_SPREAD = {"us_large_cap"}
 PROXY_INDICES = {"us_large_cap"}
 WIDTH_BAND = (0.7, 1.4)
@@ -69,8 +91,6 @@ BOND_WALK = "random_walk_yield"
 FX_WALK = "random_walk_no_trend"
 FX_FAT = "random_walk_no_trend_student_t"
 CORRELATION = "normal_inverse_wishart"
-
-Draws = dict[str, np.ndarray]
 
 
 @dataclass(frozen=True)
@@ -101,62 +121,6 @@ BOND_PRIOR = Prior(
 FX_PRIOR = Prior(mean=0.0, mean_sd=0.0, shock_sd=0.09, shock_weight=24.0)
 
 
-class Noise:
-    """Random numbers for fitting and validation, taken from the shared draw source."""
-
-    def __init__(self, seed: int, size: int) -> None:
-        if size < 1:
-            raise ValueError("At least one draw is needed.")
-        self._source = DrawSource(seed, size)
-        self._step = 0
-        self.size = size
-
-    def _next(self) -> DrawSource:
-        self._source.set_month(self._step)
-        self._step += 1
-        return self._source
-
-    def normal(self, count: int) -> np.ndarray:
-        """Return standard normal values shaped (count, size)."""
-        return np.array([self._next().normal("investment", 0.0, 1.0) for _ in range(count)])
-
-    def uniform(self, count: int) -> np.ndarray:
-        """Return uniform values in [0, 1) shaped (count, size)."""
-        return np.array([self._next().random("investment") for _ in range(count)])
-
-    def student_t(self, count: int, df: float) -> np.ndarray:
-        """Return Student-t values scaled to unit variance, shaped (count, size)."""
-        values = np.array([self._next().standard_t("investment", df) for _ in range(count)])
-        return values / math.sqrt(df / (df - 2.0))
-
-    def gamma(self, shape: float) -> np.ndarray:
-        """Return gamma values with unit scale, using the Marsaglia and Tsang method."""
-        d = shape - 1.0 / 3.0
-        c = 1.0 / math.sqrt(9.0 * d)
-        out = np.empty(self.size)
-        todo = np.ones(self.size, dtype=bool)
-        while todo.any():
-            x, u = self.normal(1)[0], self.uniform(1)[0]
-            v = (1.0 + c * x) ** 3
-            safe = np.where(v > 0, v, 1.0)
-            accept = (v > 0) & (np.log(u) < 0.5 * x**2 + d * (1.0 - safe + np.log(safe)))
-            take = todo & accept
-            out[take] = d * v[take]
-            todo &= ~take
-        return out
-
-    def inverse_wishart(self, df: float, scale: np.ndarray) -> np.ndarray:
-        """Return inverse-Wishart matrices shaped (size, k, k)."""
-        k = scale.shape[0]
-        lower = np.zeros((self.size, k, k))
-        for i in range(k):
-            lower[:, i, i] = np.sqrt(2.0 * self.gamma((df - i) / 2.0))
-            for j in range(i):
-                lower[:, i, j] = self.normal(1)[0]
-        root = np.linalg.cholesky(np.linalg.inv(scale)) @ lower
-        return np.linalg.inv(root @ root.transpose(0, 2, 1))
-
-
 def _check_values(values: np.ndarray, ndim: int = 1) -> np.ndarray:
     values = np.asarray(values, dtype=float)
     if values.ndim != ndim or values.shape[0] < 3 or not np.all(np.isfinite(values)):
@@ -167,9 +131,8 @@ def _check_values(values: np.ndarray, ndim: int = 1) -> np.ndarray:
 def _inverse_gamma(
     variance: float, weight: float, total: float, count: int, noise: Noise
 ) -> np.ndarray:
-    shape = 1.0 + weight / 2.0
-    rate = variance * (shape - 1.0) + total / 2.0
-    return rate / noise.gamma(shape + count / 2.0)
+    shape, rate = inverse_gamma(variance, weight, total, count)
+    return rate / noise.gamma(shape)
 
 
 def fit_equity(returns: np.ndarray, prior: Prior, n_draws: int, seed: int) -> Draws:
@@ -233,33 +196,23 @@ def fit_yield(yields: np.ndarray, prior: Prior, n_draws: int, seed: int) -> Draw
     centered = yields - prior.mean
     design = np.column_stack([np.ones(max(yields.size - 1, 0)), centered[:-1]])
     target = centered[1:]
-    variance = prior.shock_sd**2
     mean0 = np.array([0.0, prior.persistence])
     sd0 = np.array([prior.mean_sd * (1.0 - prior.persistence), prior.persistence_sd])
-    precision0 = np.diag(variance / sd0**2)
-    precision = precision0 + design.T @ design
-    covariance = np.linalg.inv(precision)
-    center = covariance @ (precision0 @ mean0 + design.T @ target)
-    total = target @ target + mean0 @ precision0 @ mean0 - center @ precision @ center
+    posterior = regression_posterior(design, target, mean0, sd0, prior.shock_sd, prior.shock_weight)
     noise = Noise(seed, n_draws)
-    root = np.linalg.cholesky(covariance)
-    kept: list[np.ndarray] = []
-    count = 0
-    while count < n_draws:
-        variances = _inverse_gamma(variance, prior.shock_weight, float(total), target.size, noise)
-        scale = np.sqrt(variances)
-        coef = center + (noise.normal(2).T @ root.T) * scale[:, None]
-        ok = (coef[:, 1] >= 0.0) & (coef[:, 1] <= MAX_PERSISTENCE)
-        if not ok.any():
-            raise ValueError("No stationary mean-reverting yield fits these values.")
-        kept.append(np.column_stack([coef[ok], scale[ok]]))
-        count += int(ok.sum())
-    offset, persistence, scale = np.concatenate(kept)[:n_draws].T
-    return {
-        "mean": prior.mean + offset / (1.0 - persistence),
-        "persistence": persistence,
-        "shock_scale": scale,
-    }
+    root = np.linalg.cholesky(posterior.covariance)
+
+    def draw() -> tuple[np.ndarray, np.ndarray]:
+        scale = np.sqrt(posterior.rate / noise.gamma(posterior.shape))
+        return posterior.center + (noise.normal(2).T @ root.T) * scale[:, None], scale
+
+    parameters = accepted_draws(
+        draw,
+        lambda coef: (coef[:, 1] >= 0.0) & (coef[:, 1] <= MAX_PERSISTENCE),
+        n_draws,
+        "No stationary mean-reverting yield fits these values.",
+    )
+    return ar1_parameters(prior.mean, parameters)
 
 
 def fit_yield_walk(yields: np.ndarray, prior: Prior, n_draws: int, seed: int) -> Draws:
@@ -359,15 +312,6 @@ def _warn(
     return ValidationResult(name, "pass" if ok else "warn", detail, float(value), threshold)
 
 
-def _info(name: str, detail: str, value: float) -> ValidationResult:
-    return ValidationResult(name, "pass", f"{detail} For information only.", float(value), None)
-
-
-def _accepted(check: ValidationResult, limit: str) -> ValidationResult:
-    detail = f"{check.detail} {ACCEPTED_PREFIX} {limit}"
-    return replace(check, status="warn", detail=detail)
-
-
 def accept_limits(checks: list[ValidationResult], model: str, name: str) -> list[ValidationResult]:
     """Turn the failures accepted for this model into warnings that state the limit."""
     limits = {"Largest monthly move": TAIL_LIMIT, "Fat tails": TAIL_LIMIT}
@@ -375,7 +319,7 @@ def accept_limits(checks: list[ValidationResult], model: str, name: str) -> list
         limits[SPREAD_CHECK] = SPREAD_LIMIT
     normal = model not in (EQUITY_FAT, FX_FAT)
     return [
-        _accepted(check, limits[check.name])
+        accept_limit(check, limits[check.name])
         if check.name in limits
         and (check.status == "fail" or (normal and check.name == "Fat tails"))
         else check
@@ -405,24 +349,15 @@ def history_statistics(logs: np.ndarray) -> dict[str, np.ndarray]:
 def predictive_checks(observed: np.ndarray, simulated: np.ndarray) -> list[ValidationResult]:
     """Check observed statistics against simulated histories of the same length."""
     stats = history_statistics(simulated)
-    results = []
-    for name, value in history_statistics(observed[:, None]).items():
-        low, high = np.percentile(stats[name], [2.5, 97.5])
-        detail = f"Observed {value[0]:.4f}; 95% of simulated histories {low:.4f} to {high:.4f}."
-        results.append(_check(name, low <= value[0] <= high, detail, value[0]))
+    results = history_checks(history_statistics(observed[:, None]), stats)
     auto = float(np.mean(stats["Persistence"]))
     detail = f"Simulated monthly autocorrelation {auto:.4f}."
-    results.append(_check("Monthly autocorrelation", -0.1 <= auto <= 0.1, detail, auto, 0.1))
+    results.append(check_result("Monthly autocorrelation", -0.1 <= auto <= 0.1, detail, auto, 0.1))
     kurtosis = float(np.mean(_kurtosis(simulated)))
     history = float(_kurtosis(observed))
     detail = f"Simulated monthly kurtosis {kurtosis:.2f}; observed {history:.2f}."
-    results.append(_check("Fat tails", kurtosis > 3.0, detail, kurtosis, 3.0))
+    results.append(check_result("Fat tails", kurtosis > 3.0, detail, kurtosis, 3.0))
     return results
-
-
-def _range(values: np.ndarray) -> tuple[float, float, float]:
-    low, mid, high = np.percentile(values, [10, 50, 90])
-    return float(low), float(mid), float(high)
 
 
 def _width_ratio(model: tuple[float, ...], history: tuple[float, ...]) -> float:
@@ -444,13 +379,13 @@ def range_checks(
     """
     results = []
     for years in (1, 5, 10):
-        model = _range(annualized(simulated[: 12 * years]))
-        recent = _range(_rolling(observed, years))
-        record = _range(long_record[years])
+        model = range_percentiles(annualized(simulated[: 12 * years]))
+        recent = range_percentiles(_rolling(observed, years))
+        record = range_percentiles(long_record[years])
         adjusted = tuple((1.0 + v) / (1.0 + deflator) - 1.0 for v in model)
         detail = (
-            f"p10 / p50 / p90: model {_span(model)}; since 1990 {_span(recent)}; "
-            f"long record {_span(record)} against model {_span(adjusted)}"
+            f"p10 / p50 / p90: model {format_range(model)}; since 1990 {format_range(recent)}; "
+            f"long record {format_range(record)} against model {format_range(adjusted)}"
             f"{' after 2% inflation' if deflator else ''}."
         )
         gap, ratio = abs(model[1] - recent[1]), _width_ratio(model, recent)
@@ -459,10 +394,10 @@ def range_checks(
             limit = EQUITY_MEDIAN_TOLERANCE.get(years)
             name = f"{years}-year median"
             if limit is None:
-                results.append(_info(name, detail, record_gap))
+                results.append(info_result(name, detail, record_gap))
             else:
-                results.append(_check(name, record_gap <= limit, detail, record_gap, limit))
-            results.append(_info(f"{name} since 1990", detail, gap))
+                results.append(check_result(name, record_gap <= limit, detail, record_gap, limit))
+            results.append(info_result(f"{name} since 1990", detail, gap))
         elif years == 10:
             results.append(
                 _warn(
@@ -474,11 +409,7 @@ def range_checks(
                 )
             )
         else:
-            results.append(
-                _check(
-                    f"{years}-year median", gap <= MEDIAN_TOLERANCE, detail, gap, MEDIAN_TOLERANCE
-                )
-            )
+            results.append(median_check(years, gap, detail))
         if years == 10:
             ratio = _width_ratio(adjusted, record)
             results.append(
@@ -486,7 +417,7 @@ def range_checks(
             )
         else:
             ok = WIDTH_BAND[0] <= ratio <= WIDTH_BAND[1]
-            results.append(_check(f"{years}-year width", ok, detail, ratio))
+            results.append(check_result(f"{years}-year width", ok, detail, ratio))
     return results
 
 
@@ -497,18 +428,18 @@ def prior_check(prior_draws: Mapping[str, np.ndarray], seed: int) -> ValidationR
     noise = Noise(seed, prior_draws["mean"].size)
     if "persistence" in prior_draws:
         paths = yield_paths(prior_draws, prior_draws["mean"], noise.normal(12))
-        year = _range(paths[-1])
+        year = range_percentiles(paths[-1])
         what = "yield after one year"
         ok = -0.05 <= year[1] <= 0.15 and s_high < 0.1
     else:
-        year = _range(annualized(log_returns(prior_draws, noise.normal(12))))
+        year = range_percentiles(annualized(log_returns(prior_draws, noise.normal(12))))
         what = "one-year return"
         ok = -0.2 <= year[1] <= 0.3 and s_high < 1.0
     detail = (
         f"Prior 95% ranges: mean {low:.2%} to {high:.2%}, shock {s_low:.2%} to {s_high:.2%}. "
-        f"Prior {what} p10 / p50 / p90 {_span(year)}."
+        f"Prior {what} p10 / p50 / p90 {format_range(year)}."
     )
-    return _check("Prior check", ok, detail, year[1])
+    return check_result("Prior check", ok, detail, year[1])
 
 
 @dataclass(frozen=True)
@@ -536,7 +467,7 @@ def backtest(
 ) -> Backtest:
     """Score forecasts made once a year from only the months before them."""
     noise = Noise(seed, n_paths)
-    scores: dict[str, dict[int, list[float]]] = {}
+    scores: Scores = {}
     ranks: list[float] = []
     long_hits = long_total = 0
     first = observed.size % 12 + 12 * BACKTEST_START
@@ -560,17 +491,14 @@ def backtest(
             actual = float(annualized(observed[t : t + span]))
             for name, paths in forecasts.items():
                 sample = annualized(paths[:span])
-                scores.setdefault(name, {}).setdefault(horizon, []).append(crps(sample, actual))
+                add_score(scores, name, horizon, crps(sample, actual))
                 if name == "model" and horizon == 1:
                     ranks.append(float(np.mean(sample < actual)))
         if t + 120 <= observed.size:
             low, high = np.percentile(annualized(forecasts["model"][:120]), [10, 90])
             long_hits += int(low <= annualized(observed[t : t + 120]) <= high)
             long_total += 1
-    averaged = {
-        name: float(np.mean([np.mean(v) for v in by.values()])) for name, by in scores.items()
-    }
-    return Backtest(averaged, np.array(ranks), (long_hits, long_total))
+    return Backtest(average_scores(scores), np.array(ranks), (long_hits, long_total))
 
 
 def backtest_checks(result: Backtest) -> list[ValidationResult]:
@@ -578,11 +506,13 @@ def backtest_checks(result: Backtest) -> list[ValidationResult]:
     ratio = result.ratio("historical distribution")
     detail = f"Forecast score is {ratio:.3f} times that of the historical distribution."
     checks = [
-        _check("Backtest against the historical distribution", ratio < 1.0, detail, ratio, 1.0)
+        check_result(
+            "Backtest against the historical distribution", ratio < 1.0, detail, ratio, 1.0
+        )
     ]
     ratio = result.ratio("fixed assumptions")
     detail = f"Forecast score is {ratio:.3f} times that of the fixed assumptions."
-    checks.append(_info("Backtest against the fixed assumptions", detail, ratio))
+    checks.append(info_result("Backtest against the fixed assumptions", detail, ratio))
     ratio = result.ratio("historical mean")
     detail = f"Forecast score is {ratio:.3f} times that of the historical mean. For comparison."
     checks.append(_warn("Backtest against the historical mean", ratio <= 1.05, detail, ratio))
@@ -590,26 +520,9 @@ def backtest_checks(result: Backtest) -> list[ValidationResult]:
     for level in (0.5, 0.8):
         tail = (1.0 - level) / 2.0
         hits = int(np.sum((result.ranks >= tail) & (result.ranks <= 1.0 - tail)))
-        low, high = _binomial_range(n, level)
-        detail = f"{hits} of {n} outcomes inside; expected {low} to {high}."
-        checks.append(_check(f"{level:.0%} interval coverage", low <= hits <= high, detail, hits))
-    counts = np.histogram(result.ranks, bins=PIT_BINS, range=(0.0, 1.0))[0]
-    statistic = float(((counts - n / PIT_BINS) ** 2 / (n / PIT_BINS)).sum())
-    detail = f"Outcomes per fifth of the forecast distribution: {', '.join(map(str, counts))}."
-    checks.append(
-        _check(
-            SPREAD_CHECK,
-            statistic <= PIT_LIMIT,
-            detail,
-            statistic,
-            PIT_LIMIT,
-        )
-    )
-    hits, windows = result.long_coverage
-    detail = (
-        f"{hits} of {windows} overlapping 10-year windows inside the 80% interval. Reported only."
-    )
-    checks.append(ValidationResult("10-year coverage", "warn", detail, float(hits), None))
+        checks.append(coverage_check(level, hits, n))
+    checks.append(spread_check(result.ranks, n))
+    checks.append(long_coverage_check(result.long_coverage))
     return checks
 
 
@@ -677,15 +590,7 @@ class Series:
 
     def data_source(self) -> DataSource:
         """Return the provenance recorded in a saved fit."""
-        start, end = (_month(m) for m in (self.months[0], self.months[-1]))
-        return DataSource(
-            self.source, start, end, self.release_date, self.version, len(self.months)
-        )
-
-
-def _month(text: str) -> CalendarMonth:
-    year, month = text.split("-")
-    return CalendarMonth(int(year), int(month))
+        return data_source(self, self.months)
 
 
 @dataclass(frozen=True)
@@ -904,10 +809,7 @@ def _levels(series: Series) -> tuple[Series, np.ndarray]:
 
 
 def _evidence(checks: list[ValidationResult], months: int, proxy: bool = False) -> str:
-    if months < 15 * 12:
-        return "limited"
-    failed = any(check.status == "fail" or ACCEPTED_PREFIX in check.detail for check in checks)
-    return "strong" if months >= 30 * 12 and not failed and not proxy else "moderate"
+    return evidence_level(months, checks, per_year=12, capped=proxy)
 
 
 def _saved(
@@ -920,17 +822,8 @@ def _saved(
     seed: int,
     proxy: bool = False,
 ) -> SavedFit:
-    return SavedFit(
-        driver=driver,
-        model=model,
-        data=sources,
-        seed=seed,
-        diagnostics=None,
-        draws=draws,
-        evidence_strength=_evidence(checks, sources[0].observations, proxy),
-        validation=tuple(checks),
-        initial_state=state,
-    )
+    strength = _evidence(checks, sources[0].observations, proxy)
+    return saved_fit(driver, model, sources, draws, checks, state, seed, strength)
 
 
 def _column(draws: Draws, i: int) -> Draws:
@@ -944,7 +837,7 @@ def _with_tails(draws: Draws, logs: np.ndarray) -> Draws:
 def _evaluate_returns(
     logs: np.ndarray,
     draws: Draws,
-    fitter: Callable[[np.ndarray, int], Draws],
+    fitter: Fitter,
     record: Mapping[int, np.ndarray],
     deflator: float,
     fixed: np.ndarray,
@@ -968,7 +861,7 @@ def _choose_returns(
     models: tuple[str, str],
     logs: np.ndarray,
     draws: Draws,
-    fitter: Callable[[np.ndarray, int], Draws],
+    fitter: Fitter,
     backtests: dict[str, Backtest],
     *args: Any,
 ) -> tuple[str, Draws, list[ValidationResult]]:
@@ -1048,7 +941,9 @@ def _fit_equities(
                 f"{names[0]} and {names[j]}: simulated {model_corr:.2f}, observed {history:.2f}."
             )
             ok = np.sign(model_corr) == np.sign(history) and abs(model_corr - history) <= 0.3
-            checks.append(_check(f"Correlation with {names[j]}", ok, detail, model_corr, history))
+            checks.append(
+                check_result(f"Correlation with {names[j]}", ok, detail, model_corr, history)
+            )
         sources = tuple(aligned[name].data_source() for name in names)
         fits["equity_correlation"] = _saved(
             "equity_correlation",
@@ -1098,9 +993,14 @@ def _fit_bonds(
         checks += range_checks(logs, future, windows, ANCHOR_INFLATION)
         settled = yield_paths(draws, draws["mean"], noise.normal(120))[-1]
         centered = np.log1p(bond_returns(settled, yield_paths(draws, settled, noise.normal(120))))
-        spans = [_span(_range(annualized(centered[: 12 * years]))) for years in (1, 5, 10)]
+        spans = [
+            format_range(range_percentiles(annualized(centered[: 12 * years])))
+            for years in (1, 5, 10)
+        ]
         detail = "p10 / p50 / p90 at 1, 5, and 10 years: " + "; ".join(spans) + "."
-        checks.append(_info("Ranges from the long-run yield", detail, float(draws["mean"].mean())))
+        checks.append(
+            info_result("Ranges from the long-run yield", detail, float(draws["mean"].mean()))
+        )
         return result, checks + backtest_checks(result)
 
     yearly = _yearly(levels)
@@ -1180,14 +1080,10 @@ def fit_investments(
 
 def main(argv: list[str] | None = None) -> None:
     """Fit the investment models and save them outside the repository."""
-    parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("output", type=Path, help="Folder outside the repository for the fits.")
+    parser = fit_parser(main.__doc__)
     parser.add_argument("data", type=Path, help="Folder outside the repository for local data.")
     parser.add_argument("--download", action="store_true", help="Download the local data first.")
-    args = parser.parse_args(argv)
-    for folder in (args.output, args.data):
-        if folder.expanduser().resolve().is_relative_to(REPOSITORY_ROOT):
-            parser.error(f"{folder} must be outside the repository.")
+    args = parse_fit_args(parser, argv, "data")
     if args.download:
         download(args.data)
     local = _metadata()["local"]
@@ -1201,21 +1097,18 @@ def main(argv: list[str] | None = None) -> None:
     }
     rate = load_exchange_rate(path("usd_gbp"), local["usd_gbp"]["source"])
     record = load_long_record(path("macrohistory"), local["macrohistory"]["source"])
-    priors = load_market_priors(REPOSITORY_ROOT / "configs" / "example_market.yaml")
+    priors = example_priors()
     fits, backtests = fit_investments(indices, load_gilt_yield(), rate, record, priors)
     write_provenance(
         args.data,
         {name: fits[f"equity_{name}"].data[0] for name in indices}
         | {"usd_gbp": fits["usd_gbp"].data[0], "macrohistory": record.source},
     )
-    for model, result in backtests.items():
-        print(model, {k: round(v * 100, 3) for k, v in result.scores.items()})
+    print_backtests(backtests)
     for driver, fit in fits.items():
-        write_fit(fit, args.output / f"{driver}.json")
-        summary = {k: round(float(v.mean()), 4) for k, v in fit.draws.items()}
-        print(driver, fit.model, fit.evidence_strength, summary)
-        for check in fit.validation:
-            print(f"  {check.status}: {check.name}. {check.detail}")
+        save_and_report(
+            fit, args.output, (driver, fit.model, fit.evidence_strength, draw_means(fit))
+        )
 
 
 if __name__ == "__main__":

@@ -168,6 +168,16 @@ Stage 1 calibration. It produces saved draws for the engine and needs the `calib
 - **Inputs:** observed market and macro series, sampling settings, and a seed.
 - **Outputs:** saved posterior draws for Stage 2.
 
+### `src/household_planner/model_helpers.py`
+
+Fitting, validation, and command-line helpers shared by the economic model modules and
+`correlations.py`. Every fitting command uses it to refuse an output folder inside the
+repository before fitting starts.
+
+- **Inputs:** observed series, priors, simulated histories, backtest results, and command-line
+  arguments.
+- **Outputs:** parameter draws, validation results, and saved fits outside the repository.
+
 ## Jurisdiction rules
 
 ### `src/household_planner/jurisdictions/`

@@ -15,6 +15,7 @@ from household_planner import investment_model as im
 from household_planner.calendar import CalendarMonth
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.fits import DataSource, ValidationResult, read_fit, write_fit
+from household_planner.model_helpers import SPREAD_CHECK, Noise, crps, prefer_fat_tails
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
@@ -70,7 +71,7 @@ def test_worked_examples() -> None:
 
 def test_noise_matches_its_distributions() -> None:
     """Check the gamma and inverse-Wishart samplers against their means."""
-    noise = im.Noise(1, 20_000)
+    noise = Noise(1, 20_000)
     gamma = noise.gamma(4.0)
     scale = np.array([[2.0, 0.5], [0.5, 1.0]])
 
@@ -135,7 +136,7 @@ def test_monthly_yields_match_yearly_parameters() -> None:
         "persistence": np.full(n, 0.8),
         "shock_scale": np.full(n, 0.01),
     }
-    paths = im.yield_paths(draws, 0.06, im.Noise(10, n).normal(12))
+    paths = im.yield_paths(draws, 0.06, Noise(10, n).normal(12))
 
     assert paths[-1].mean() == pytest.approx(0.056, abs=0.0003)
     assert paths[-1].std() == pytest.approx(0.01, rel=0.03)
@@ -174,16 +175,16 @@ def test_anchor_restates_real_returns_before_1990() -> None:
 
 def test_validation_helpers() -> None:
     """Check the forecast score, the tail estimate, and the fat-tail rule."""
-    assert im.crps(np.array([0.0, 2.0]), 1.0) == pytest.approx(0.5)
+    assert crps(np.array([0.0, 2.0]), 1.0) == pytest.approx(0.5)
     assert im.tail_df(np.random.default_rng(15).standard_t(5.0, 20_000)) == 5.0
     normal = (im.Backtest({"model": 1.0}, np.zeros(1), (0, 0)), [])
     small = (im.Backtest({"model": 0.98}, np.zeros(1), (0, 0)), [])
     large = (im.Backtest({"model": 0.9}, np.zeros(1), (0, 0)), [])
     failing = (large[0], [ValidationResult("x", "fail", "x", None, None)])
 
-    assert not im.prefer_fat_tails(normal, small)
-    assert im.prefer_fat_tails(normal, large)
-    assert not im.prefer_fat_tails(normal, failing)
+    assert not prefer_fat_tails(normal, small)
+    assert prefer_fat_tails(normal, large)
+    assert not prefer_fat_tails(normal, failing)
 
 
 def test_predictive_checks_flag_a_wrong_model() -> None:
@@ -201,7 +202,7 @@ def test_backtest_uses_only_earlier_months() -> None:
     observed = np.random.default_rng(17).normal(0.0, 0.03, 12 * 22)
     origins: list[int] = []
 
-    def forecaster(t: int, noise: im.Noise) -> np.ndarray:
+    def forecaster(t: int, noise: Noise) -> np.ndarray:
         origins.append(t)
         return 0.03 * noise.normal(120)
 
@@ -366,7 +367,7 @@ def test_accepted_limits_become_warnings() -> None:
         for name, status in (
             ("Largest monthly move", "fail"),
             ("Fat tails", "pass"),
-            (im.SPREAD_CHECK, "fail"),
+            (SPREAD_CHECK, "fail"),
             ("Spread", "fail"),
         )
     ]
@@ -390,7 +391,7 @@ def test_later_months_leave_earlier_forecasts_unchanged() -> None:
     def forecasts(logs: np.ndarray) -> list[np.ndarray]:
         seen: list[np.ndarray] = []
 
-        def forecaster(t: int, noise: im.Noise) -> np.ndarray:
+        def forecaster(t: int, noise: Noise) -> np.ndarray:
             draws = im.fit_exchange_rate(logs[:t], im.FX_PRIOR, noise.size, t)
             seen.append(im.log_returns(draws, noise.normal(120)))
             return seen[-1]
