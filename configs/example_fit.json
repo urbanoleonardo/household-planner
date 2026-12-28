@@ -1,10 +1,10 @@
 {
   "format_version": 1,
-  "driver": "cpi",
-  "model": "synthetic_yearly_ar1",
+  "driver": "house_prices.K02000001.all",
+  "model": "yearly_ar1_normal",
   "data": [
     {
-      "source": "Synthetic example inflation series",
+      "source": "Synthetic example house price growth after inflation",
       "start": "2025-12",
       "end": "2029-12",
       "release_date": "2030-01-15",
@@ -21,8 +21,7 @@
   "draws": {
     "mean": [0.022, 0.025, 0.027, 0.024, 0.026],
     "persistence": [0.40, 0.45, 0.50, 0.42, 0.48],
-    "shock_scale": [0.014, 0.015, 0.016, 0.015, 0.013],
-    "tail_df": [4.5, 5.0, 6.0, 5.5, 4.8]
+    "shock_scale": [0.048, 0.050, 0.052, 0.049, 0.047]
   },
   "evidence_strength": "moderate",
   "validation": [
@@ -42,6 +41,6 @@
     }
   ],
   "initial_state": {
-    "cpi": 0.03
+    "real_growth": 0.03
   }
 }

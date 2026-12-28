@@ -55,7 +55,7 @@ def _resolve(*events: EventConfig[_TestConfig]) -> ResolvedEvents:
 
 
 def _child() -> EventConfig[_TestConfig]:
-    """Build the design's first child with its milestones."""
+    """Build a child event starting at month 12 with childcare and savings milestones."""
     return _event(
         "child_1",
         start=12,

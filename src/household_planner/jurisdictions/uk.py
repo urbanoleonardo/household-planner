@@ -24,6 +24,11 @@ class UKJurisdiction:
         extra_sacrifice: np.ndarray | float = 0.0,
         salary_sacrifice: bool = True,
     ) -> tuple[np.ndarray, np.ndarray]:
+        """Return annual take-home pay and the employee's annual pension contribution.
+
+        Income tax applies to gross pay less the contributions. National Insurance applies to
+        that amount under salary sacrifice and to gross pay otherwise.
+        """
         extra = np.asarray(extra_sacrifice, dtype=float)
         emp_contrib = gross * emp_pension_pct + extra
         taxable_gross = np.maximum(0.0, gross - emp_contrib)

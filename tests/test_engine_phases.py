@@ -79,7 +79,7 @@ def _run(*extra: EventConfig) -> None:
 
 
 def test_core_loop_runs_phases_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Check that setup comes first and each month runs the design's steps in order."""
+    """Check that setup comes first and each month runs its phases and core steps in order."""
     log: list[Any] = []
     probe = EventConfig("probe", "probe", "Probe", Timing(0, 1), _ProbeConfig())
     registry = PrimitiveRegistry(
@@ -112,7 +112,7 @@ def test_core_loop_runs_phases_in_order(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_draws_stay_in_their_phases(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Check that each draw happens in the phase the design assigns it."""
+    """Check that each draw source is used only during setup or in its expected phase."""
     current: list[Any] = ["setup"]
     seen: dict[str, set[Any]] = {}
     step = engine.Timeline.step

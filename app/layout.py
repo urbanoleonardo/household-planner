@@ -21,8 +21,8 @@ from app.style import ACCENT, CSS, box, button, text
 class Shell:
     """The page for one app session.
 
-    Later areas fill `save_export` and `run_controls` in the top bar, and add sections to
-    `inputs.SECTIONS` and `results.SECTIONS`.
+    In the top bar, `SaveDialog` fills `save_export` and `RunControls` fills `run_controls`.
+    The two planner columns draw the sections in `inputs.SECTIONS` and `results.SECTIONS`.
     """
 
     def __init__(self, state: AppState) -> None:
