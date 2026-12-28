@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from nicegui import ui
 
@@ -228,6 +228,11 @@ def _key(path: Path) -> str:
 class _Panel:
     """The controls of one growth setting."""
 
+    modes: dict[str, ui.label]
+    vary: ui.checkbox
+    spread_entry: Any
+    off: ui.label
+
     def __init__(self, form: EditableForm, path: Path, slot: Slot, body: ui.element) -> None:
         self.form, self.path, self.slot, self.body = form, path, slot, body
         self.rates: dict[str, float] = {}
@@ -360,7 +365,7 @@ class _Panel:
         self.form._display(path, value)
 
 
-def _with_sync(form: Any, setter: Callable[[Any], None], value: Any) -> None:
+def _with_sync(form: Any, setter: Callable[[Any], object], value: Any) -> None:
     """Set a widget's value without treating it as an edit."""
     form._growth_syncing = True
     try:
@@ -373,6 +378,16 @@ class GrowthForm(Form):
     """A form that offers each optional growth setting."""
 
     shell: Shell
+    # Provided by `EditableForm`.
+    _baseline: Any
+    _resets: dict[Path, ui.label]
+    on_display: Callable[[Path, Any], None] | None
+
+    if TYPE_CHECKING:
+
+        def _display(self, path: Path, value: Any) -> None: ...
+        def _changed(self, value: Any) -> None: ...
+        def _plain_field(self, path: Path, definition: FieldDef, label: str) -> Any: ...
 
     def _start_growth(self, shell: Shell) -> None:
         self.shell = shell
@@ -519,7 +534,7 @@ class GrowthForm(Form):
         with box("hp-growth"):
             control = self._plain_field(path, replace(definition, unit="on or off"), label)
             body = box("hp-growth-body")
-        panel = self._panels[path] = _Panel(self, path, slot, body)
+        panel = self._panels[path] = _Panel(cast("EditableForm", self), path, slot, body)
         with control.element:
             off = panel.off = text(slot.off_note(panel.owner), "hp-muted")
         off.move(control.element, 2)
@@ -534,7 +549,7 @@ class GrowthForm(Form):
         for path, panel in self._panels.items():
             on = panel.setting is not None
             head = self._controls[path]
-            _with_sync(self, list(head.element)[1].set_value, on)
+            _with_sync(self, cast(ui.checkbox, list(head.element)[1]).set_value, on)
             panel.off.set_visibility(not on)
             panel.off.set_text(panel.slot.off_note(panel.owner))
             if isinstance(panel.owner, JobConfig):
@@ -571,7 +586,7 @@ class GrowthForm(Form):
     def _label_pay_rules(self, path: Path, grown: bool) -> None:
         """Describe the flat salary pay rules for a job with or without growth."""
         control = self._controls[path]
-        widget = list(control.element)[1]
+        widget = cast(ui.select, list(control.element)[1])
         options = dict(widget.options)
         label = FLAT_WITH_GROWTH if grown else dict(control.definition.choices)["flat_salary"]
         if options.get("flat_salary") != label:
@@ -625,7 +640,7 @@ def _bonus_varied(config: ConfigSet) -> bool:
 def render_range_note(shell: Shell) -> None:
     """Say what the outcome range of the results reflects, in the wealth chart's card."""
     state = shell.state
-    config = state.ran_with or state.config
+    config = cast(ConfigSet, state.ran_with or state.config)
     note = RANGE_NOTE
     settings = _settings(config)
     if settings:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -145,10 +145,29 @@ _EMPTY: dict[str, float | int | bool] = {
 """Values that stand in for empty settings while a job runs."""
 
 
-def _filled(config: JobConfig) -> JobConfig:
+class _FilledJob(JobConfig):
+    """A job's settings with every empty one replaced by its stand-in value."""
+
+    salary_growth_mean: float
+    salary_growth_std: float
+    bonus_target_pct: float
+    bonus_std: float
+    bonus_max_pct: float
+    bonus_month_of_year: int
+    employee_pension_pct: float
+    employer_pension_pct: float
+    salary_sacrifice: bool
+    paid_parental_leave_weeks: int
+    rsu_total_usd: float
+    rsu_vest_years: int
+    rsu_cliff_months: int
+
+
+def _filled(config: JobConfig) -> _FilledJob:
     """Return a job's settings with each empty one replaced by its stand-in value."""
-    empty = {name: value for name, value in _EMPTY.items() if getattr(config, name) is None}
-    return replace(config, **empty) if empty else config
+    values = {f.name: getattr(config, f.name) for f in fields(JobConfig)}
+    values |= {name: value for name, value in _EMPTY.items() if values[name] is None}
+    return _FilledJob(**values)
 
 
 @dataclass(frozen=True)

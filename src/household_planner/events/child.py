@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import numpy as np
 
@@ -76,7 +76,7 @@ def child_savings(state: HouseholdState) -> np.ndarray:
         for name, account in state.accounts.items()
         if name.startswith(ACCOUNT_PREFIX)
     ]
-    return entries_total(balances) if balances else np.zeros(state.n_paths)
+    return cast(np.ndarray, entries_total(balances)) if balances else np.zeros(state.n_paths)
 
 
 class ChildInstance:
@@ -106,7 +106,11 @@ class ChildInstance:
             cpi_cum = state.inflation.cumulative
             if config.growth is not None:
                 cpi_cum = spending_index(
-                    config.growth, month.month, state.inflation, self._draws, self._account
+                    config.growth,
+                    month.month,
+                    state.inflation,
+                    cast(DrawSource, self._draws),
+                    self._account,
                 )
             if config.childcare_start_age_months <= age < config.childcare_end_age_months:
                 fee = (

@@ -18,6 +18,7 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.6",
     "marimo>=0.9",
+    "pyright>=1.1.414",
 ]
 app = [
     "matplotlib>=3.11.2",
@@ -36,3 +37,12 @@ target-version = "py312"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.pyright]
+include = ["src/household_planner", "app"]
+pythonVersion = "3.12"
+
+# The calibration extra is optional, so its imports may be missing.
+[[tool.pyright.executionEnvironments]]
+root = "src/household_planner/calibration_pymc.py"
+reportMissingImports = false

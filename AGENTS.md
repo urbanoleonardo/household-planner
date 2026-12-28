@@ -89,14 +89,14 @@ exports, the `inputs/` editors, and the `results/` views.
 
 ## Tooling and dependencies
 
-Use Python 3.12, `uv` for environments, `ruff` for lint and formatting, `pytest` for tests, and
-`marimo` for notebooks. `ruff` uses a line length of 100.
+Use Python 3.12, `uv` for environments, `ruff` for lint and formatting, `pyright` for type
+checking, `pytest` for tests, and `marimo` for notebooks. `ruff` uses a line length of 100.
 
 | Group in `pyproject.toml` | Packages |
 | --- | --- |
 | Core | `numpy`, `pyyaml` |
 | `app` | `nicegui`, `matplotlib`, `seaborn` |
-| `dev` | `pytest`, `ruff`, `marimo` |
+| `dev` | `pytest`, `ruff`, `pyright`, `marimo` |
 | `calibration` | `pymc`, `arviz` |
 | Build backend | `hatchling` |
 
@@ -123,9 +123,9 @@ Agree on any new dependency with a maintainer before adding it.
 ## Testing and baseline
 
 - Add or update tests with every behavior change.
-- Before opening a pull request, run `uv run ruff check .`, `uv run ruff format --check .`, and
-  `uv run pytest` with the `dev` and `app` extras installed. App tests are skipped without the
-  `app` extra, and PyMC tests are skipped without the `calibration` extra.
+- Before opening a pull request, run `uv run ruff check .`, `uv run ruff format --check .`,
+  `uv run pyright`, and `uv run pytest` with the `dev` and `app` extras installed. App tests are
+  skipped without the `app` extra, and PyMC tests are skipped without the `calibration` extra.
 - `tests/golden_baseline.json` records the engine's outputs for the synthetic example configs.
   `tests/test_golden_baseline.py` checks that they match exactly with the recorded path count,
   period, seed, and NumPy version. Refactors keep it unchanged.

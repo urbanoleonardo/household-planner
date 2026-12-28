@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from weakref import WeakKeyDictionary
 
 from nicegui import ui
@@ -202,7 +202,7 @@ class EditableForm(MixForm):
         if isinstance(owner, MemberConfig) and path[-1] == "id":
             return False
         if path[-1] == "hedged" and self._mix_of(path) is not None:
-            return can_hedge(owner.index)
+            return can_hedge(cast(Any, owner).index)
         return super()._applies(path)
 
     def _check(self, control: Any, value: Any) -> None:

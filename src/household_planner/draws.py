@@ -87,6 +87,6 @@ class DrawSource:
         """Draw uniform values in [0, 1) for the named source."""
         return self._stream(source).random(self._n_paths)
 
-    def standard_t(self, source: str, df: float) -> np.ndarray:
+    def standard_t(self, source: str, df: float | np.ndarray) -> np.ndarray:
         """Draw Student-t values with `df` degrees of freedom for the named source."""
         return self._stream(source).standard_t(df, self._n_paths)

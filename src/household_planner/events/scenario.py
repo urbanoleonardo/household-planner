@@ -187,7 +187,9 @@ def _override_path(
 ) -> Any:
     """Return a copy of a config section with the value at a path replaced."""
     name, rest = path[0], path[1:]
-    if not is_dataclass(section) or name not in {f.name for f in fields(section)}:
+    if not is_dataclass(section) or isinstance(section, type):
+        raise located_error(where, key, "does not name a current job value.", scenario)
+    if name not in {f.name for f in fields(section)}:
         raise located_error(where, key, "does not name a current job value.", scenario)
     if rest:
         inner = getattr(section, name)

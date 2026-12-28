@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from dataclasses import fields, is_dataclass, replace
 from functools import cache, partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from weakref import WeakKeyDictionary
 
 from nicegui import ui
@@ -104,7 +104,7 @@ def _map(value: Any, change: Callable[[str, Any], Any]) -> Any:
     if not is_dataclass(value) or isinstance(value, TimingReference):
         return value
     return replace(
-        value,
+        cast(Any, value),
         **{f.name: _map(change(f.name, getattr(value, f.name)), change) for f in fields(value)},
     )
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import is_dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from weakref import WeakKeyDictionary
 
 from nicegui import ui
@@ -229,8 +229,9 @@ class _EventForm(EditableForm):
 
     def _show_end(self, path: Path, value: int | None) -> None:
         entry, until = self._ends[path]
-        if getattr(self, "on_display", None) is not None:
-            self.on_display(path, value)
+        on_display = getattr(self, "on_display", None)
+        if on_display is not None:
+            on_display(path, value)
         self._syncing = True
         try:
             until.set_value(value is None)
@@ -328,7 +329,7 @@ class _Editor:
         assert state.config is not None and state.baseline is not None
         self.period = state.period
         self.calendar = Calendar(self.period.start)
-        origin = ORIGINS.get(shell, {}).get(state.selected, state.selected)
+        origin = ORIGINS.get(shell, {}).get(cast(str, state.selected), state.selected)
         loaded = _own_events(state.baseline.household, origin)
         baseline = next((e for e in loaded if e.id == event.id), event)
         with box("hp-editor"):

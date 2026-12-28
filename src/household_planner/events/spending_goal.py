@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import numpy as np
 
@@ -72,7 +72,7 @@ class SpendingGoalInstance:
             return config.monthly_gbp
         source = self._name if self._account is not None else f"spending_goal:{self._name}"
         index = spending_index(
-            config.growth, month.month, month.state.inflation, self._draws, source
+            config.growth, month.month, month.state.inflation, cast(DrawSource, self._draws), source
         )
         return config.monthly_gbp * index
 

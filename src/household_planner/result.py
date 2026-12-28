@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
 
 import numpy as np
 
@@ -82,7 +81,7 @@ class MarketUnit(StrEnum):
     GBP_PER_USD = "gbp_per_usd"
 
 
-def _same_fields(a: Any, b: object) -> bool:
+def _same_fields(a: MarketPath | MarketPercentiles, b: object) -> bool:
     """Compare two dataclass instances field by field, treating NaN as equal to NaN."""
     if type(a) is not type(b):
         return NotImplemented

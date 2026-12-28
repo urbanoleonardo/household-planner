@@ -261,13 +261,13 @@ def bank_rate(latent: np.ndarray) -> np.ndarray:
 
 
 def mortgage_rate(
-    bank: np.ndarray, spread: np.ndarray, premium: np.ndarray | float = 0.0
+    bank: np.ndarray, spread: np.ndarray | float, premium: np.ndarray | float = 0.0
 ) -> np.ndarray:
     """Return the mortgage rate: Bank Rate plus the spread for the loan's LTV."""
     return np.maximum(bank + spread + premium, RATE_FLOOR)
 
 
-def savings_rate(bank: np.ndarray, spread: np.ndarray) -> np.ndarray:
+def savings_rate(bank: np.ndarray, spread: np.ndarray | float) -> np.ndarray:
     """Return the savings rate: Bank Rate minus a spread."""
     return np.maximum(bank - spread, RATE_FLOOR)
 
@@ -579,7 +579,7 @@ class _Spread:
     sign: float
     prior: Prior
     seed: int
-    combine: Callable[[np.ndarray, np.ndarray], np.ndarray]
+    combine: Callable[[np.ndarray, np.ndarray | float], np.ndarray]
 
 
 def _evaluate_spread(

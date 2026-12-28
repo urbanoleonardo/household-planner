@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -69,7 +70,7 @@ class MonthState:
     inflation: Inflation
 
 
-def _housing_outputs(reports: dict[str, float]) -> dict[str, float]:
+def _housing_outputs(reports: dict[str, float]) -> dict[str, Any]:
     """Round the recorded housing reports. Missing reports stay empty."""
     return {
         name: round(value, 1) if name == "ltv_within_threshold_pct" else round(value)
@@ -177,6 +178,7 @@ def run_simulation(
         market = MarketPathRecorder(market_paths, macro, priors, draws, household, n_paths, months)
     tracer = None if trace is None else Tracer(state, trace)
 
+    cpi_cum = np.ones(n_paths)
     for m in range(months):
         draws.set_month(m)
         if tracer is not None:

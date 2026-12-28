@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import numpy as np
 
@@ -201,7 +201,7 @@ def regression_posterior(
     covariance = np.linalg.inv(precision)
     center = covariance @ (precision0 @ prior_mean + design.T @ target)
     total = target @ target + prior_mean @ precision0 @ prior_mean - center @ precision @ center
-    shape, rate = inverse_gamma(variance, shock_weight, total, target.size)
+    shape, rate = inverse_gamma(variance, shock_weight, cast(float, total), target.size)
     return Posterior(center, covariance, shape, rate)
 
 
