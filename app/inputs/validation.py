@@ -349,6 +349,19 @@ class _Checker:
                 root.config.member,
             )
             message = f"{member} already starts a job in this month."
+        leave = _LEAVE_OVERLAP.search(str(error))
+        if leave is not None:
+            other = names.get(leave["other"], leave["other"])
+            who = next(
+                (
+                    person.name
+                    for person in self.household.household.members
+                    if person.id == leave["member"]
+                ),
+                leave["member"],
+            )
+            message = f"Overlaps {other}'s parental leave for {who}."
+            path = ("timing", "start")
         if path is None:
             event_id = root.id if area == EVENT else None
             label = self.where(scope, area, root, None)
@@ -362,6 +375,9 @@ class _Checker:
         self.add(Problem(name, SCENARIO, None, (label,), f"{name} › {label}", message))
 
 
+_LEAVE_OVERLAP = re.compile(
+    r"overlaps event '(?P<other>[^']+)' on resource 'leave:(?P<member>[^']+)'"
+)
 _CURRENT_JOB = re.compile(r"^members\.(?P<member>[^.]+)\.current_job(?:\.(?P<field>.+))?$")
 _OVERRIDE_INDEX = re.compile(r"^overrides\[(\d+)\]")
 

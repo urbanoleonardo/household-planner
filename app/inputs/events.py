@@ -210,8 +210,9 @@ def _resolved_start(
     """Return an event's start month, or `None` if it cannot be resolved."""
     if isinstance(event.timing.start, int):
         return event.timing.start
+    pool = events if any(item.id == event.id for item in events) else (*events, event)
     try:
-        resolved = editor.resolve((*events, event), scope, months)
+        resolved = editor.resolve(pool, scope, months)
     except ConfigError:
         return None
     found = next((item for item in resolved.events if item.id == event.id), None)
@@ -242,14 +243,17 @@ def _free_job_start(
         return event
     while start in taken:
         start += 1
-    end = event.timing.end if isinstance(event.timing.end, int) else None
-    if end is not None and end <= start:
+    end = event.timing.end
+    if isinstance(end, int) and end <= start:
         end = None
     moved = replace(event, timing=Timing(start, end))
     try:
-        editor.resolve((*present, moved), scope, months)
+        resolved = editor.resolve((*present, moved), scope, months)
     except ConfigError:
         return replace(event, timing=Timing(start, None))
+    found = next((item for item in resolved.events if item.id == moved.id), None)
+    if found is not None and found.timing.end is not None and found.timing.end <= start:
+        return replace(moved, timing=Timing(start, None))
     return moved
 
 

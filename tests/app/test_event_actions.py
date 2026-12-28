@@ -14,6 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app.adapter import load_inputs
 from app.edits import add_scenario
 from app.inputs import events
+from app.inputs.editor import resolve
 from app.inputs.validation import check
 from app.layout import Shell
 from app.state import AppState
@@ -81,6 +82,48 @@ def test_new_events_start_from_existing_ones() -> None:
     taken = events.add_event(HOUSEHOLD, FIRST, job)
     later = events.new_event(taken, FIRST, "job")
     assert later.config.member == "primary" and later.timing.start == 1
+
+
+def test_new_job_avoids_a_linked_start_month() -> None:
+    """Check that a new New job does not reuse a linked start month."""
+    first = HOUSEHOLD.scenarios[0]
+    offer = first.events[0]
+    linked = replace(
+        offer, timing=replace(offer.timing, start=TimingReference("child_1", "start", 0))
+    )
+    household = replace(
+        HOUSEHOLD,
+        scenarios=(replace(first, events=(linked,)), *HOUSEHOLD.scenarios[1:]),
+    )
+    partner = events.new_event(household, FIRST, "job")
+    household = events.add_event(household, FIRST, partner)
+    later = events.new_event(household, FIRST, "job")
+    assert later.config.member == "primary"
+    household = events.add_event(household, FIRST, later)
+    present = (*household.shared_events, *household.scenarios[0].events)
+    resolved = next(
+        event
+        for event in resolve(present, FIRST, household.simulation_months).events
+        if event.id == later.id
+    )
+    assert resolved.timing.start != 12
+
+
+def test_moved_new_job_keeps_a_linked_end() -> None:
+    """Check that moving a new New job keeps a copied linked end."""
+    first = HOUSEHOLD.scenarios[0]
+    offer = first.events[0]
+    end = TimingReference("child_1", "childcare_end", 0)
+    linked = replace(offer, timing=replace(offer.timing, end=end))
+    household = replace(
+        HOUSEHOLD,
+        scenarios=(replace(first, events=(linked,)), *HOUSEHOLD.scenarios[1:]),
+    )
+    partner = events.new_event(household, FIRST, "job")
+    household = events.add_event(household, FIRST, partner)
+    later = events.new_event(household, FIRST, "job")
+    assert later.config.member == "primary" and later.timing.start == 1
+    assert later.timing.end == end
 
 
 def test_new_events_fall_back_to_the_example_with_mapped_people() -> None:

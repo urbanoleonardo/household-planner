@@ -14,6 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
 from app.edits import replace_at
+from app.inputs import events
 from app.inputs.editor import replace_event
 from app.inputs.validation import EVENT, HOUSEHOLD, SCENARIO, check
 from app.layout import Shell
@@ -98,6 +99,18 @@ def test_engine_errors_are_readable() -> None:
     (problem,) = [p for p in check(config, NAMES) if p.event_id == "job_2"]
     assert problem.path == ("timing", "start")
     assert problem.message == "Primary earner already starts a job in this month."
+
+    first = NAMES[0]
+    added = events.add_event(
+        CONFIG.household, first, events.new_event(CONFIG.household, first, "child")
+    )
+    problems = [
+        p
+        for p in check(replace(CONFIG, household=added), NAMES)
+        if p.event_id == "child_2" and p.path == ("timing", "start")
+    ]
+    assert problems
+    assert problems[0].message == "Overlaps First child's parental leave for Primary earner."
 
 
 def _bad_override() -> ConfigSet:
