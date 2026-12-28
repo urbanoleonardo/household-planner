@@ -14,6 +14,7 @@ from app.fits import FITS_FOLDER, load_fits
 from app.models import catalog
 from app.models.driver import Futures, FuturesRequest, rate
 from app.models.inflation import EngineFutures, read_inflation
+from app.models.licences import SYNTHETIC, UNKNOWN, Licence, licence_of, read_licences
 from app.models.saved import example_fits, shown_fits
 from household_planner import macro
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
@@ -90,6 +91,24 @@ def test_prefixed_driver_counts_as_supported(monkeypatch: pytest.MonkeyPatch) ->
     fit = replace(_fits()[CPI], driver="index.world")
     pages = catalog.read_pages(FuturesRequest({fit.driver: fit}, PERIOD, 5, 1), EngineFutures())
     assert pages["index.world"].note == ""
+
+
+def test_licences(tmp_path: Path) -> None:
+    """Check that each stored source's licence attribution is found."""
+    (tmp_path / "set").mkdir()
+    (tmp_path / "set" / "metadata.yaml").write_text(
+        "series:\n  X1:\n    source: {publisher: Example}\n"
+        "    licence: {copyright: '© Example.', attribution: Open licence., url: 'https://e.org'}\n"
+        "datasets:\n  D:\n    source: {publisher: Other}\n    version: d-1\n    licence: {name: Open}\n"
+        "local:\n  L: {source: Local series, licence: Restricted.}\n",
+        encoding="utf-8",
+    )
+    found = read_licences(tmp_path)
+    assert found["Example X1"] == Licence("© Example. Open licence.", "https://e.org")
+    assert found["d-1"] == Licence("Open") and found["Local series"] == Licence("Restricted.")
+    assert licence_of(_source("A")).attribution == UNKNOWN
+    example = example_fits(PERIOD.start)[CPI].data[0]
+    assert licence_of(example).attribution == SYNTHETIC
 
 
 def test_inflation_pages_read_saved_fits() -> None:

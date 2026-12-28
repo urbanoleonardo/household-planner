@@ -74,14 +74,12 @@ PLANNED: tuple[Driver, ...] = (
 
 
 OTHER = "other"
-NOT_RUN = (
-    "The engine does not run this saved fit yet, so the simulation still uses its fixed assumption."
-)
+NOT_RUN = "The simulation cannot use this saved fit, so it still uses its fixed assumption."
 
 
 def _other_driver(driver_id: str) -> Driver:
     planned = next((d for d in PLANNED if d.id == driver_id), None)
-    plain = "A saved fit for this driver is available. Its Models page is still to come."
+    plain = "This page shows the data, parameters, and checks stored in this saved fit."
     if planned is not None:
         return replace(planned, plain=plain)
     name = driver_label(driver_id)
