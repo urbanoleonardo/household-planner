@@ -16,6 +16,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
 from app.inputs import growth
+from app.inputs.fields import FLAT_WITH_GROWTH
 from app.inputs.household import FORMS
 from app.inputs.validation import check
 from app.layout import Shell
@@ -277,6 +278,7 @@ def test_results_note_stale_state_and_saved_sets(tmp_path: Path) -> None:
         user.find("Run simulation").click()
         await user.should_see(growth.RANGE_NOTE, retries=100)
         await user.should_see(growth.PERSONAL_NOTE)
+        assert _find(user, "range-note") in _find(user, "chart:wealth").descendants()
         _set(user, f"{LIVING}.rate", "2")
         await user.should_see("Results are out of date.")
 
@@ -301,5 +303,43 @@ def test_shared_event_growth_is_read_only() -> None:
         _click(user, "event:child_1")
         assert "disabled" in _find(user, f"fixed:{PAY}.mode").props
         assert not _find(user, PAY).enabled
+
+    _visit(state, visit)
+
+
+def test_rate_reset_does_not_cross_modes() -> None:
+    """Check that after a mode switch only the Growth choice resets the rate."""
+    loaded = _with_living(GrowthSetting("linked", 0.02))
+    state = _state(loaded)
+
+    async def visit(user: User, shell: Shell) -> None:
+        _click(user, "Shared setup")
+        _click(user, f"fixed:{LIVING}.mode")
+        await user.should_not_see(marker=f"reset:{LIVING}.rate")
+        form = _form(shell, "household")
+        assert form.edit_count == 1
+        with user:
+            form.reset(("spending", "living_growth", "rate"))
+        assert state.config == loaded
+
+    _visit(state, visit)
+
+
+def test_flat_salary_wording_follows_growth() -> None:
+    """Check that a flat-salary job is described accurately with and without growth."""
+    state = _state()
+
+    async def visit(user: User, shell: Shell) -> None:
+        _click(user, "Shared setup")
+        _click(user, "event:partner_job")
+        await user.should_see("The salary stays flat.")
+        rules = _find(user, "config.pay_rules")
+        assert "no growth" in rules.options["flat_salary"]
+        _set(user, PAY, True)
+        assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
+        _set(user, PAY, False)
+        assert "no growth" in rules.options["flat_salary"]
+        _set(user, "config.pay_rules", "full")
+        await user.should_see("Follows the salary growth above.")
 
     _visit(state, visit)

@@ -228,7 +228,11 @@ class EditableForm(GrowthForm):
 
     def _mark_edits(self) -> None:
         """Highlight edited fields and update the section counts."""
-        edited = {path for path in edited_paths(self._baseline, self.value) if self._applies(path)}
+        edited = {
+            path
+            for path in edited_paths(self._baseline, self.value)
+            if self._applies(path) and not self._follows_mode(path)
+        }
         self.edit_count = len(edited)
         for path, control in self._controls.items():
             is_edited = path in edited
@@ -245,8 +249,8 @@ class EditableForm(GrowthForm):
         """Restore one field to its loaded value."""
         value = value_at(self._baseline, path)
         panel = self._panel_of(path)
-        if panel is not None and path[-1] == "mode":
-            panel.choose(value)
+        if panel is not None and (path[-1] == "mode" or self._follows_mode(path)):
+            panel.choose(value_at(self._baseline, panel.part("mode")))
             self.shell.refresh_banner()
             return
         if self.on_display is not None:

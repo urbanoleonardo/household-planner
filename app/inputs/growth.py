@@ -13,6 +13,7 @@ from app import results
 from app.edits import Path, replace_at, value_at
 from app.inputs.fields import (
     FIELDS,
+    FLAT_WITH_GROWTH,
     MARGIN_LABEL,
     OTHER_GROUP,
     VARIATION_NOTE,
@@ -73,9 +74,10 @@ DRIVER_PAGES: dict[str, Callable[[Shell], None]] = {}
 """Openers of each driver's page in the Models area. The link shows once one is registered."""
 
 RANGE_NOTE = "The outcome range reflects the economy and the links you chose."
-PERSONAL_NOTE = (
-    "Where you chose how an amount grows, personal variation is off unless you turn it on. "
-    "To explore a personal risk, such as a lower bonus, compare scenarios."
+RISK_NOTE = "To explore a personal risk, such as a lower bonus, compare scenarios."
+PERSONAL_NOTE = f"Personal variation was off for the amounts whose growth you chose. {RISK_NOTE}"
+VARIED_NOTE = (
+    f"Personal variation was on for some of the amounts whose growth you chose. {RISK_NOTE}"
 )
 PARTS = ("mode", "driver", "rate", "variation_std")
 _SPEND_VARIATION = "Each month's amount moves above and below its level without drifting."
@@ -130,6 +132,18 @@ class Slot:
     fixed: Callable[[Any], float] | None = None
     switch_only: bool = False
 
+    def off_note(self, owner: Any) -> str:
+        """Return how the amount behaves without a growth setting."""
+        if isinstance(owner, JobConfig) and owner.pay_rules != "full":
+            return "The salary stays flat."
+        return self.off
+
+    def on_note(self, owner: Any) -> str:
+        """Return what the growth setting changes."""
+        if isinstance(owner, SpendingGoalConfig) and owner.kind == "reserve":
+            return f"{self.note} The target balance stays as entered."
+        return self.note
+
     def default(self, owner: Any) -> GrowthSetting:
         """Return the suggested setting when growth is turned on."""
         if self.fixed is not None:
@@ -139,7 +153,7 @@ class Slot:
 
 SLOTS: Mapping[tuple[type, str], Slot] = {
     (JobConfig, "growth"): Slot(
-        "Uses the original salary growth.",
+        "Follows the salary growth above.",
         "Pay rises once a year on the job's anniversary. The bonus is paid at target "
         "unless you vary it under Bonus.",
         "Each yearly raise can come out higher or lower, and that raise carries forward.",
@@ -149,7 +163,7 @@ SLOTS: Mapping[tuple[type, str], Slot] = {
     ),
     (SpendingConfig, "living_growth"): Slot(
         "Follows CPI, with the monthly variation under Variation and surprises.",
-        "Replaces the original monthly variation in living costs.",
+        "Replaces the monthly variation in living costs under Variation and surprises.",
         spread=_living_variation,
     ),
     (SpendingConfig, "fixed_bills_growth"): Slot(
@@ -173,7 +187,7 @@ SLOTS: Mapping[tuple[type, str], Slot] = {
     ),
     (SpendingGoalConfig, "growth"): Slot(
         "Stays at the amount entered.",
-        "Grows from the start of the simulation. A target balance stays as entered.",
+        "Grows from the start of the simulation.",
     ),
 }
 """Every config field that holds an optional growth setting."""
@@ -237,6 +251,7 @@ class _Panel:
         self.varying = setting.variation_std != 0
         controls = []
         with self.body:
+            self.note = text("", "hp-muted")
             for name in PARTS:
                 definition = field_def(setting, name)
                 if name == "variation_std":
@@ -253,7 +268,6 @@ class _Panel:
                     self.estimate = text("", "hp-muted hp-estimate").mark(f"estimate:{key}")
                     self.link = button("How this is modeled", self._open_driver)
                     self.link.classes(replace="hp-driver-link").mark(f"modeled:{key}")
-                    text(self.slot.note, "hp-muted")
         self.controls = {control.path[-1]: control for control in controls}
         list(self.controls["rate"].element)[1].props(remove="inputmode")
         if self.spread_entry is not None:
@@ -275,6 +289,10 @@ class _Panel:
         for mode, choice in self.modes.items():
             choice.props(f"aria-pressed={'true' if mode == setting.mode else 'false'}")
         linked = setting.mode == "linked"
+        note = self.slot.on_note(self.owner)
+        if linked and self.path[-1] == "fixed_bills_growth":
+            note += f" Set a margin to grow faster or slower than {driver_name(setting.driver)}."
+        self.note.set_text(note)
         label = MARGIN_LABEL if linked else ("Yearly raise" if self.slot.fixed else "Yearly growth")
         rate = self.controls["rate"]
         head, entry, *_ = list(rate.element)
@@ -291,6 +309,8 @@ class _Panel:
         _with_sync(form, self.vary.set_value, self.varying)
         if self.spread_entry is not None:
             self.spread_entry.set_visibility(self.varying)
+            head = next(iter(self.controls["variation_std"].element))
+            list(head)[1].set_visibility(self.varying)
 
     def choose(self, mode: str) -> None:
         """Switch between fixed and linked growth, keeping each mode's own rate."""
@@ -488,12 +508,11 @@ class GrowthForm(Form):
         assert slot is not None
         with box("hp-growth"):
             control = self._plain_field(path, replace(definition, unit="on or off"), label)
-            with control.element:
-                off = text(slot.off, "hp-muted")
-            off.move(control.element, 2)
             body = box("hp-growth-body")
         panel = self._panels[path] = _Panel(self, path, slot, body)
-        panel.off = off
+        with control.element:
+            off = panel.off = text(slot.off_note(panel.owner), "hp-muted")
+        off.move(control.element, 2)
         if panel.setting is not None:
             self._pending.extend(panel.build())
             panel.refresh()
@@ -507,6 +526,9 @@ class GrowthForm(Form):
             head = self._controls[path]
             _with_sync(self, list(head.element)[1].set_value, on)
             panel.off.set_visibility(not on)
+            panel.off.set_text(panel.slot.off_note(panel.owner))
+            if isinstance(panel.owner, JobConfig):
+                self._label_pay_rules((*path[:-1], "pay_rules"), on)
             groups = [c for _, c in self._group_elements.values() if head in c]
             if on and not panel.built:
                 controls = panel.build()
@@ -536,6 +558,24 @@ class GrowthForm(Form):
         for path, widget in self._bonuses.items():
             _with_sync(self, widget.set_value, bonus_varies(value_at(self.value, path[:-1])))
 
+    def _label_pay_rules(self, path: Path, grown: bool) -> None:
+        """Describe the flat salary pay rules for a job with or without growth."""
+        control = self._controls[path]
+        widget = list(control.element)[1]
+        options = dict(widget.options)
+        label = FLAT_WITH_GROWTH if grown else dict(control.definition.choices)["flat_salary"]
+        if options.get("flat_salary") != label:
+            options["flat_salary"] = label
+            widget.set_options(options, value=widget.value)
+
+    def _follows_mode(self, path: Path) -> bool:
+        """Return whether a rate belongs to another mode than the loaded setting's."""
+        panel = self._panel_of(path)
+        if panel is None or path[-1] != "rate" or panel.setting is None:
+            return False
+        loaded = value_at(self._baseline, panel.path)
+        return loaded is not None and loaded.mode != panel.setting.mode
+
     def _show_growth(self, path: Path, value: Any) -> bool:
         """Show a growth value in its own control, if it has one."""
         panel = self._panel_of(path)
@@ -553,23 +593,42 @@ class GrowthForm(Form):
         return True
 
 
-def _uses_growth(config: ConfigSet) -> bool:
+def _settings(config: ConfigSet) -> list[GrowthSetting]:
+    """Return every growth setting of a config set."""
     household = config.household
     spending = household.household.spending
-    if any(getattr(spending, name) is not None for cls, name in SLOTS if cls is SpendingConfig):
-        return True
+    found = [getattr(spending, name) for cls, name in SLOTS if cls is SpendingConfig]
     events = [*household.shared_events, *(e for s in household.scenarios for e in s.events)]
-    return any(getattr(event.config, "growth", None) is not None for event in events)
+    found += [getattr(event.config, "growth", None) for event in events]
+    return [setting for setting in found if setting is not None]
+
+
+def _bonus_varied(config: ConfigSet) -> bool:
+    household = config.household
+    events = [*household.shared_events, *(e for s in household.scenarios for e in s.events)]
+    return any(
+        isinstance(e.config, JobConfig) and e.config.growth is not None and bonus_varies(e.config)
+        for e in events
+    )
 
 
 def render_range_note(shell: Shell) -> None:
-    """Say what the outcome range of the results reflects."""
+    """Say what the outcome range of the results reflects, in the wealth chart's card."""
     state = shell.state
+    config = state.ran_with or state.config
     note = RANGE_NOTE
-    if _uses_growth(state.ran_with or state.config):
-        note = f"{note} {PERSONAL_NOTE}"
-    text(note, "hp-muted").mark("range-note")
+    settings = _settings(config)
+    if settings:
+        varied = any(s.variation_std > 0 for s in settings) or _bonus_varied(config)
+        note = f"{note} {VARIED_NOTE if varied else PERSONAL_NOTE}"
+    label = text(note, "hp-muted").mark("range-note")
+    wealth = next(
+        (e for e in shell.results.descendants() if "chart:wealth" in getattr(e, "_markers", ())),
+        None,
+    )
+    if wealth is not None:
+        label.move(wealth)
 
 
 if render_range_note not in results.SECTIONS:
-    results.SECTIONS.insert(1, render_range_note)
+    results.SECTIONS.append(render_range_note)

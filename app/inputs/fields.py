@@ -161,6 +161,10 @@ def bonus_varies(job: JobConfig) -> bool:
     return job.growth is None if job.bonus_variation is None else job.bonus_variation
 
 
+FLAT_WITH_GROWTH = "Flat salary rules (no RSUs)"
+"""The flat salary pay rules choice while a growth setting raises that salary."""
+
+
 def _bonus_choice(job: JobConfig) -> bool:
     return job.growth is not None or job.bonus_variation is not None
 
