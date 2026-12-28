@@ -193,19 +193,32 @@ def _table(state: AppState, base: ScenarioResult) -> None:
                                 _delta(output, base_output)
 
 
+def _card_label(output: Output, runs: Sequence[ScenarioResult], check: int) -> str:
+    """Return the table's label for a card measure, dating a shared budget check."""
+    if output.basis is not Basis.MIXED or output.check_date is not None:
+        return output.label
+    outputs = tuple(
+        next(item for item in result.outputs if item.key == output.key) for result in runs
+    )
+    return row_label(outputs, check)
+
+
 def _measures(
     run: ScenarioResult,
     base: ScenarioResult,
     expanded: bool,
     explain: bool,
     shown: frozenset[str],
+    runs: Sequence[ScenarioResult],
 ) -> None:
     """Draw a card's main or full measures under their group headings."""
     group = None
     measures: ui.element | None = None
+    check = 0
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
         if output.basis is Basis.MIXED and output.key not in shown:
             continue
+        check += output.basis is Basis.MIXED
         if not expanded and output.key not in compare.MAIN_MEASURES:
             continue
         if output.group is not group or measures is None:
@@ -214,7 +227,7 @@ def _measures(
             _heading(output, "h4", explain, run is not base, budgets)
             measures = box(tag="dl")
         with measures:
-            text(output.label, tag="dt")
+            text(_card_label(output, runs, check), tag="dt")
             with text(format_value(output), tag="dd"):
                 if output.after_end:
                     text(AFTER_END, "hp-delta hp-late")
@@ -255,7 +268,7 @@ def _card(
                     for output in result.outputs
                     if output.value is not None or output.after_end
                 )
-                _measures(run, base, is_open, notes or is_open, shown)
+                _measures(run, base, is_open, notes or is_open, shown, state.results)
             more.set_text("Show fewer results" if is_open else "Show all results")
             more.props(f"aria-expanded={'true' if is_open else 'false'}")
 

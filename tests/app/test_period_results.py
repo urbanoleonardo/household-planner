@@ -287,6 +287,26 @@ def test_budget_checks_are_dated(
     }
 
 
+def test_card_dates_budget_checks_without_a_new_home(config: ConfigSet) -> None:
+    """Check that a card dates budget checks even when that scenario has no New home."""
+    household = config.household
+    first, second = household.scenarios[:2]
+    bare = replace(second, remove_events=("home",))
+    mixed = replace(config, household=replace(household, scenarios=(first, bare)))
+    runs = tuple(run_scenarios(mixed, (first.name, bare.name), n_paths=5))
+    dated = [o.label for o in runs[0].outputs if o.basis is Basis.MIXED and o.check_date]
+
+    async def check(user: User, shell: Shell) -> None:
+        user.find(marker=f"more:{bare.name}").click()
+        card = next(iter(user.find(marker=f"card:{bare.name}").elements))
+        texts = [child.text for child in card.descendants() if isinstance(child, ui.label)]
+        for label in dated:
+            assert label in texts
+        assert not any(text.startswith("Next-home budget (check ") for text in texts)
+
+    _visit(_state(mixed, runs), check)
+
+
 def test_title_without_a_shared_check(
     config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
