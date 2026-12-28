@@ -159,7 +159,7 @@ SLOTS: Mapping[tuple[type, str], Slot] = {
     (JobConfig, "growth"): Slot(
         "Follows the salary growth above.",
         "Pay rises once a year on the job's anniversary. The bonus is paid at target "
-        "unless you vary it under Bonus.",
+        "unless you vary it under More details.",
         "Each yearly raise can come out higher or lower, and that raise carries forward.",
         "% per year",
         _pay_variation,
@@ -630,6 +630,11 @@ def _settings(config: ConfigSet) -> list[GrowthSetting]:
     found = [getattr(spending, name) for cls, name in SLOTS if cls is SpendingConfig]
     found += [item.growth for item in spending.items]
     found += [pot.growth for pot in household.household.savings_pots]
+    found += [
+        member.current_job.config.growth
+        for member in household.household.members
+        if member.current_job is not None
+    ]
     events = [*household.shared_events, *(e for s in household.scenarios for e in s.events)]
     found += [getattr(event.config, "growth", None) for event in events]
     return [setting for setting in found if setting is not None]
@@ -637,11 +642,14 @@ def _settings(config: ConfigSet) -> list[GrowthSetting]:
 
 def _bonus_varied(config: ConfigSet) -> bool:
     household = config.household
+    jobs = [
+        member.current_job.config
+        for member in household.household.members
+        if member.current_job is not None
+    ]
     events = [*household.shared_events, *(e for s in household.scenarios for e in s.events)]
-    return any(
-        isinstance(e.config, JobConfig) and e.config.growth is not None and bonus_varies(e.config)
-        for e in events
-    )
+    jobs += [e.config for e in events if isinstance(e.config, JobConfig)]
+    return any(job.growth is not None and bonus_varies(job) for job in jobs)
 
 
 def render_range_note(shell: Shell) -> None:

@@ -23,9 +23,11 @@ from household_planner.config import (
     BOND_INDEX,
     EQUITY_INDICES,
     ConfigSet,
+    CurrentJob,
     EstateChargeSettings,
     GrowthSetting,
 )
+from household_planner.events.job import JobConfig
 from household_planner.fits import SavedFit, ValidationResult
 from household_planner.house_prices import HOUSE_PRICES
 from household_planner.investments import DEFAULT_INDEX, EQUITY_CORRELATION, USD_GBP
@@ -146,14 +148,18 @@ def _open(shell: Shell, form: EditableForm, path: Path) -> None:
 def return_to(shell: Shell, target: InputLink) -> None:
     """Show an input again and focus its link."""
     from app.inputs.editor import open_event
+    from app.inputs.job import open_job
 
     shell.show("inputs")
     shell.state.selected = target.scope
-    if target.scope is None:
-        from app.inputs import EVENTS, SETUP, show_shared_tab
+    if target.form.startswith("job."):
+        open_job(shell, target.form.removeprefix("job."))
+    else:
+        if target.scope is None:
+            from app.inputs import EVENTS, SETUP, show_shared_tab
 
-        show_shared_tab(shell, EVENTS if target.event_id else SETUP)
-    open_event(shell, target.event_id)
+            show_shared_tab(shell, EVENTS if target.event_id else SETUP)
+        open_event(shell, target.event_id)
     for form in forms(shell):
         control = form._controls.get(target.path) if form.key == target.form else None
         if control is not None:
@@ -172,6 +178,8 @@ def _walk(owner: Any, path: Path, scope: str | None, event: Any, form: str) -> l
             label = label if event is None else f"{event.name}: {label}"
             event_id = None if event is None else event.id
             found.append(InputLink(label, driver, scope, event_id, form, here))
+        elif isinstance(value, CurrentJob):
+            continue
         elif is_dataclass(value):
             found += _walk(value, here, scope, event, form)
         elif isinstance(value, tuple):
@@ -182,10 +190,53 @@ def _walk(owner: Any, path: Path, scope: str | None, event: Any, form: str) -> l
     return found
 
 
+def _current_job_users(config: ConfigSet, driver: str) -> list[InputLink]:
+    """Return current-job inputs that follow a driver."""
+    found: list[InputLink] = []
+    for member in config.household.household.members:
+        job = member.current_job
+        if job is None:
+            continue
+        form = f"job.{member.id}"
+        settings = job.config
+        salary = model_of(settings, "base_salary_gbp")
+        if salary == driver:
+            found.append(
+                InputLink(
+                    f"{member.name}'s current job: Base salary",
+                    driver,
+                    None,
+                    None,
+                    form,
+                    ("config", "base_salary_gbp"),
+                )
+            )
+        if not isinstance(settings, JobConfig):
+            continue
+        if settings.pay_rules != "full" or not settings.rsu_total_usd:
+            continue
+        index = settings.rsu_index or DEFAULT_INDEX
+        if driver not in (index, USD_GBP):
+            continue
+        field = "rsu_index" if driver == index and settings.rsu_index else "rsu_total_usd"
+        found.append(
+            InputLink(
+                f"{member.name}'s current job: Share awards (RSUs)",
+                driver,
+                None,
+                None,
+                form,
+                ("config", field),
+            )
+        )
+    return found
+
+
 def users_of(config: ConfigSet, driver: str) -> list[InputLink]:
     """Return the inputs of a config set that follow a driver."""
     household = config.household
     found = _walk(household.household, (), None, None, "household")
+    found += _current_job_users(config, driver)
     scopes = [(None, household.shared_events), *((s.name, s.events) for s in household.scenarios)]
     for scope, events in scopes:
         for event in events:

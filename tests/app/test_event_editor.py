@@ -58,10 +58,9 @@ def test_own_event_is_edited_reset_and_run() -> None:
         user.find(marker="event:primary_job").click()
         await user.should_see("Name and timing")
         for group in (
-            "Pay",
-            "Bonus",
-            "Pension",
-            "Parental leave",
+            "Job",
+            "Annual bonus",
+            "More details",
             "Share awards (RSUs)",
         ):
             await user.should_see(group)
@@ -202,7 +201,7 @@ def test_optional_job_fields_fill_and_clear_dependents() -> None:
 
     async def check(user: User, state: AppState) -> None:
         user.find(marker="event:primary_job").click()
-        await user.should_see("Target bonus")
+        await user.should_see("Share of salary")
         user.find(marker="clear:config.bonus_target_pct").click()
         cleared = _event(state, "primary_job").config
         assert cleared.bonus_target_pct is None
