@@ -90,8 +90,9 @@ def _name(owner: Any, name: str) -> str:
 
 
 def _label(form: EditableForm, path: Path) -> str:
-    label = _name(value_at(form.value, path[:-1]), str(path[-1]))
-    name = getattr(form.value, "name", None)
+    owner = value_at(form.value, path[:-1])
+    label = _name(owner, str(path[-1]))
+    name = getattr(owner, "name", None) or getattr(form.value, "name", None)
     return f"{name}: {label}" if isinstance(name, str) else label
 
 

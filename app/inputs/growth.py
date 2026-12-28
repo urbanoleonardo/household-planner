@@ -144,8 +144,6 @@ class Slot:
 
     def on_note(self, owner: Any) -> str:
         """Return what the growth setting changes."""
-        if isinstance(owner, SavingsPot):
-            return f"{self.note} The target balance stays as entered."
         return self.note
 
     def default(self, owner: Any) -> GrowthSetting:
@@ -339,7 +337,7 @@ class _Panel:
         self.form._apply(self.path, replace(setting, mode=mode, rate=rate))
 
     def _starting_rate(self, mode: str, setting: GrowthSetting) -> float:
-        loaded = value_at(self.form._baseline, self.path)
+        loaded = loaded_value(self.form, self.path)
         if loaded is not None and loaded.mode == mode:
             return loaded.rate
         if mode == "linked":
@@ -359,7 +357,7 @@ class _Panel:
             return
         self.varying = on
         if on:
-            loaded = value_at(self.form._baseline, self.path)
+            loaded = loaded_value(self.form, self.path)
             fallback = loaded.variation_std if loaded and loaded.variation_std else 0.0
             value = self.spread or fallback or self.slot.spread(self.owner)
         else:
@@ -368,6 +366,28 @@ class _Panel:
         path = self.part("variation_std")
         self.form.edit(path, value)
         self.form._display(path, value)
+
+
+def loaded_value(form: Any, path: Path) -> Any:
+    """Return the loaded value of a field, matching item and pot entries by id."""
+    baseline = form._baseline
+    current = form.value
+    for prefix in (("spending", "items"), ("savings_pots",)):
+        if path[: len(prefix)] != prefix or len(path) <= len(prefix):
+            continue
+        index = path[len(prefix)]
+        if not isinstance(index, int) or not hasattr(current, "spending"):
+            continue
+        entry = value_at(current, (*prefix, index))
+        loaded = value_at(baseline, prefix)
+        match = next((i for i, item in enumerate(loaded) if item.id == entry.id), None)
+        if match is None:
+            return None
+        return value_at(baseline, (*prefix, match, *path[len(prefix) + 1 :]))
+    try:
+        return value_at(baseline, path)
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return None
 
 
 def _with_sync(form: Any, setter: Callable[[Any], object], value: Any) -> None:
@@ -504,11 +524,13 @@ class GrowthForm(Form):
     def _toggle_growth(self, path: Path, on: bool) -> None:
         if self._growth_syncing:
             return
+        if isinstance(value_at(self.value, path[:-1]), SpendingItem) and not on:
+            return
         if not on:
             self.edit(path, None)
             return
         panel = self._panels[path]
-        loaded = value_at(self._baseline, path)
+        loaded = loaded_value(self, path)
         self.edit(path, loaded if loaded is not None else panel.slot.default(panel.owner))
 
     def _bonus(self, path: Path, on: bool | None) -> None:
@@ -546,16 +568,31 @@ class GrowthForm(Form):
         if panel.setting is not None:
             self._pending.extend(panel.build())
             panel.refresh()
-        off.set_visibility(panel.setting is None)
+        required = isinstance(panel.owner, SpendingItem)
+        if required:
+            control.element.set_visibility(False)
+        off.set_visibility(panel.setting is None and not required)
         return control
+
+    def _refresh_visibility(self) -> None:
+        """Hide fields that do not apply, then keep required item growth always on."""
+        super()._refresh_visibility()
+        for path, panel in getattr(self, "_panels", {}).items():
+            if isinstance(panel.owner, SpendingItem) and path in self._controls:
+                self._controls[path].element.set_visibility(False)
 
     def _sync_growth(self) -> None:
         """Add or remove the controls of settings turned on or off."""
         for path, panel in self._panels.items():
             on = panel.setting is not None
             head = self._controls[path]
-            _with_sync(self, cast(ui.checkbox, list(head.element)[1]).set_value, on)
-            panel.off.set_visibility(not on)
+            required = isinstance(panel.owner, SpendingItem)
+            checkbox = list(head.element)[1]
+            if required:
+                head.element.set_visibility(False)
+            else:
+                _with_sync(self, cast(ui.checkbox, checkbox).set_value, on)
+            panel.off.set_visibility(not on and not required)
             panel.off.set_text(panel.slot.off_note(panel.owner))
             if isinstance(panel.owner, JobConfig):
                 self._label_pay_rules((*path[:-1], "pay_rules"), on)
@@ -603,7 +640,7 @@ class GrowthForm(Form):
         panel = self._panel_of(path)
         if panel is None or path[-1] != "rate" or panel.setting is None:
             return False
-        loaded = value_at(self._baseline, panel.path)
+        loaded = loaded_value(self, panel.path)
         return loaded is not None and loaded.mode != panel.setting.mode
 
     def _show_growth(self, path: Path, value: Any) -> bool:

@@ -258,7 +258,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "name": FieldDef("Name", Kind.TEXT, "text"),
             "monthly_gbp": _monthly("Monthly amount"),
             "growth": _section("Growth"),
-            "end": _month("Ends", low=1),
+            "end": _month("Stops", low=1),
         }
     },
     config.SavingsPot: {
@@ -268,7 +268,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "monthly_gbp": _monthly("Monthly amount"),
             "target_gbp": _money("Target balance"),
             "start": _month("Starts", low=0),
-            "end": _month("Ends", low=1),
+            "end": _month("Stops", low=1),
             "growth": _section("Growth"),
         }
     },
@@ -664,8 +664,8 @@ def job_dependent_required(owner: Any, name: str) -> bool:
 _UNSHOWN = frozenset(
     {
         (config.MemberConfig, "current_job"),
-        (config.SpendingConfig, "items"),
-        (config.StartingHousehold, "savings_pots"),
+        (config.SpendingItem, "id"),
+        (config.SavingsPot, "id"),
     }
 )
 """Fields that have no form control yet."""

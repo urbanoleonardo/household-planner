@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from functools import cache, partial
 from typing import TYPE_CHECKING, Any, cast
+from weakref import WeakKeyDictionary
 
 import yaml
 from nicegui import ui
@@ -23,6 +24,7 @@ from household_planner.config import (
     LiquidBalances,
     LoanConfig,
     MemberConfig,
+    RemortgageConfig,
     StartingHousehold,
 )
 from household_planner.config_io import REPOSITORY_ROOT
@@ -77,6 +79,17 @@ UNSET = ""
 """The choice that leaves a house price setting to its default."""
 OTHER_AREA = ".other"
 """The choice for typing an area code. Dots are not allowed in area codes."""
+REMORTGAGE_NOTE = "Remortgaging runs whether or not a move is planned."
+PAYDOWN_FIELDS = (
+    "ltv_pot_monthly_gbp",
+    "target_ltv",
+    "ltv_mode",
+    "lump_trigger_gbp",
+)
+_PAYDOWN: WeakKeyDictionary[Any, RemortgageConfig] = WeakKeyDictionary()
+"""Paydown settings kept while the paydown switch is off."""
+_REMORTGAGE: WeakKeyDictionary[Any, RemortgageConfig] = WeakKeyDictionary()
+"""Remortgage settings kept while remortgaging is switched off."""
 
 NO_INVESTMENT_FITS = (
     "No saved investment fits are loaded, so results use the fixed returns in "
@@ -614,6 +627,14 @@ class MixForm(GrowthForm):
             panel.clear(self._controls[path])
         super().edit(path, value)
 
+    def _refresh_visibility(self) -> None:
+        """Hide fields that do not apply, then keep remortgage and paydown switches in charge."""
+        super()._refresh_visibility()
+        none = self._controls.get(("mortgage", "remortgage"))
+        if none is not None and value_at(self.value, ("mortgage", "remortgage")) is None:
+            none.element.set_visibility(False)
+        hide_paydown(self)
+
     def _sync_mixes(self) -> None:
         """Add, remove, or update the controls of mixes and the house price series."""
         if not self._mixes and not self._homes:
@@ -640,6 +661,7 @@ class MixForm(GrowthForm):
             self._check(head, mix)
             panel.refresh()
         self._refresh_visibility()
+        hide_paydown(self)
         self._sync_fits()
 
     def _sync_fits(self) -> None:
@@ -682,3 +704,165 @@ class MixForm(GrowthForm):
             home.custom = False
         home.refresh()
         return True
+
+
+def paydown_on(remortgage: RemortgageConfig | None) -> bool:
+    """Return whether remortgaging currently pays the loan down."""
+    return remortgage is not None and (
+        remortgage.ltv_pot_monthly_gbp > 0 or remortgage.target_ltv < 1
+    )
+
+
+def _example_remortgage() -> RemortgageConfig:
+    from app.adapter import load_inputs
+
+    remortgage = load_inputs().household.household.mortgage.remortgage
+    if remortgage is None:
+        return RemortgageConfig(24, 0.0, 1.0, 36, "lump_always", 0.0)
+    return remortgage
+
+
+def _set_mortgage(shell: Any, mortgage: LoanConfig) -> None:
+    state = shell.state
+    assert state.config is not None
+    household = replace(state.config.household.household, mortgage=mortgage)
+    state.config = replace(
+        state.config, household=replace(state.config.household, household=household)
+    )
+    state.error = None
+    shell.refresh_inputs()
+    shell.refresh_banner()
+
+
+def _toggle_remortgage(shell: Any, on: bool) -> None:
+    state = shell.state
+    assert state.config is not None and state.baseline is not None
+    mortgage = state.config.household.household.mortgage
+    if on == (mortgage.remortgage is not None):
+        return
+    if on:
+        remortgage = _REMORTGAGE.pop(shell, None)
+        if remortgage is None:
+            loaded = state.baseline.household.household.mortgage.remortgage
+            remortgage = loaded if loaded is not None else _example_remortgage()
+    else:
+        if mortgage.remortgage is not None:
+            _REMORTGAGE[shell] = mortgage.remortgage
+        remortgage = None
+    _set_mortgage(shell, replace(mortgage, remortgage=remortgage))
+
+
+def clear_home_switches(shell: Any) -> None:
+    """Forget remortgage and paydown values kept while those switches were off."""
+    _REMORTGAGE.pop(shell, None)
+    _PAYDOWN.pop(shell, None)
+
+
+def _toggle_paydown(shell: Any, form: Any, on: bool) -> None:
+    state = shell.state
+    assert state.config is not None
+    mortgage = state.config.household.household.mortgage
+    remortgage = mortgage.remortgage
+    if remortgage is None or on == paydown_on(remortgage):
+        return
+    if on:
+        restored = _PAYDOWN.pop(shell, None) or _example_remortgage()
+        remortgage = replace(
+            remortgage,
+            ltv_pot_monthly_gbp=restored.ltv_pot_monthly_gbp,
+            target_ltv=restored.target_ltv,
+            ltv_mode=restored.ltv_mode,
+            lump_trigger_gbp=restored.lump_trigger_gbp,
+        )
+    else:
+        _PAYDOWN[shell] = remortgage
+        remortgage = replace(remortgage, ltv_pot_monthly_gbp=0.0, target_ltv=1.0)
+    form._paydown_off = not on
+    _set_mortgage(shell, replace(mortgage, remortgage=remortgage))
+
+
+def _home_body(form: Any) -> ui.element | None:
+    group = form._group_elements.get("Current home and mortgage")
+    if group is None:
+        return None
+    return next((child for child in group[0] if "hp-fields" in child.classes), None)
+
+
+def hide_paydown(form: Any) -> None:
+    """Hide paydown fields while the paydown switch is off."""
+    hidden = bool(getattr(form, "_paydown_off", False))
+    heading = getattr(form, "_paydown_heading", None)
+    if heading is not None:
+        heading.set_visibility(not hidden)
+    if not hidden:
+        return
+    for name in PAYDOWN_FIELDS:
+        control = form._controls.get(("mortgage", "remortgage", name))
+        if control is not None:
+            control.element.set_visibility(False)
+
+
+def attach_home(shell: Any, form: Any) -> None:
+    """Add remortgaging, the remortgage note, and the optional paydown switch."""
+    body = _home_body(form)
+    if body is None:
+        return
+    mortgage = form.value.mortgage
+    remortgage = mortgage.remortgage
+    form._paydown_off = remortgage is not None and not paydown_on(remortgage)
+    none = form._controls.get(("mortgage", "remortgage"))
+    if none is not None:
+        none.element.set_visibility(False)
+    payment = form._controls.get(("mortgage", "monthly_payment_gbp"))
+    with body:
+        remortgage_box = box("hp-field hp-wide")
+        with remortgage_box:
+            remortgage_switch = ui.checkbox(
+                "Remortgage this home",
+                value=remortgage is not None,
+                on_change=lambda e: _toggle_remortgage(shell, bool(e.value)),
+            )
+            remortgage_switch.mark("remortgage-on")
+            remortgage_switch.props["aria-label"] = "Remortgage this home"
+        note = text(REMORTGAGE_NOTE, "hp-note")
+        paydown_box = box("hp-field hp-wide")
+        with paydown_box:
+            paydown_switch = ui.checkbox(
+                "Pay down the mortgage at the next remortgage",
+                value=paydown_on(remortgage),
+                on_change=lambda e: _toggle_paydown(shell, form, bool(e.value)),
+            )
+            paydown_switch.mark("paydown-on")
+            paydown_switch.props["aria-label"] = "Pay down the mortgage at the next remortgage"
+
+    def place(element: ui.element, after: ui.element) -> ui.element:
+        element.move(body, list(body).index(after) + 1)
+        return element
+
+    cursor = payment.element if payment is not None else remortgage_box
+    if payment is not None:
+        cursor = place(remortgage_box, payment.element)
+    first = form._controls.get(("mortgage", "remortgage", "fixed_until"))
+    if first is not None:
+        with body:
+            heading = text("Remortgaging", "hp-sub")
+        cursor = place(heading, cursor)
+        for name in ("fixed_until", "interval_months"):
+            control = form._controls.get(("mortgage", "remortgage", name))
+            if control is not None:
+                cursor = place(control.element, cursor)
+        cursor = place(note, cursor)
+        cursor = place(paydown_box, cursor)
+        with body:
+            paydown_heading = text("Paydown", "hp-sub")
+        form._paydown_heading = paydown_heading
+        cursor = place(paydown_heading, cursor)
+        for name in PAYDOWN_FIELDS:
+            control = form._controls.get(("mortgage", "remortgage", name))
+            if control is not None:
+                cursor = place(control.element, cursor)
+    else:
+        place(note, cursor)
+        paydown_box.set_visibility(False)
+    paydown_box.set_visibility(remortgage is not None)
+    hide_paydown(form)
