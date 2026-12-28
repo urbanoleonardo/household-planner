@@ -11,12 +11,13 @@ from weakref import WeakKeyDictionary
 from nicegui import ui
 
 from app.edits import Path, edited_paths, replace_at, value_at
-from app.inputs.fields import FieldDef, Kind
+from app.inputs.fields import JOB_DEPENDENTS, FieldDef, Kind
 from app.inputs.form import Form, month_label
 from app.inputs.mixes import MixForm, can_hedge
 from app.style import box, button, text
 from household_planner.calendar import Calendar
 from household_planner.config import ConfigSet, MarketPriors, MemberConfig
+from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -223,6 +224,11 @@ class EditableForm(MixForm):
         """Return the value a field that no longer applies should hold."""
         if self._panel_of(path) is not None or self._mix_of(path) is not None:
             return value
+        owner = value_at(self.value, path[:-1])
+        if isinstance(owner, JobConfig):
+            for main, names in JOB_DEPENDENTS.items():
+                if path[-1] in names and getattr(owner, main) is None:
+                    return None
         return value_at(self._baseline, path)
 
     def _changed(self, value: Any) -> None:
@@ -380,40 +386,74 @@ def render(shell: Shell) -> None:
         "Describe the household as it is today. Use life events for what changes later.", "hp-muted"
     )
 
-    def update(setter: Callable[[ConfigSet, Any], ConfigSet], value: Any) -> None:
+    def update(value: Any) -> None:
         if state.config is None:
             return
-        state.config = setter(state.config, value)
+        state.config = _set_household(state.config, value)
         state.error = None
-        if setter is _set_market:
-            household._sync_growth()
-        else:
-            market._refresh_visibility()
+        household_form = next(form for form in reversed(FORMS[shell]) if form.key == "household")
+        market_form = next((form for form in reversed(FORMS[shell]) if form.key == "market"), None)
+        if market_form is not None:
+            market_form._refresh_visibility()
             multiplier = ("fixed_bills_cpi_multiplier",)
-            loaded = value_at(market._baseline, multiplier)
-            if not market._applies(multiplier) and value_at(market.value, multiplier) != loaded:
-                market.reset(multiplier)
-        advanced_count.set_text(_count_label(market.edit_count))
-        market_note.set_text(market_summary(state.config.market))
+            loaded = value_at(market_form._baseline, multiplier)
+            if (
+                not market_form._applies(multiplier)
+                and value_at(market_form.value, multiplier) != loaded
+            ):
+                market_form.reset(multiplier)
         for name, summary in setup_summaries(
             state.config.household.household, Calendar(state.period.start)
         ).items():
-            label = household._summary_labels.get(name)
+            label = household_form._summary_labels.get(name)
             if label is not None:
                 label.set_text(summary)
         _toggle(reset, state.edited)
         shell.refresh_banner()
 
-    household = EditableForm(
+    EditableForm(
         shell,
         "household",
         baseline.household.household,
         config.household.household,
         calendar,
-        partial(update, _set_household),
+        update,
         notes={"Estate charge": ESTATE_NOTE},
         summaries=setup_summaries(config.household.household, calendar),
     )
+    ui.run_javascript(KEEP_IN_PLACE)
+
+
+def render_market(shell: Shell) -> None:
+    """Draw Market assumptions after the simulation period."""
+    state = shell.state
+    config, baseline = state.config, state.baseline
+    if config is None or baseline is None or state.selected is not None:
+        return
+    calendar = Calendar(state.period.start)
+
+    def update(value: Any) -> None:
+        if state.config is None:
+            return
+        state.config = _set_market(state.config, value)
+        state.error = None
+        for form in FORMS.get(shell, []):
+            if form.key == "household":
+                form._sync_growth()
+        advanced_count.set_text(_count_label(market.edit_count))
+        market_note.set_text(market_summary(state.config.market))
+        reset = next(
+            (
+                element
+                for element in shell.inputs.descendants()
+                if "reset-all" in getattr(element, "_markers", ())
+            ),
+            None,
+        )
+        if reset is not None:
+            _toggle(reset, state.edited)
+        shell.refresh_banner()
+
     with box("hp-advanced", "details") as advanced:
         with text(ADVANCED, tag="summary"):
             market_note = text(market_summary(config.market), "hp-summary", "span")
@@ -426,8 +466,7 @@ def render(shell: Shell) -> None:
                 baseline.market,
                 config.market,
                 calendar,
-                partial(update, _set_market),
+                update,
             )
     advanced_count.set_text(_count_label(market.edit_count))
     _remember(shell, "advanced", advanced, False)
-    ui.run_javascript(KEEP_IN_PLACE)

@@ -241,6 +241,13 @@ def test_house_price_settings_render_only_when_set() -> None:
     _form(replace(HOUSEHOLD.mortgage, area="X00000001", property_type="flat"), present)
 
 
+def test_end_fields_are_not_marked_optional() -> None:
+    """Check that event and income-cap ends keep Until the end, without an optional mark."""
+    child = next(event for event in SCENARIOS[0].events if event.type == "child")
+    assert not field_def(child.timing, "end").optional
+    assert not field_def(child.config.income_caps[0], "end").optional
+
+
 def test_optional_job_fields_can_be_cleared_and_reveal_dependents() -> None:
     """Check that optional job fields store null and show their dependents once filled."""
     job = replace(_event("job"), bonus_target_pct=None, bonus_std=None, bonus_max_pct=None)
@@ -248,6 +255,7 @@ def test_optional_job_fields_can_be_cleared_and_reveal_dependents() -> None:
 
     def check(user: Any, form: Any) -> None:
         assert field_def(job, "bonus_target_pct").optional
+        assert field_def(job, "bonus_month_of_year").optional
         assert ("bonus_month_of_year",) in form._controls
         assert not form._controls[("bonus_month_of_year",)].element.visible
         _widget(user, "bonus_target_pct").set_value("5")

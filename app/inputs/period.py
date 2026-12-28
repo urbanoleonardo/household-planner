@@ -149,7 +149,7 @@ class _Controls:
                     text("Length", "hp-label")
                     self._length = text("", "hp-fixed").mark("period-length")
                 text(f"{NOTE} Shared by every scenario.", "hp-note")
-        _remember(shell, "period", details, True)
+        _remember(shell, "period", details, False)
         self._show()
 
     def _field(self, key: str) -> ui.element:

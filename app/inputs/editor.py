@@ -285,6 +285,7 @@ class _EventForm(EditableForm):
                     self._check(self._controls[other], loaded)
                     self._display(other, loaded)
             self._check(self._controls[path], value)
+            self.value = self._sync_dependents(path)
             self._refresh_visibility()
             self._changed(self.value)
             return

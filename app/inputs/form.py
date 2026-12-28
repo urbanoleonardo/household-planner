@@ -24,6 +24,7 @@ from app.inputs.fields import (
     field_def,
     field_names,
     is_visible,
+    job_dependent_required,
     limit_problem,
     readable,
 )
@@ -153,6 +154,7 @@ class Form:
         self._summaries = dict(summaries or {})
         self._summary_labels: dict[str, ui.label] = {}
         self._clears: dict[Path, ui.label] = {}
+        self._optional_marks: dict[Path, ui.label] = {}
         self._controls: dict[Path, _Control] = {}
         self._groups: dict[str, list[tuple[Path, FieldDef, str, str]]] = {}
         self._group_elements: dict[str, tuple[ui.element, list[_Control]]] = {}
@@ -249,7 +251,7 @@ class Form:
                 if unit not in QUIET_UNITS:
                     text(f" ({unit})", "hp-unit", "span")
                 if definition.optional:
-                    text(" optional", "hp-optional", "span")
+                    self._optional_marks[path] = text(" optional", "hp-optional", "span")
             widget = self._widget(path, definition, kind, value)
             widget.mark(".".join(map(str, path)))
             widget.props["aria-label"] = label if unit in QUIET_UNITS else f"{label} ({unit})"
@@ -533,6 +535,15 @@ class Form:
                 and widget.value
             ):
                 widget.set_value("")
+            required = False
+            try:
+                owner = _get(self.value, path[:-1]) if path[:-1] else self.value
+                required = job_dependent_required(owner, str(path[-1]))
+            except (AttributeError, IndexError, KeyError, TypeError):
+                required = False
+            mark = self._optional_marks.get(path)
+            if mark is not None:
+                mark.set_visibility(not required)
             clear = self._clears.get(path)
             if clear is not None:
-                clear.set_visibility(current is not None)
+                clear.set_visibility(current is not None and not required)

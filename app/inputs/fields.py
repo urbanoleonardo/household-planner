@@ -642,9 +642,21 @@ def field_def(owner: Any, name: str) -> FieldDef:
         known = _fallback(name, getattr(owner, name))
     if isinstance(owner, config.GrowthSetting) and name == "rate" and owner.mode == "linked":
         known = replace(known, label=MARGIN_LABEL)
+    if (type(owner), name) in END_FIELDS:
+        return known
     if not known.optional and _hint_allows_none(owner, name):
         known = replace(known, optional=True)
     return known
+
+
+def job_dependent_required(owner: Any, name: str) -> bool:
+    """Return whether a job dependent is required because its main field is filled."""
+    if not isinstance(owner, JobConfig):
+        return False
+    for main, dependents in DEPENDENTS.items():
+        if name in dependents:
+            return getattr(owner, main) is not None
+    return False
 
 
 _UNSHOWN = frozenset(

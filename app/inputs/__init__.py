@@ -77,12 +77,17 @@ def _household(shell: Shell) -> None:
     household.render(shell)
 
 
+def _market(shell: Shell) -> None:
+    if shell.state.selected is None and shared_tab(shell) == SETUP:
+        household.render_market(shell)
+
+
 def sections(shell: Shell) -> list[Callable[[Shell], None]]:
     """Return the input sections for the current selection and Shared setup tab."""
     if shell.state.selected is None:
         if shared_tab(shell) == EVENTS:
             return [scenarios.render, _tabs, _timeline]
-        return [scenarios.render, _tabs, _household, _period]
+        return [scenarios.render, _tabs, _household, _period, _market]
     return [scenarios.render, timeline.render, _period, household.render]
 
 
