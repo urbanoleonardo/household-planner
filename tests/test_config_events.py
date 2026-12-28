@@ -30,7 +30,6 @@ JOB = {
     "rsu_total_usd": 0.0,
     "rsu_vest_years": 4,
     "rsu_cliff_months": 12,
-    "usd_to_gbp": 0.8,
     "income_cap": {
         "enabled": True,
         "cap_gbp": 50000.0,

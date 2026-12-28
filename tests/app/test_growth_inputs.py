@@ -21,9 +21,11 @@ from app.inputs.fields import FLAT_WITH_GROWTH
 from app.inputs.household import FORMS
 from app.inputs.validation import check
 from app.layout import Shell
+from app.models.investments import investment_users
 from app.state import AppState
 from app.storage import Store
 from household_planner.config import ConfigSet, GrowthSetting
+from household_planner.events.job import _EMPTY
 
 CONFIG: ConfigSet = load_inputs()
 LIVING = "spending.living_growth"
@@ -373,5 +375,28 @@ def test_flat_salary_label_holds_when_the_editor_opens() -> None:
         assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
         _set(user, PAY, False)
         assert "no growth" in rules.options["flat_salary"]
+
+    _visit(state, visit)
+
+
+def test_job_with_empty_settings_opens_and_takes_growth() -> None:
+    """Check that a job whose optional settings are empty can be edited."""
+    household = CONFIG.household
+    first, *rest = household.scenarios
+    event = first.events[0]
+    empty = replace(event, config=replace(event.config, **dict.fromkeys(_EMPTY)))
+    scenarios = (replace(first, events=(empty, *first.events[1:])), *rest)
+    config = replace(CONFIG, household=replace(household, scenarios=scenarios))
+    state = _state(config)
+    assert not check(config, state.scenario_names, config)
+    assert not any(u.scope == first.name for u in investment_users(config, "usd_gbp"))
+
+    async def visit(user: User, shell: Shell) -> None:
+        _click(user, "event:primary_job")
+        _set(user, PAY, True)
+        assert _job(state).growth == GrowthSetting("fixed", 0.0)
+        _set(user, "config.pay_rules", "flat_salary")
+        _set(user, "config.pay_rules", "full")
+        assert _job(state).rsu_total_usd is None
 
     _visit(state, visit)

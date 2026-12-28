@@ -274,7 +274,7 @@ def test_default_mixes_and_rsus(config: ConfigSet) -> None:
     ]
     fx = investment_users(config, USD_GBP)
     assert fx[0].label == "ISA (100.00% of the account unhedged in US dollars)"
-    assert any(user.path == ("config", "usd_to_gbp") for user in fx)
+    assert any(user.path == ("config", "rsu_total_usd") for user in fx)
     assert investment_users(config, "cpi") == []
 
 

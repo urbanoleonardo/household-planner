@@ -80,7 +80,8 @@ mortgage:
 # run to the end. A month can also refer to another event: {event: id, milestone: name,
 # offset_months: 0}.
 shared_events:
-  # Partner's job. Every job has the same keys.
+  # Partner's job. Every job has the same keys. When growth, the bonus, or the RSU grant is
+  # null, the settings that depend on it may be null too.
   - id: partner_job
     type: job
     name: Partner
@@ -90,30 +91,28 @@ shared_events:
       member: partner
       # Annual base salary before tax.
       base_salary_gbp: 55000.0
-      # Expected annual salary growth and its spread.
+      # Expected annual salary growth and its spread. Use null for no growth or variation.
       salary_growth_mean: 0.025
       salary_growth_std: 0.015
-      # Expected annual bonus as a share of base salary, and its spread. Use 0.0 for no bonus.
+      # Expected annual bonus as a share of base salary, and its spread. Use null for no bonus.
       bonus_target_pct: 0.08
       bonus_std: 0.02
       # Largest possible bonus as a share of base salary.
       bonus_max_pct: 0.18
       # Month of each simulation year when the bonus is paid, from 0 to 11.
       bonus_month_of_year: 3
-      # Employee and employer pension contributions as shares of base salary.
+      # Employee and employer pension contributions as shares of base salary. Use null for none.
       employee_pension_pct: 0.03
       employer_pension_pct: 0.05
-      # Whether the employee contribution is paid through salary sacrifice.
+      # Whether the employee contribution is paid through salary sacrifice. null means false.
       salary_sacrifice: true
-      # Weeks of fully paid parental leave.
+      # Weeks of fully paid parental leave. Use null for none.
       paid_parental_leave_weeks: 26
-      # Total value of the RSU grant in US dollars. Use 0.0 for no RSUs.
+      # Total value of the RSU grant in US dollars. Use null for no RSUs.
       rsu_total_usd: 0.0
       # Years over which the RSUs vest, and months before the first vest.
       rsu_vest_years: 4
       rsu_cliff_months: 12
-      # Pounds per US dollar, used to convert RSU values.
-      usd_to_gbp: 0.8
       # Whether to pay extra into the pension to keep income at or below cap_gbp until end.
       # Use end: null to keep the cap for the whole job.
       income_cap: {enabled: false, cap_gbp: 0.0, end: null}
@@ -227,7 +226,6 @@ scenarios:
           rsu_total_usd: 30000.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          usd_to_gbp: 0.8
           income_cap:
             enabled: true
             cap_gbp: 70000.0
@@ -262,7 +260,6 @@ scenarios:
           rsu_total_usd: 30000.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          usd_to_gbp: 0.8
           income_cap:
             enabled: false
             cap_gbp: 70000.0
@@ -294,7 +291,6 @@ scenarios:
           rsu_total_usd: 0.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          usd_to_gbp: 0.8
           income_cap:
             enabled: true
             cap_gbp: 70000.0
@@ -326,7 +322,6 @@ scenarios:
           rsu_total_usd: 0.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          usd_to_gbp: 0.8
           income_cap:
             enabled: false
             cap_gbp: 70000.0

@@ -6,7 +6,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigError, load_market_priors
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    ConfigError,
+    MarketPriors,
+    load_market_priors,
+    load_value,
+)
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import (
@@ -18,6 +24,7 @@ from household_planner.events.base import (
     TimingReference,
 )
 from household_planner.events.job import (
+    DEPENDENTS,
     INCOME_CAP_ACTIVE,
     PARENTAL_LEAVE,
     IncomeCap,
@@ -50,7 +57,6 @@ OFFER_A = JobConfig(
     rsu_total_usd=30_000.0,
     rsu_vest_years=4,
     rsu_cliff_months=12,
-    usd_to_gbp=0.80,
     income_cap=IncomeCap(True, 70_000.0, 72),
     pay_rules="full",
     bonus_net_share=0.0,
@@ -72,11 +78,14 @@ def _job(event_id: str, config: JobConfig, start: int = 0, end: int | None = Non
 
 
 def _run(
-    *events: EventConfig, months: int = HORIZON, leave_from: int | None = None
+    *events: EventConfig,
+    months: int = HORIZON,
+    leave_from: int | None = None,
+    priors: MarketPriors = PRIORS,
 ) -> list[Ledger]:
     """Run job events and return each month's ledger."""
     view = resolve_scenario(events, HORIZON, "Example", ("primary", "partner"), REGISTRY)
-    run = SimpleNamespace(priors=PRIORS, draws=DrawSource(1, N_PATHS), jurisdiction=UK)
+    run = SimpleNamespace(priors=priors, draws=DrawSource(1, N_PATHS), jurisdiction=UK)
     timeline = Timeline(RunContext(view, N_PATHS, run), REGISTRY)
     ledgers = []
     for month in range(months):
@@ -205,3 +214,98 @@ def test_invalid_jobs_are_rejected(config: JobConfig, message: str) -> None:
     """Check that invalid pay rules and cap ends are rejected."""
     with pytest.raises(ConfigError, match=message):
         _run(_job("job", config), months=1)
+
+
+EMPTY = {
+    name: None
+    for name in (
+        "salary_growth_mean",
+        "salary_growth_std",
+        "bonus_target_pct",
+        "bonus_std",
+        "bonus_max_pct",
+        "bonus_month_of_year",
+        "employee_pension_pct",
+        "employer_pension_pct",
+        "salary_sacrifice",
+        "paid_parental_leave_weeks",
+        "rsu_total_usd",
+        "rsu_vest_years",
+        "rsu_cliff_months",
+    )
+}
+
+
+@pytest.mark.parametrize("pay_rules", ["full", "flat_salary"])
+def test_empty_settings_mean_none(pay_rules: str) -> None:
+    """Check that a job with every optional setting empty pays only its base salary."""
+    config = dataclasses.replace(OFFER_A, **EMPTY, income_cap=NO_CAP, pay_rules=pay_rules)
+    ledgers = _run(_job("primary_job", config), months=26, leave_from=20)
+    net, _ = UK.net_pay(np.full(N_PATHS, 90_000.0), 0.0, 0.0, False)
+
+    for month in (0, 3, 12, 19):
+        np.testing.assert_allclose(_income(ledgers[month]), net / 12.0)
+        pension = channel_total(ledgers[month].pension_contribution, "primary")
+        np.testing.assert_array_equal(pension, np.zeros(N_PATHS))
+    np.testing.assert_array_equal(_income(ledgers[20]), np.full(N_PATHS, 750.0))
+
+
+def test_empty_growth_drops_its_variation() -> None:
+    """Check that empty salary growth ignores a leftover variation."""
+    config = dataclasses.replace(
+        OFFER_A,
+        salary_growth_mean=None,
+        rsu_total_usd=None,
+        bonus_target_pct=None,
+        income_cap=NO_CAP,
+    )
+    ledgers = _run(_job("primary_job", config), months=25)
+
+    np.testing.assert_array_equal(_income(ledgers[24]), _income(ledgers[0]))
+
+
+def test_empty_salary_sacrifice_is_off() -> None:
+    """Check that empty salary sacrifice pays like salary sacrifice turned off."""
+    empty = _run(_job("job", dataclasses.replace(OFFER_A, salary_sacrifice=None)), months=1)
+    off = _run(_job("job", dataclasses.replace(OFFER_A, salary_sacrifice=False)), months=1)
+
+    np.testing.assert_array_equal(_income(empty[0]), _income(off[0]))
+
+
+def test_empty_settings_load_as_null() -> None:
+    """Check that empty job settings load from null values."""
+    raw = dataclasses.asdict(dataclasses.replace(OFFER_A, **EMPTY, income_cap=NO_CAP))
+
+    loaded = load_value(JobConfig, raw, "config", "household", "Example")
+
+    assert loaded == dataclasses.replace(OFFER_A, **EMPTY, income_cap=NO_CAP)
+
+
+@pytest.mark.parametrize("name", [name for names in DEPENDENTS.values() for name in names])
+def test_dependents_are_required_with_their_main_setting(name: str) -> None:
+    """Check that a dependent setting cannot be empty once its main setting is filled."""
+    with pytest.raises(ConfigError, match=f"config.{name}"):
+        _run(_job("job", dataclasses.replace(OFFER_A, **{name: None})), months=1)
+
+
+def test_largest_bonus_limits_an_unvaried_bonus() -> None:
+    """Check that the largest bonus still caps a bonus without variation."""
+    config = dataclasses.replace(FLAT, bonus_target_pct=0.2, bonus_max_pct=0.1)
+    config = dataclasses.replace(config, bonus_variation=False)
+    ledgers = _run(_job("partner_job", config), months=4)
+    net, _ = UK.net_pay(np.full(N_PATHS, 90_000.0), 0.04, 0.0, True)
+
+    np.testing.assert_allclose(_income(ledgers[3], "partner"), net / 12.0 + 90_000.0 * 0.1 * 0.6)
+
+
+def test_rsus_use_the_market_exchange_rate() -> None:
+    """Check that RSUs convert at the market assumptions' exchange rate."""
+    config = dataclasses.replace(OFFER_A, bonus_target_pct=None, income_cap=NO_CAP)
+    event = _job("primary_job", config)
+    base = _run(event, months=13)
+    doubled = _run(event, months=13, priors=dataclasses.replace(PRIORS, usd_to_gbp=1.6))
+    plain = _run(_job("primary_job", dataclasses.replace(config, rsu_total_usd=None)), months=13)
+
+    rsu = _income(base[12]) - _income(plain[12])
+    assert np.all(rsu > 0)
+    np.testing.assert_allclose(_income(doubled[12]) - _income(plain[12]), 2 * rsu)

@@ -105,11 +105,14 @@ DRIVERS: Mapping[str, Driver] = {"cpi": Driver("CPI", "CPI inflation", _cpi)}
 
 
 def _pay_rate(job: JobConfig) -> float:
-    return round(job.salary_growth_mean, 4) if job.pay_rules == "full" else 0.0
+    if job.pay_rules != "full" or job.salary_growth_mean is None:
+        return 0.0
+    return round(job.salary_growth_mean, 4)
 
 
 def _pay_variation(job: JobConfig) -> float:
-    return round(job.salary_growth_std, 4) if job.salary_growth_std > 0 else 0.01
+    std = job.salary_growth_std or 0.0
+    return round(std, 4) if std > 0 else 0.01
 
 
 def _living_variation(spending: SpendingConfig) -> float:
