@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from household_planner import investment_model, investments, macro
+from household_planner import engine, investment_model, investments, macro
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
     BOND_INDEX,
@@ -29,6 +29,7 @@ from household_planner.events.job import IncomeCap, JobInstance
 from household_planner.events.scenario import load_scenarios
 from household_planner.events.timeline import resolve_scenario
 from household_planner.fits import DataSource, FitError, SavedFit
+from household_planner.house_prices import DEFAULT_AREA, DEFAULT_PROPERTY_TYPE, driver_id
 from household_planner.investments import (
     BOND_AR1,
     BOND_WALK,
@@ -42,8 +43,9 @@ from household_planner.investments import (
     InvestmentMonth,
     InvestmentProcess,
 )
-from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage
+from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, channel_total
 from household_planner.macro import Macro
+from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 from household_planner.settlement import settle
 
 HOUSEHOLD_PATH = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
@@ -439,6 +441,82 @@ def test_engine_uses_investment_fits_and_mixes() -> None:
     assert fitted != fixed
     assert run_10y_sim(mixed, PRIORS, n_paths=20, months=24, fits=_steady()) != fitted
     assert run_10y_sim(mixed, PRIORS, n_paths=20, months=24) == fixed
+
+
+def _yearly(driver: str, mean: float, state: str | None = None, **extra: Any) -> SavedFit:
+    """Return a yearly fit that holds `mean` every year."""
+    return _fit(
+        driver,
+        macro.YEARLY_AR1,
+        {state or driver: mean},
+        mean=mean,
+        persistence=0.0,
+        shock_scale=0.0,
+        **extra,
+    )
+
+
+def test_engine_runs_every_fitted_process_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that inflation, investments, house prices, and rates all apply in one run."""
+    fits = _steady() | {
+        driver: _yearly(driver, 0.03 if driver == macro.CPI else 0.0)
+        for driver in macro.InflationProcess.drivers
+    }
+    fits |= {
+        fit.driver: fit
+        for fit in (
+            _yearly(driver_id(DEFAULT_AREA, DEFAULT_PROPERTY_TYPE), 0.05, "real_growth"),
+            _yearly(BANK_RATE, 0.04),
+            _yearly(MORTGAGE_SPREAD, 0.01),
+            _yearly(LTV_PREMIUM, 0.0, profile=np.zeros((1, 5))),
+            _yearly(SAVINGS_SPREAD, 0.015),
+        )
+    }
+    isa_returns: list[np.ndarray] = []
+    isa_return = Macro.isa_return
+
+    def recorded_isa(self: Macro) -> np.ndarray:
+        isa_returns.append(isa_return(self))
+        return isa_returns[-1]
+
+    seen: list[dict[str, Any]] = []
+    original = engine.settle
+
+    def recording(state: HouseholdState, ledger: Ledger, month: int, *args: Any) -> None:
+        run, cash_rate = args[-2:]
+        before = state.pensions["partner"].copy()
+        added = channel_total(ledger.pension_contribution, "partner")
+        original(state, ledger, month, *args)
+        seen.append(
+            {
+                "processes": set(run.processes),
+                "cpi": args[0],
+                "home": np.copy(state.home_value),
+                "cash": cash_rate,
+                "loan": state.mortgage.rate,
+                "before": before,
+                "added": added,
+                "after": state.pensions["partner"].copy(),
+            }
+        )
+
+    monkeypatch.setattr(Macro, "isa_return", recorded_isa)
+    monkeypatch.setattr(engine, "settle", recording)
+    result = run_10y_sim(SCENARIO, PRIORS, n_paths=8, months=25, fits=fits)
+
+    assert np.isfinite(result.y10_p50)
+    assert seen[0]["processes"] == {process.name for process in macro.FITTED_PROCESSES}
+    start = SCENARIO.household.mortgage.purchase_price_gbp
+    equity = np.expm1(0.05 / 12)
+    pension = 0.7 * equity + 0.3 * 0.04 / 12
+    for month, row in enumerate(seen):
+        years = (month + 1) / 12
+        np.testing.assert_allclose(row["cpi"], 1.03**years)
+        np.testing.assert_allclose(row["home"], start * (1.03 * 1.05) ** years)
+        np.testing.assert_allclose(row["cash"], 1.025 ** (1 / 12) - 1)
+        np.testing.assert_allclose(isa_returns[month], equity)
+        np.testing.assert_allclose(row["after"], row["before"] * (1 + pension) + row["added"])
+    np.testing.assert_allclose(seen[24]["loan"], 0.05)
 
 
 def test_mixes_round_trip() -> None:
