@@ -77,5 +77,9 @@ def licence_of(source: DataSource) -> Licence:
 
 @cache
 def _examples() -> frozenset[str]:
-    path = EXAMPLE_FOLDER / FITS_FOLDER / "history.yaml"
-    return frozenset(yaml.safe_load(path.read_text(encoding="utf-8")))
+    folder = EXAMPLE_FOLDER / FITS_FOLDER
+    return frozenset(
+        source
+        for path in folder.glob("*history.yaml")
+        for source in yaml.safe_load(path.read_text(encoding="utf-8"))
+    )

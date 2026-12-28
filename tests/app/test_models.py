@@ -203,7 +203,7 @@ def test_futures_source_can_be_replaced() -> None:
 def test_catalog(config: ConfigSet) -> None:
     """Check the drivers on the Overview and their fixed assumptions."""
     drivers = catalog.drivers()
-    assert len(drivers) == 9
+    assert len(drivers) == 10
     assert catalog.tab_of("rpi") is catalog.TABS[0] and catalog.tab_of("equity") is None
     fixed = {driver.id: driver.fixed(config) for driver in drivers}
     assert fixed["cpi"] is not None and fixed["rpi"] is not None
@@ -335,7 +335,7 @@ def test_inflation_tab(config: ConfigSet, folder: Path) -> None:
 
     async def check(user: User, shell: Shell) -> None:
         user.find(marker="pane:models").click()
-        await user.should_see("2 of 9 drivers are fitted to data.", retries=100)
+        await user.should_see("2 of 10 drivers are fitted to data.", retries=100)
         assert shell.models.period() == shell.state.period
         user.find(marker="tab:inflation").click()
         await user.should_see("Long-run average")
@@ -361,7 +361,7 @@ def test_unreadable_fit_can_be_retried(config: ConfigSet, folder: Path) -> None:
         await user.should_see("Could not read the saved models.", retries=100)
         _save(folder)
         user.find(marker="models-retry").click()
-        await user.should_see("2 of 9 drivers are fitted to data.", retries=100)
+        await user.should_see("2 of 10 drivers are fitted to data.", retries=100)
 
     _visit(config, check, folder)
 
@@ -453,7 +453,7 @@ def test_older_load_is_ignored(config: ConfigSet, folder: Path) -> None:
 
     async def check(user: User, shell: Shell) -> None:
         shell.show("models")
-        await user.should_see("2 of 9 drivers are fitted to data.", retries=100)
+        await user.should_see("2 of 10 drivers are fitted to data.", retries=100)
         area = shell.models
         pages = area.pages
         await area._load(FuturesRequest({}, PERIOD, 5, 1), shell.state.fits)
@@ -481,12 +481,11 @@ def test_growth_setting_shows_one_link(config: ConfigSet, folder: Path) -> None:
 
 
 def test_overview_shows_each_engine_driver_once() -> None:
-    """Check that the engine's other saved fits mark their Overview drivers as fitted."""
-    base = _fits()[CPI]
-    fits = {name: replace(base, driver=name) for name in catalog.FIT_GROUPS}
+    """Check that the saved fits of every engine process mark their Overview drivers as fitted."""
+    fits = example_fits(PERIOD.start)
     tabs = catalog.tabs(fits)
     ids = [driver.id for driver in catalog.drivers(tabs)]
-    assert ids == [driver.id for driver in catalog.drivers()]
+    assert tabs == catalog.TABS and ids == [driver.id for driver in catalog.drivers()]
     pages = catalog.read_pages(FuturesRequest(fits, PERIOD, 5, 1), EngineFutures())
-    assert set(pages) == {driver.id for driver in catalog.PLANNED}
+    assert set(pages) == set(ids)
     assert all(page.note == "" for page in pages.values())

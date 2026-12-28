@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import replace
 
 from app.fits import driver_label, supports
@@ -14,64 +14,32 @@ from app.models.driver import (
     FuturesRequest,
     FuturesSource,
     Parameter,
-    Range,
     number,
     sources,
     weakest,
 )
 from app.models.inflation import INFLATION
+from app.models.investments import INVESTMENTS
 from app.models.rates_housing import RATES_HOUSING
-from household_planner.config import BOND_INDEX, EQUITY_INDICES, ConfigSet
 from household_planner.fits import SavedFit
 from household_planner.house_prices import HousePriceProcess
-from household_planner.investments import EQUITY_CORRELATION, USD_GBP
 
-TABS: tuple[DriverTab, ...] = (INFLATION, RATES_HOUSING)
+TABS: tuple[DriverTab, ...] = (INFLATION, INVESTMENTS, RATES_HOUSING)
 """The driver tabs after Overview. A later phase adds its tab here."""
-
-
-def _planned(
-    driver_id: str, name: str, source: str, fixed: Callable[[ConfigSet], Range | None]
-) -> Driver:
-    return Driver(driver_id, name, name, name.lower(), source, "", fixed)
-
-
-PLANNED: tuple[Driver, ...] = (
-    _planned(
-        "equity",
-        "Equity returns",
-        "Total-return history of the chosen index",
-        lambda c: Range(c.market.isa_return_mean),
-    ),
-    _planned("bonds", "Bond returns", "Bank of England gilt yields", lambda c: None),
-    _planned("fx", "Exchange rate", "Bank of England USD/GBP spot rate (XUDLUSS)", lambda c: None),
-)
-"""Drivers whose Models tab arrives in a later phase."""
 
 
 OTHER = "other"
 NOT_RUN = "The simulation cannot use this saved fit, so it still uses its fixed assumption."
 
 
-FIT_GROUPS: dict[str, str] = {
-    **dict.fromkeys((*EQUITY_INDICES, EQUITY_CORRELATION), "equity"),
-    BOND_INDEX: "bonds",
-    USD_GBP: "fx",
-}
-"""The Overview driver that each saved fit of the engine's other processes belongs to."""
-
-
 def _group(name: str) -> str:
     if name.startswith(HousePriceProcess.driver_prefix):
         return "housing"
-    return FIT_GROUPS.get(name, name)
+    return name
 
 
 def _other_driver(driver_id: str) -> Driver:
-    planned = next((d for d in PLANNED if d.id == driver_id), None)
     plain = "This page shows the data, parameters, and checks stored in this saved fit."
-    if planned is not None:
-        return replace(planned, plain=plain)
     name = driver_label(driver_id)
     return Driver(driver_id, name, name, name.lower(), "", plain, lambda c: None)
 
@@ -127,9 +95,8 @@ def read_pages(request: FuturesRequest, futures: FuturesSource) -> dict[str, Fit
 def drivers(shown: tuple[DriverTab, ...] = TABS) -> tuple[Driver, ...]:
     """Return every driver on the Overview."""
     listed = tuple(driver for tab in shown if tab.id != OTHER for driver in tab.drivers)
-    others = {driver.id: driver for tab in shown if tab.id == OTHER for driver in tab.drivers}
-    planned = tuple(others.pop(driver.id, driver) for driver in PLANNED)
-    return (*listed, *planned, *others.values())
+    others = tuple(driver for tab in shown if tab.id == OTHER for driver in tab.drivers)
+    return (*listed, *others)
 
 
 def tab_of(driver_id: str, shown: tuple[DriverTab, ...] = TABS) -> DriverTab | None:

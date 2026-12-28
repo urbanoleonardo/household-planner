@@ -1,0 +1,21 @@
+{
+  "format_version": 1,
+  "driver": "usd_gbp",
+  "model": "random_walk_no_trend",
+  "data": [
+    {"source": "Synthetic USD/GBP rate", "start": "2010-01", "end": "2029-12", "release_date": "2030-01-15", "version": "synthetic-1", "observations": 240}
+  ],
+  "seed": 2026,
+  "diagnostics": null,
+  "draws": {
+    "mean": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "shock_scale": [0.0906, 0.0873, 0.0911, 0.094, 0.0963, 0.0902, 0.0839, 0.0881, 0.0907, 0.0911]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {"name": "Spread", "status": "pass", "detail": "Synthetic example check.", "value": null, "threshold": null},
+    {"name": "Backtest against the historical distribution", "status": "pass", "detail": "Synthetic example check.", "value": null, "threshold": null},
+    {"name": "Largest monthly move", "status": "warn", "detail": "Synthetic example warning. Accepted limit: normal shocks understate extreme months.", "value": null, "threshold": null}
+  ],
+  "initial_state": {"usd_to_gbp": 0.78}
+}

@@ -1,0 +1,250 @@
+"""Tests for the Investments tab on synthetic saved fits."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("nicegui")
+
+from nicegui.testing.user import User
+from nicegui.testing.user_simulation import user_simulation
+
+from app import adapter
+from app.fits import FITS_FOLDER
+from app.layout import Shell
+from app.models import catalog, charts
+from app.models.driver import Futures, FuturesRequest
+from app.models.inflation import EXAMPLE_NOTE, EngineFutures
+from app.models.investments import (
+    DRIVERS,
+    INVESTMENTS,
+    NOTE,
+    InvestmentFutures,
+    read_investments,
+)
+from app.models.licences import SYNTHETIC, licence_of
+from app.models.saved import example_fits
+from app.state import AppState
+from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
+from household_planner.config import BOND_INDEX, ConfigSet
+from household_planner.draws import DrawSource
+from household_planner.fits import DataSource, FitError, SavedFit, ValidationResult, write_fit
+from household_planner.investment_model import Series
+from household_planner.investments import (
+    BOND_WALK,
+    EQUITY_CORRELATION,
+    EQUITY_FAT,
+    USD_GBP,
+    InvestmentProcess,
+)
+
+PERIOD = SimulationPeriod(CalendarMonth(2030, 1), 120)
+US, WORLD = "equity_us_large_cap", "equity_developed"
+SECTIONS = (
+    "In plain words",
+    "Data",
+    "History and fit",
+    "Simulated futures",
+    "Fitted parameters",
+    "Checks",
+    "Used by",
+)
+
+
+@pytest.fixture(scope="module")
+def config() -> ConfigSet:
+    """Return the synthetic example inputs."""
+    return adapter.load_inputs()
+
+
+@pytest.fixture(scope="module")
+def fits() -> dict[str, SavedFit]:
+    """Return the synthetic example investment fits."""
+    found = example_fits(PERIOD.start)
+    return {name: found[name] for name in InvestmentProcess.drivers}
+
+
+def _with(fit: SavedFit, **draws: np.ndarray) -> SavedFit:
+    return replace(fit, draws=dict(fit.draws) | draws)
+
+
+def test_pages_read_saved_fits(fits: dict[str, SavedFit]) -> None:
+    """Check that every investment page has its contents from the saved fits."""
+    pages = read_investments(FuturesRequest(fits, PERIOD, 50, 1), EngineFutures())
+    assert set(pages) == {WORLD, US, BOND_INDEX, USD_GBP}
+    for fitted in pages.values():
+        assert fitted.history is not None and fitted.futures is not None
+        assert fitted.history.years == tuple(range(2010, 2030))
+        assert fitted.checks and fitted.parameters and fitted.observations == "monthly readings"
+        assert fitted.futures.note.startswith(NOTE)
+        assert all(licence_of(source).attribution == SYNTHETIC for source in fitted.data)
+    labels = [p.label for p in pages[WORLD].parameters]
+    assert "Correlation with US large-cap equity (-1 to 1)" in labels
+    assert "Correlation between equity indices" in [c.name for c in pages[US].checks]
+    assert "£0.78 per US dollar" in pages[USD_GBP].futures.note
+
+
+def test_futures_match_the_engine_process(fits: dict[str, SavedFit]) -> None:
+    """Check that the futures are the yearly returns of the engine's investment process."""
+    period = SimulationPeriod(CalendarMonth(2029, 6), 18)
+    request = FuturesRequest(fits, period, 40, 5)
+    futures = InvestmentFutures()(US, request)
+    assert futures is not None
+    assert futures.months == (CalendarMonth(2029, 6), CalendarMonth(2030, 6))
+    assert "partial year" in futures.note
+
+    draws = DrawSource(5, 40)
+    process = InvestmentProcess(fits, draws, Calendar(period.start))
+    logs = []
+    for month in range(18):
+        draws.set_month(month)
+        logs.append(np.log1p(process.step(month).returns[US]))
+    logs = np.array(logs)
+    first = np.expm1(logs[:12].sum(axis=0))
+    rest = np.expm1(2 * logs[12:].sum(axis=0))
+    np.testing.assert_allclose(futures.bands[2], [np.median(first), np.median(rest)])
+    overall = np.expm1(logs.sum(axis=0) * 12 / 18)
+    assert futures.overall.typical == pytest.approx(np.median(overall))
+    assert InvestmentFutures()("cpi", request) is None
+
+
+def test_futures_sources(fits: dict[str, SavedFit]) -> None:
+    """Check the example note and that a replacement source is used as given."""
+    request = FuturesRequest(fits, SimulationPeriod(PERIOD.start, 12), 10, 1)
+    example = read_investments(request, EngineFutures(EXAMPLE_NOTE))[WORLD].futures
+    assert example is not None and example.note == EXAMPLE_NOTE
+    calls: list[str] = []
+
+    def source(driver: str, request: FuturesRequest) -> Futures | None:
+        calls.append(driver)
+        return None
+
+    pages = read_investments(request, source)
+    assert calls == [driver.id for driver in DRIVERS] and pages[US].futures is None
+
+
+def test_missing_or_incomplete_fits(fits: dict[str, SavedFit]) -> None:
+    """Check that no fits leave the drivers unfitted and incomplete ones fail."""
+    request = FuturesRequest({}, PERIOD, 10, 1)
+    assert read_investments(request, EngineFutures()) == {}
+    with pytest.raises(FitError, match="also needs"):
+        read_investments(replace(request, fits={US: fits[US]}), EngineFutures())
+
+
+def test_other_models_and_correlation_order(fits: dict[str, SavedFit]) -> None:
+    """Check fat-tailed and random-walk fits and a reordered correlation matrix."""
+    correlation = fits[EQUITY_CORRELATION]
+    check = ValidationResult(
+        "Correlation with developed",
+        "pass",
+        "us_large_cap and developed: simulated 0.85.",
+        None,
+        None,
+    )
+    us = replace(_with(fits[US], tail_df=np.full(fits[US].draw_count, 6.0)), model=EQUITY_FAT)
+    bond = fits[BOND_INDEX]
+    walk = replace(_with(bond, persistence=np.ones(bond.draw_count)), model=BOND_WALK)
+    changed = fits | {
+        US: us,
+        BOND_INDEX: walk,
+        EQUITY_CORRELATION: replace(correlation, data=correlation.data[::-1], validation=(check,)),
+    }
+    pages = read_investments(FuturesRequest(changed, PERIOD, 5, 1), lambda d, r: None)
+    assert any(p.label.startswith("Tail shape") for p in pages[US].parameters)
+    assert not any("Carry-over" in p.label for p in pages[BOND_INDEX].parameters)
+    shown = pages[WORLD].checks[-1]
+    assert shown.name == "Correlation with Developed-market equity"
+    assert shown.detail.startswith("US large-cap equity and Developed-market equity:")
+
+
+def test_bond_history_from_stored_yields(fits: dict[str, SavedFit]) -> None:
+    """Check that stored gilt yields give the bond history of a matching fit."""
+    months = tuple(f"{2020 + i // 12}-{i % 12 + 1:02d}" for i in range(37))
+    gilt = Series(months, np.full(37, 0.06), "Gilt", date(2023, 2, 1), "v1")
+    source = DataSource(
+        "Gilt", CalendarMonth(2020, 2), CalendarMonth(2023, 1), date(2023, 2, 1), "v1", 36
+    )
+    bond = replace(fits[BOND_INDEX], data=(source,))
+    request = FuturesRequest(fits | {BOND_INDEX: bond}, PERIOD, 5, 1)
+    history = read_investments(request, lambda d, r: None, gilt)[BOND_INDEX].history
+    assert history is not None and history.years == (2021, 2022, 2023)
+    np.testing.assert_allclose(history.observed, 1.005**12 - 1)
+
+    other = replace(gilt, version="v2")
+    assert read_investments(request, lambda d, r: None, other)[BOND_INDEX].history is None
+
+
+def test_catalog_and_charts(config: ConfigSet, fits: dict[str, SavedFit]) -> None:
+    """Check that the drivers replace the planned ones and mark the low end as pessimistic."""
+    ids = [driver.id for driver in catalog.drivers()]
+    assert not {"equity", "bonds", "fx"} & set(ids)
+    assert catalog.tabs(fits) == catalog.TABS
+    futures = InvestmentFutures()(USD_GBP, FuturesRequest(fits, PERIOD, 10, 1))
+    assert futures is not None
+    for driver in DRIVERS:
+        assert catalog.tab_of(driver.id) is INVESTMENTS
+        assert charts.ends(driver) == (0, 4)
+        axes = charts.futures_chart(driver, futures, 3.4, PERIOD).axes[0]
+        assert driver.unit in axes.get_ylabel()
+    fixed = {driver.id: driver.fixed(config) for driver in DRIVERS}
+    assert fixed[WORLD] is not None and fixed[WORLD].typical == config.market.isa_return_mean
+    assert fixed[BOND_INDEX] is None and fixed[USD_GBP] is not None
+
+
+def _visit(
+    config: ConfigSet, check: Callable[[User, Shell], Awaitable[None]], folder: Path
+) -> None:
+    shells: list[Shell] = []
+
+    async def visit() -> None:
+        state = AppState(config, "Baseline example", n_paths=100, config_folder=folder)
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
+            await user.open("/")
+            await check(user, shells[-1])
+
+    asyncio.run(visit())
+
+
+def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path: Path) -> None:
+    """Check the fitted Overview and each investment page."""
+    for name, fit in fits.items():
+        write_fit(fit, tmp_path / FITS_FOLDER / f"{name}.json")
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.show("models")
+        await user.should_see("4 of 10 drivers are fitted to data.", retries=100)
+        user.find(marker=f"card:{BOND_INDEX}").click()
+        await user.should_see("Long-run gilt yield", retries=100)
+        for driver in DRIVERS:
+            user.find(marker=f"driver:{driver.id}").click()
+            for section in SECTIONS:
+                user.find(marker=f"section:{section}")
+            await user.should_see("Pessimistic is the 10th percentile")
+            await user.should_see("Based on 100 simulated futures.")
+        user.find(marker=f"driver:{US}").click()
+        await user.should_see("No inputs follow US large-cap equity.")
+        shell.state.n_paths = 50
+        shell.models.refresh()
+        await user.should_see("Based on 50 simulated futures.", retries=100)
+
+    _visit(config, check, tmp_path)
+
+
+def test_investments_without_fits(config: ConfigSet, tmp_path: Path) -> None:
+    """Check that investment drivers without saved fits use fixed values."""
+    (tmp_path / FITS_FOLDER).mkdir()
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.show("models")
+        await user.should_see("No saved models yet", retries=100)
+        user.find(marker="tab:investments").click()
+        await user.should_see("This driver uses fixed values.")
+        user.find("View synthetic example").click()
+        await user.should_see(EXAMPLE_NOTE, retries=100)
+
+    _visit(config, check, tmp_path)
