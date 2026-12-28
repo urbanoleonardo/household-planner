@@ -165,7 +165,7 @@ def test_job_and_housing_draws_ignore_event_ids(record: Any) -> None:
     renamed = dataclasses.replace(
         scenario,
         events=tuple(
-            dataclasses.replace(e, id=f"new_{e.id}") if e.type in ("job", "housing") else e
+            dataclasses.replace(e, id=f"new_{e.id}") if e.type in ("job", "new_home") else e
             for e in scenario.events
         ),
     )

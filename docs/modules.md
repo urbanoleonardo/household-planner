@@ -225,7 +225,7 @@ different configs.
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
 | `src/household_planner/events/job.py` | Pay, bonuses, RSUs, pensions, and the income cap |
 | `src/household_planner/events/child.py` | Parental leave, childcare, and child savings |
-| `src/household_planner/events/housing.py` | Home value, remortgaging, and the house budget |
+| `src/household_planner/events/housing.py` | Current-home remortgaging and the New home budget |
 
 ## Country rules and mortgages
 

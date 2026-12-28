@@ -22,7 +22,7 @@ from app.results import charts
 from app.state import AppState
 from app.storage import results_csv
 from household_planner.calendar import CalendarMonth, SimulationPeriod
-from household_planner.config import ConfigSet
+from household_planner.config import ConfigSet, Override
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 
 
@@ -45,13 +45,16 @@ def _shortened(
     """Return a run as if it had stopped after `months`, emptying later housing outputs."""
     scenario = next(s for s in resolve_scenarios(config.household) if s.name == run.name)
     view = ResolvedScenario.view
-    housing = next(e for e in view(scenario, 120).events if e.type == "housing")
-    start = housing.timing.start
-    remortgage = start + housing.config.remortgage.offset_months
-    offsets = housing.config.goal.report_offsets_months
-    when = {"ltv_within_threshold_pct": remortgage, "remortgage_payment_p50": remortgage}
-    checks = (start + offset for offset in offsets)
-    when |= dict(zip(("home_budget_1", "home_budget_2", "home_budget_3"), checks, strict=True))
+    housing = next(e for e in view(scenario, 120).events if e.type == "new_home")
+    remortgage = scenario.household.mortgage.remortgage
+    when = {}
+    if remortgage is not None:
+        when = {
+            "ltv_within_threshold_pct": remortgage.fixed_until,
+            "remortgage_payment_p50": remortgage.fixed_until,
+        }
+    checks = tuple(sorted((*housing.config.earlier_checks, housing.timing.start)))
+    when |= dict(zip(("home_budget_1", "home_budget_2", "home_budget_3"), checks, strict=False))
     result = replace(
         run.result,
         monthly=None,
@@ -149,17 +152,25 @@ def test_budget_checks_without_remortgage(
     events = tuple(
         replace(
             e,
-            config=replace(
-                e.config,
-                remortgage=replace(e.config.remortgage, offset_months=110),
-                goal=replace(e.config.goal, report_offsets_months=(12, 24, 36)),
-            ),
+            timing=replace(e.timing, start=36),
+            config=replace(e.config, earlier_checks=(12, 24)),
         )
-        if e.type == "housing"
+        if e.type == "new_home"
         else e
         for e in household.shared_events
     )
-    moved = replace(config, household=replace(household, shared_events=events))
+    remortgage = household.household.mortgage.remortgage
+    mortgage = household.household.mortgage
+    if remortgage is not None:
+        mortgage = replace(mortgage, remortgage=replace(remortgage, fixed_until=110))
+    moved = replace(
+        config,
+        household=replace(
+            household,
+            shared_events=events,
+            household=replace(household.household, mortgage=mortgage),
+        ),
+    )
     short = tuple(_shortened(moved, run, 30, monkeypatch) for run in runs)
 
     async def check(user: User, shell: Shell) -> None:
@@ -196,7 +207,11 @@ def test_missing_housing_keeps_its_message(
 ) -> None:
     """Check that a scenario without housing is told apart from one after the end."""
     household = config.household
-    bare = replace(household.scenarios[1], remove_events=("home",))
+    bare = replace(
+        household.scenarios[1],
+        remove_events=("home",),
+        overrides=(*household.scenarios[1].overrides, Override("mortgage.remortgage", None)),
+    )
     mixed = replace(config, household=replace(household, scenarios=(bare,)))
     (without,) = run_scenarios(mixed, n_paths=5)
     without = replace(without, result=replace(without.result, monthly=None))

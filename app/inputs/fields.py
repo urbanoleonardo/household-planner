@@ -10,7 +10,7 @@ from typing import Any, cast
 from household_planner import config
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
-from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
+from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 from household_planner.jurisdictions import COUNTRY_NAMES
 
@@ -271,6 +271,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
                     "flat": "Flat",
                 },
             ),
+            "remortgage": _section("Remortgage"),
         }
     },
     config.EmergencyFundConfig: {
@@ -461,16 +462,12 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "unpaid_monthly_pay_gbp": _monthly("Take-home pay after fully paid leave"),
         }
     },
-    HousingConfig: {
-        "Remortgage": {"remortgage": _section("Remortgage")},
-        "Future home budget": {"goal": _section("Future home budget")},
-    },
-    RemortgageConfig: {
+    config.RemortgageConfig: {
         "": {
-            "offset_months": _offset("First remortgage"),
+            "fixed_until": _month("Current fixed rate ends"),
             "ltv_pot_monthly_gbp": _monthly("Monthly saving toward the remortgage paydown"),
             "target_ltv": _share("Target loan-to-value", "% of home value"),
-            "interval_months": _count("Refinance every", above=0),
+            "interval_months": _count("Later fixed rates last", above=0),
             "ltv_mode": _choice(
                 "Lump-sum paydown",
                 {
@@ -483,13 +480,13 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             ),
         }
     },
-    HousingGoalConfig: {
+    NewHomeConfig: {
         "": {
             "max_monthly_mortgage_gbp": _monthly("Highest monthly payment for the next home"),
             "mortgage_term_months": _count("New mortgage term", above=0),
             "contingency_gbp": _money("Extra savings kept aside"),
             "move_fees_gbp": _money("Moving fees"),
-            "report_offsets_months": _offset("Budget check", items=("{n}",)),
+            "earlier_checks": _month("Earlier budget check", items=("{n}",)),
         }
     },
 }
@@ -520,11 +517,11 @@ END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
 EVENT_TYPES: Mapping[str, str] = {
     "job": "One person's employment: pay, bonus, and pension.",
     "child": "Birth, parental leave, childcare, income caps, and child savings.",
-    "housing": "Remortgaging and the budget for a future home.",
+    "new_home": "The budget for a planned new home.",
 }
 """Descriptions of the event types offered by Add event, in display order."""
 
-SINGLE_EVENT_TYPES = frozenset({"housing"})
+SINGLE_EVENT_TYPES = frozenset({"new_home"})
 """Event types a scenario can hold only once."""
 
 MILESTONE_LABELS: Mapping[str, str] = {
@@ -533,7 +530,6 @@ MILESTONE_LABELS: Mapping[str, str] = {
     "childcare_start": "Childcare starts",
     "childcare_end": "Childcare ends",
     "savings_start": "Savings start",
-    "remortgage": "First remortgage",
 }
 """Labels of event milestones."""
 
@@ -644,8 +640,12 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),
     (JobConfig, "base_salary_gbp"): ("", "growth", ""),
     (config.LoanConfig, "purchase_price_gbp"): ("housing", "", "Home value (Purchase price)"),
-    (RemortgageConfig, "interval_months"): ("mortgage", "", "Remortgage rate (Refinance every)"),
-    (RemortgageConfig, "ltv_pot_monthly_gbp"): (
+    (config.RemortgageConfig, "interval_months"): (
+        "mortgage",
+        "",
+        "Remortgage rate (Refinance every)",
+    ),
+    (config.RemortgageConfig, "ltv_pot_monthly_gbp"): (
         "savings",
         "",
         "Monthly saving toward the remortgage paydown",

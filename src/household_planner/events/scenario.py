@@ -16,8 +16,10 @@ from household_planner.config import (
     EventHousehold,
     EventScenario,
     EventSchema,
+    LoanConfig,
     MemberConfig,
     Override,
+    RemortgageConfig,
     SavingsPot,
     SpendingItem,
     StartingHousehold,
@@ -152,6 +154,11 @@ def _apply_override(
             replace(m, current_job=job) if m is member else m for m in household.members
         )
         return replace(household, members=members)
+    if parts[0] == "mortgage":
+        mortgage = _override_mortgage(
+            household.mortgage, parts[1:], override.value, index, where, scenario
+        )
+        return replace(household, mortgage=mortgage)
     if parts[0] == "members":
         if len(parts) != 3 or parts[2] != "pension_gbp":
             raise located_error(
@@ -201,6 +208,33 @@ def _override_goals(
     changed = _override_path(found, rest, value, key, label, where, scenario)
     updated = tuple(changed if entry.id == path[0] else entry for entry in entries)
     return cast(tuple[SpendingItem, ...] | tuple[SavingsPot, ...], updated)
+
+
+def _override_mortgage(
+    mortgage: LoanConfig, path: list[str], value: object, index: int, where: str, scenario: str
+) -> LoanConfig:
+    """Return the current home with one override applied."""
+    key, label = f"overrides[{index}].key", f"overrides[{index}].value"
+    if not path:
+        raise located_error(where, key, "use a mortgage field.", scenario)
+    if path[0] != "remortgage":
+        if len(path) != 1:
+            raise located_error(where, key, "does not name a household value.", scenario)
+        return _set_scalar(mortgage, path[0], value, key, where, scenario)
+    rest = path[1:]
+    remortgage = mortgage.remortgage
+    if not rest:
+        if value is None:
+            return replace(mortgage, remortgage=None)
+        if not isinstance(value, dict):
+            raise located_error(where, label, "must be a mapping or null.", scenario)
+        loaded = load_value(RemortgageConfig, value, label, where, scenario)
+        return replace(mortgage, remortgage=loaded)
+    if remortgage is None:
+        raise located_error(where, key, "the current home has no remortgage.", scenario)
+    return replace(
+        mortgage, remortgage=_override_path(remortgage, rest, value, key, label, where, scenario)
+    )
 
 
 def _override_current_job(

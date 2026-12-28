@@ -16,7 +16,6 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app import adapter
 from app.fits import FITS_FOLDER
-from app.inputs.editor import open_event
 from app.layout import Shell
 from app.models import catalog, charts, links, page
 from app.models.driver import Futures, FuturesRequest, rate
@@ -270,11 +269,9 @@ def test_rates_tab_in_the_app(config: ConfigSet, tmp_path: Path) -> None:
         user.find(marker="model:mortgage.purchase_price_gbp").click()
         await user.should_see("Back to Home value", retries=100)
 
-        home = next(e for e in config.household.shared_events if e.type == "housing")
         shell.show("inputs")
         shell.select(None)
-        open_event(shell, home.id)
-        user.find(marker="model:config.remortgage.interval_months").click()
+        user.find(marker="model:mortgage.remortgage.interval_months").click()
         assert shell.models.chosen["rates"] == "mortgage"
 
         before = shell.models._request

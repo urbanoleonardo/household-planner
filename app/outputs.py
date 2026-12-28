@@ -10,7 +10,7 @@ from types import MappingProxyType
 
 from household_planner.calendar import CalendarMonth
 from household_planner.config import MarketPriors
-from household_planner.events.housing import HOUSE_REPORTS, HousingPrimitive
+from household_planner.events.housing import HOUSE_REPORTS, NewHomePrimitive, budget_months
 from household_planner.events.scenario import ResolvedScenario
 from household_planner.result import SimulationResult
 
@@ -157,19 +157,18 @@ def month_label(month: CalendarMonth) -> str:
 
 def _housing_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
     """Return the absolute month of each housing output."""
-    for event in scenario.view(horizon).events:
-        if event.type == HousingPrimitive.type:
-            start = event.timing.start
-            remortgage = start + event.config.remortgage.offset_months
-            offsets = event.config.goal.report_offsets_months
-            months = {
-                key: start + offset for key, offset in zip(HOUSE_REPORTS, offsets, strict=True)
-            }
-            return months | {
-                "ltv_within_threshold_pct": remortgage,
-                "remortgage_payment_p50": remortgage,
-            }
-    return {}
+    months: dict[str, int] = {}
+    remortgage = scenario.household.mortgage.remortgage
+    if remortgage is not None:
+        months["ltv_within_threshold_pct"] = remortgage.fixed_until
+        months["remortgage_payment_p50"] = remortgage.fixed_until
+    view = scenario.view(horizon)
+    for event in view.events:
+        if event.type == NewHomePrimitive.type:
+            checks = budget_months(event, view)
+            months |= dict(zip(HOUSE_REPORTS, checks, strict=False))
+            break
+    return months
 
 
 def describe_outputs(

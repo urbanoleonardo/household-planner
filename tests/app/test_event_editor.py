@@ -147,9 +147,9 @@ def test_hidden_settings_take_the_values_the_engine_requires() -> None:
 
         user.find(marker="Shared setup").click()
         user.find(marker="event:home").click()
-        _set(user, "config.remortgage.ltv_mode", "lump_always")
-        assert _event(state, "home").config.remortgage.ltv_mode == "lump_always"
-        user.find(marker="reset:config.remortgage.ltv_mode").click()
+        _set(user, "config.mortgage_term_months", "240")
+        assert _event(state, "home").config.mortgage_term_months == 240
+        user.find(marker="reset:config.mortgage_term_months").click()
         assert state.config == CONFIG
 
     _visit(check)

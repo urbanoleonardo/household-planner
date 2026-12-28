@@ -129,14 +129,13 @@ def test_months_use_the_calendar() -> None:
         assert bonus.options[bonus.value] == "June"
 
     def housing(user: Any, form: Any) -> None:
-        widget = _widget(user, "remortgage.offset_months")
-        assert widget.value == "2033-03"
-        widget.set_value("2033-05")
-        assert form.value.remortgage.offset_months == 26
+        widget = _widget(user, "mortgage_term_months")
+        widget.set_value("240")
+        assert form.value.mortgage_term_months == 240
 
     _form(HOUSEHOLD, household)
     _form(_event("job"), job)
-    _form(_event("housing"), housing, event_start=12)
+    _form(_event("new_home"), housing, event_start=108)
 
 
 def test_out_of_limit_values_are_flagged() -> None:
@@ -158,7 +157,8 @@ def test_out_of_limit_values_are_flagged() -> None:
 
 def test_visibility_follows_the_values() -> None:
     """Check that fields that do not apply are hidden."""
-    remortgage = _event("housing").remortgage
+    remortgage = HOUSEHOLD.mortgage.remortgage
+    assert remortgage is not None
 
     def check(user: Any, form: Any) -> None:
         limit = form._controls[("lump_trigger_gbp",)]

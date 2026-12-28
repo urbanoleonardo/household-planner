@@ -19,7 +19,7 @@ from household_planner.config import (
     ConfigSet,
 )
 from household_planner.engine import run_simulation
-from household_planner.events.base import Timing, TimingReference
+from household_planner.events.base import Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.result import OUTPUT_BASIS, SimulationResult
 
@@ -156,9 +156,12 @@ def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:
 def test_house_budgets_use_check_months(config: ConfigSet) -> None:
     """Check that house budgets are labeled by their resolved check months."""
     household = config.household
-    start = TimingReference("child_1", "start", -6)
     events = tuple(
-        replace(event, timing=Timing(start, None)) if event.type == "housing" else event
+        replace(
+            event, timing=Timing(114, None), config=replace(event.config, earlier_checks=(78, 90))
+        )
+        if event.type == "new_home"
+        else event
         for event in household.shared_events
     )
 
@@ -169,14 +172,16 @@ def test_house_budgets_use_check_months(config: ConfigSet) -> None:
 
 
 def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
-    """Check that a scenario without housing has empty housing outputs."""
+    """Check that a scenario without New home has empty budget outputs."""
     household = config.household
     scenario = replace(household.scenarios[0], remove_events=("home",))
 
     outputs = _run_first(replace(config, household=replace(household, scenarios=(scenario,))))
 
-    for key, output in outputs.items():
-        assert (output.value is None) == (key in HOUSING), key
+    budgets = ("home_budget_1", "home_budget_2", "home_budget_3")
+    for key in budgets:
+        assert outputs[key].value is None, key
+    assert outputs["remortgage_payment_p50"].value is not None
     assert outputs["home_budget_1"].label == "Next-home budget (check 1)"
     assert outputs["home_budget_1"].check_month is None
 

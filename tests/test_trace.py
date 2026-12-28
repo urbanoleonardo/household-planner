@@ -63,13 +63,12 @@ def _household(**changes: Any) -> ResolvedScenario:
 
 
 def _with_remortgage(**changes: Any) -> ResolvedScenario:
-    events = []
-    for event in SCENARIO.events:
-        if event.type == "housing":
-            remortgage = replace(event.config.remortgage, **changes)
-            event = replace(event, config=replace(event.config, remortgage=remortgage))
-        events.append(event)
-    return replace(SCENARIO, events=tuple(events))
+    remortgage = SCENARIO.household.mortgage.remortgage
+    assert remortgage is not None
+    if "offset_months" in changes:
+        changes["fixed_until"] = changes.pop("offset_months")
+    mortgage = replace(SCENARIO.household.mortgage, remortgage=replace(remortgage, **changes))
+    return replace(SCENARIO, household=replace(SCENARIO.household, mortgage=mortgage))
 
 
 class _Returns:

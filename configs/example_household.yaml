@@ -11,7 +11,7 @@
 #   spending: living_growth, fixed_bills_growth, discretionary_growth, shock_growth
 #   inside a spending item: end
 #   inside a savings pot: start, end, growth
-#   mortgage: area, property_type
+#   mortgage: area, property_type, remortgage
 #   job: growth, bonus_variation, rsu_index, rsu_company_std
 #   child: growth
 #   inside a growth setting: driver, variation_std
@@ -183,6 +183,21 @@ mortgage:
   # The optional area and property_type choose the saved house price fit the home follows.
   # area is an area code without dots and defaults to K02000001, the United Kingdom.
   # property_type is all, detached, semi_detached, terraced, or flat, and defaults to all.
+  # The optional remortgage refinances the mortgage. Without it, the loan keeps its initial
+  # rate and payment. The home's value starts from the purchase price.
+  remortgage:
+    # Month when the current fixed rate ends and the mortgage is first refinanced.
+    fixed_until: 24
+    # Monthly savings set aside before the remortgage to lower the loan-to-value ratio.
+    ltv_pot_monthly_gbp: 400.0
+    # Loan-to-value ratio aimed for at the first remortgage.
+    target_ltv: 0.8
+    # Months later fixed rates last.
+    interval_months: 36
+    # Remortgage lump sum: lump_always always pays down to the target LTV, and
+    # lump_if_under_trigger pays only when the amount needed is at most lump_trigger_gbp.
+    ltv_mode: lump_if_under_trigger
+    lump_trigger_gbp: 8000.0
 
 # Events shared by every scenario. Each event has an id, a type, a label, timing, and config.
 # timing.start is the first active month and timing.end the first inactive month, or null to
@@ -223,35 +238,22 @@ shared_events:
       # The optional growth setting replaces CPI for the childcare fees and the costs after
       # childcare.
 
-  # Refinancing of the mortgage and the budget for a future home.
+  # The budget for a planned new home. A scenario can hold at most one.
   - id: home
-    type: housing
+    type: new_home
     name: Home
-    timing: {start: 0, end: null}
+    timing: {start: 108, end: null}
     config:
-      remortgage:
-        # Months from the event's start until the mortgage is refinanced.
-        offset_months: 24
-        # Monthly savings set aside before the remortgage to lower the loan-to-value ratio.
-        ltv_pot_monthly_gbp: 400.0
-        # Loan-to-value ratio aimed for at the first remortgage.
-        target_ltv: 0.8
-        # Months between later refinancings.
-        interval_months: 36
-        # Remortgage lump sum: lump_always always pays down to the target LTV, and
-        # lump_if_under_trigger pays only when the amount needed is at most lump_trigger_gbp.
-        ltv_mode: lump_if_under_trigger
-        lump_trigger_gbp: 8000.0
-      goal:
-        # Cash kept back from the deposit, on top of the later emergency fund target.
-        contingency_gbp: 15000.0
-        # Largest monthly mortgage payment and the term of the new mortgage.
-        max_monthly_mortgage_gbp: 2500.0
-        mortgage_term_months: 300
-        # Moving costs other than property transaction tax.
-        move_fees_gbp: 8000.0
-        # Three months after the event's start at which the house budget is reported.
-        report_offsets_months: [72, 84, 108]
+      # Cash kept back from the deposit, on top of the later emergency fund target.
+      contingency_gbp: 15000.0
+      # Largest monthly mortgage payment and the term of the new mortgage.
+      max_monthly_mortgage_gbp: 2500.0
+      mortgage_term_months: 300
+      # Moving costs other than property transaction tax.
+      move_fees_gbp: 8000.0
+      # Up to two earlier months when the house budget is also checked. The budget is always
+      # checked at the event's start. Checks map in date order to the three budget outputs.
+      earlier_checks: [72, 84]
 
 # Scenarios to simulate and compare. Each scenario has the same keys.
 scenarios:
