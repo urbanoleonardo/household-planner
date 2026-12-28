@@ -66,6 +66,7 @@ class ModelsArea:
         self.shown: tuple[DriverTab, ...] = catalog.TABS
         self._tabs: dict[str, ui.element] = {}
         self._chips: dict[str, ui.element] = {}
+        ui.add_css(links.CSS)
         self.root = box("hp-models", "section").props('aria-label="Models"')
 
     def period(self) -> SimulationPeriod:
@@ -202,7 +203,7 @@ class ModelsArea:
 
     def _ready(self) -> None:
         ids = {tab.id: tab for tab in self.shown}
-        if self.tab != OVERVIEW and self.tab not in ids:
+        if self.tab not in (OVERVIEW, links.TAB) and self.tab not in ids:
             self.tab = OVERVIEW
         for tab in self.shown:
             if self.chosen.get(tab.id) not in {driver.id for driver in tab.drivers}:
@@ -224,7 +225,8 @@ class ModelsArea:
                 text("These are synthetic example models, not saved fits.")
                 button("Back to saved models", partial(self.show_example, False))
         with box("hp-mtabs", "nav").props('role=tablist aria-label="Models"'):
-            for tab_id, label in ((OVERVIEW, "Overview"), *((t.id, t.label) for t in self.shown)):
+            tabs = ((OVERVIEW, "Overview"), *((t.id, t.label) for t in self.shown))
+            for tab_id, label in (*tabs, (links.TAB, links.LABEL)):
                 element = text(label, "hp-tab", "button").props("role=tab")
                 element.on("click", partial(self._choose_tab, tab_id)).mark(f"tab:{tab_id}")
                 self._tabs[tab_id] = element
@@ -245,6 +247,18 @@ class ModelsArea:
         self._body.clear()
         self._chips = {}
         with self._body:
+            if self.tab == links.TAB:
+                config = self.shell.state.config
+                assert config is not None
+                links.render(
+                    config,
+                    self.fits,
+                    self.pages,
+                    catalog.drivers(self.shown),
+                    self.open_driver,
+                    partial(links.return_to, self.shell),
+                )
+                return
             tab = next((t for t in self.shown if t.id == self.tab), None)
             if tab is None:
                 self._overview()

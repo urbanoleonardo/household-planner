@@ -1,20 +1,36 @@
-"""Links between inputs and the driver pages that model them."""
+"""Links between inputs and driver pages, and the Links and checks tab."""
 
 from __future__ import annotations
 
-from dataclasses import fields, is_dataclass, replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from nicegui import ui
 
 from app.edits import Path, value_at
 from app.inputs import growth
 from app.inputs.fields import MODELED_FIELDS, field_def
 from app.inputs.household import FORMS, EditableForm
-from app.models import catalog
-from app.models.driver import InputLink
+from app.models import catalog, page
+from app.models.driver import Driver, Fitted, InputLink, Range, number, rate, summarize
 from app.models.investments import investment_users
-from app.style import text
-from household_planner.config import ConfigSet, EstateChargeSettings, GrowthSetting
+from app.style import box, text
+from household_planner import correlations
+from household_planner.config import (
+    BOND_INDEX,
+    EQUITY_INDICES,
+    ConfigSet,
+    EstateChargeSettings,
+    GrowthSetting,
+)
+from household_planner.fits import SavedFit
+from household_planner.house_prices import HOUSE_PRICES
+from household_planner.investments import DEFAULT_INDEX, EQUITY_CORRELATION, USD_GBP
+from household_planner.macro import CPI
+from household_planner.rates import BANK_RATE, MORTGAGE_SPREAD
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -174,3 +190,313 @@ def users_of(config: ConfigSet, driver: str) -> list[InputLink]:
         for link in found
         if link.driver == driver or link.driver in through
     ]
+
+
+TAB = "links"
+LABEL = "Links and checks"
+
+SHOCKS: Mapping[str, tuple[str, str]] = {
+    CPI: ("cpi", "CPI"),
+    BANK_RATE: ("policy", "Bank Rate"),
+    MORTGAGE_SPREAD: ("mortgage", "Mortgage spread"),
+    HOUSE_PRICES: ("housing", "House prices"),
+    DEFAULT_INDEX: (DEFAULT_INDEX, "Equity"),
+    BOND_INDEX: (BOND_INDEX, "Gilt yield"),
+    USD_GBP: (USD_GBP, "Exchange rate"),
+}
+"""The driver page and short name of each correlated shock."""
+
+CSS = """
+.hp-lgrid { border-collapse: separate; border-spacing: 2px; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.hp-lgrid th { padding: 4px; font-weight: 600; color: var(--muted); text-align: center; }
+.hp-lgrid th[scope=row] { text-align: left; white-space: nowrap; }
+.hp-lgrid td { padding: 7px 4px; text-align: center; border-radius: 4px; }
+.hp-lpairs { display: none; }
+.hp-lrow { display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 10px; min-width: 0; }
+.hp-lrow:last-child { border-bottom: 0; padding-bottom: 0; }
+.hp button.hp-ldriver { font-size: 15px; }
+.hp-linputs { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.hp-linputs button.hp-model-link { font-weight: 500; }
+.hp-lscore summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 40px; }
+.hp-lscore summary::before { content: "›"; color: var(--muted); font-weight: 700; }
+.hp-lscore[open] summary::before { content: "⌄"; }
+.hp-lscore summary { list-style: none; }
+.hp-lscore summary::-webkit-details-marker { display: none; }
+.hp-lscore .hp-mlist { margin: 8px 0; }
+.hp-lcounts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.hp-lscore .hp-mbadge { align-self: center; padding: 2px 8px; border-radius: 99px; font-size: 12px; }
+.hp-lscore summary strong { min-width: 220px; }
+@media (max-width: 860px) {
+  .hp-lgrid, .hp-lranges { display: none; }
+  .hp-lpairs { display: flex; }
+  .hp-lscore summary strong { min-width: 0; }
+  .hp-linputs { flex-direction: column; gap: 0; }
+}
+"""
+
+
+@dataclass(frozen=True)
+class Pair:
+    """How strongly the shocks of two drivers move together."""
+
+    first: str
+    second: str
+    values: Range
+
+
+def pairs(fit: SavedFit) -> list[Pair]:
+    """Return every pair of correlated shocks, strongest first."""
+    matrix = fit.draws["correlation"]
+    names = [SHOCKS[driver][1] for driver in correlations.DRIVERS]
+    found = [
+        Pair(names[i], names[j], summarize(matrix[:, i, j]))
+        for i in range(len(names))
+        for j in range(i + 1, len(names))
+    ]
+    return sorted(found, key=lambda pair: -abs(pair.values.typical))
+
+
+def together_title(found: list[Pair]) -> str:
+    """Describe the strongest link between drivers."""
+    top = found[0]
+    way = "together" if top.values.typical >= 0 else "in opposite directions"
+    return f"{top.first} and {top.second} move {way} most strongly ({number(top.values.typical)})"
+
+
+def built_in(fits: Mapping[str, SavedFit], pages: Mapping[str, Fitted]) -> list[str]:
+    """Describe the links that the fitted models build in directly."""
+    found = []
+    if "rpi" in pages:
+        found.append("RPI inflation is CPI plus a gap.")
+    if "policy" in pages:
+        found.append("Bank Rate tends to rise when CPI inflation is above its target.")
+    if "mortgage" in pages:
+        found.append("Mortgage rates are Bank Rate plus a spread.")
+    if "savings" in pages:
+        found.append("The cash savings rate is Bank Rate minus a spread.")
+    if "housing" in pages:
+        found.append("House prices add CPI back to their growth after inflation.")
+    equity = fits.get(EQUITY_CORRELATION)
+    if equity is not None and len(EQUITY_INDICES) == 2:
+        value = number(summarize(equity.draws["correlation"][:, 0, 1]).typical)
+        found.append(
+            f"US large-cap and developed-market equity move together (correlation {value})."
+        )
+    link = fits.get(correlations.DRIVER)
+    if link is not None:
+        share = rate(summarize(link.draws["yield_pass_through"]).typical)
+        found.append(f"The gilt yield follows Bank Rate, passing on {share} of its changes.")
+    return found
+
+
+def counts(fitted: Fitted) -> dict[str, int]:
+    """Count a driver's checks by result."""
+    return {s: sum(check.status == s for check in fitted.checks) for s in ("pass", "warn", "fail")}
+
+
+def correlation_page(fit: SavedFit) -> Fitted:
+    """Return the checks of the correlations fit."""
+    return Fitted(fit.data, fit.evidence_strength, fit.validation, (), None, None)
+
+
+def _section(title: str) -> ui.element:
+    card = box("hp-card", "section").mark(f"section:{title}")
+    with card:
+        text(title, "hp-topic", "h3")
+    return card
+
+
+def _shade(value: float) -> str:
+    alpha = min(0.35, abs(value) * 0.7)
+    rgb = "31,78,121" if value >= 0 else "179,38,30"
+    return f"background: rgba({rgb},{alpha:.2f})"
+
+
+def _grid(fit: SavedFit) -> None:
+    low, median, high = np.percentile(fit.draws["correlation"], [10, 50, 90], axis=0)
+    names = [SHOCKS[driver][1] for driver in correlations.DRIVERS]
+    with box("hp-lgrid", "table").props('aria-label="Correlations between drivers"'):
+        with box(tag="thead"), box(tag="tr"):
+            box(tag="td")
+            for name in names:
+                text(name, tag="th").props("scope=col")
+        with box(tag="tbody"):
+            for i, name in enumerate(names):
+                with box(tag="tr"):
+                    text(name, tag="th").props("scope=row")
+                    for j, other in enumerate(names):
+                        value = float(median[i, j]) + 0.0
+                        cell = text(number(value), tag="td").style(_shade(value))
+                        cell.props["title"] = (
+                            f"{name} and {other}: {number(low[i, j])} to {number(high[i, j])}"
+                        )
+
+
+def _pairs(found: list[Pair], kind: str) -> None:
+    with box(f"hp-mlist {kind}", "ul").props('aria-label="Correlations between pairs"'):
+        for pair in found:
+            values = pair.values
+            with box("hp-mused", "li"):
+                text(f"{pair.first} and {pair.second}", tag="span")
+                text(
+                    f"{number(values.typical)} ({number(values.low or 0.0)} to "
+                    f"{number(values.high or 0.0)})",
+                    "hp-mnum",
+                    "span",
+                )
+
+
+def _together(
+    fits: Mapping[str, SavedFit], pages: Mapping[str, Fitted], drivers: tuple[Driver, ...]
+) -> None:
+    with _section("How drivers move together"):
+        fit = fits.get(correlations.DRIVER)
+        if fit is None:
+            text(
+                "No saved correlations between drivers are loaded, so each fitted model draws "
+                "its own shocks. Save a correlations fit to see how strongly each pair moves "
+                "together.",
+                "hp-muted",
+            )
+        else:
+            found = pairs(fit)
+            text(together_title(found), tag="h3")
+            text(
+                "Each value is the correlation between two drivers' unexpected yearly moves, "
+                "from -1.00 (opposite) to 1.00 (together). Correlations are uncertain, stay constant over time, and only link "
+                "moves in the same year.",
+                "hp-muted",
+            )
+            text("Blue moves together and red moves apart.", "hp-muted hp-lranges")
+            _grid(fit)
+            _pairs(found, "hp-lpairs")
+            with box("hp-lscore hp-lranges", "details"):
+                text("Show the range of each pair", tag="summary")
+                _pairs(found, "")
+            text(
+                "Values are medians, and each pair's range runs from the 10th to the 90th "
+                "percentile. Equity is developed-market equity in US dollars, and the exchange "
+                "rate is the change in the dollar against the pound.",
+                "hp-muted",
+            )
+            page.attribution(fit.data)
+        direct = built_in(fits, pages)
+        if direct:
+            text("Built-in links", tag="h3")
+            with box("hp-mlist", "ul"):
+                for line in direct:
+                    text(line, tag="li")
+        fixed = [driver.name for driver in drivers if driver.id not in pages]
+        if fixed:
+            text(f"Left out because they use fixed values: {', '.join(fixed)}.", "hp-mnote")
+
+
+def _driver_link(driver: Driver, open_driver: Callable[[str], None], where: str) -> None:
+    link = text(driver.name, "hp-model-link hp-ldriver", "button")
+    link.props["aria-label"] = f"Open {driver.name}"
+    link.on("click", partial(open_driver, driver.id)).mark(f"{where}:{driver.id}")
+
+
+def _inputs(
+    config: ConfigSet,
+    pages: Mapping[str, Fitted],
+    drivers: tuple[Driver, ...],
+    open_driver: Callable[[str], None],
+    open_input: Callable[[InputLink], None],
+) -> None:
+    with _section("Inputs that follow each driver"):
+        text(
+            "Choose a driver to see its model, or an input below it to edit that input.", "hp-muted"
+        )
+        with box("hp-mlist", "ul"):
+            for driver in drivers:
+                users = users_of(config, driver.id)
+                with box("hp-lrow", "li").mark(f"users:{driver.id}"):
+                    with box("hp-mbadges"):
+                        _driver_link(driver, open_driver, "open")
+                        if driver.id not in pages:
+                            page.status(None)
+                    if not users:
+                        text("No inputs follow this driver.", "hp-muted")
+                        continue
+                    if driver.id not in pages and driver.needs_fit:
+                        text("Would follow once a saved fit is available:", "hp-muted")
+                    with box("hp-linputs"):
+                        for user in users:
+                            where = "" if user.scope is None else f" ({user.scope})"
+                            link = text(f"{user.label}{where}", "hp-model-link", "button")
+                            link.props["aria-label"] = f"Edit {user.label}{where} in Inputs"
+                            link.on("click", partial(open_input, user))
+
+
+def _score(name: str, fitted: Fitted, key: str, opener: Callable[[], None] | None = None) -> None:
+    tally = counts(fitted)
+    with box("hp-lrow hp-lscore", "details").mark(f"score:{key}"):
+        with box(tag="summary"):
+            text(name, tag="strong")
+            page.status(fitted)
+            with box("hp-lcounts", "span"):
+                for status, label in (("pass", "passed"), ("warn", "warning"), ("fail", "failed")):
+                    count = tally[status]
+                    word = "warnings" if status == "warn" and count != 1 else label
+                    kind = f"hp-{status}" if count else "hp-none"
+                    text(f"{count} {word}", f"hp-mbadge {kind}", "span")
+        if not fitted.checks:
+            text("No checks have run for this driver.", "hp-muted")
+        with box("hp-mlist", "ul"):
+            order = {"fail": 0, "warn": 1, "pass": 2}
+            for check in sorted(fitted.checks, key=lambda c: order[c.status]):
+                with box("hp-mcheck", "li"):
+                    text(page.CHECK[check.status], f"hp-mbadge hp-{check.status}", "span")
+                    with box():
+                        text(check.name, tag="strong")
+                        text(check.detail, "hp-muted")
+        if opener is not None:
+            link = text(f"Open {name}", "hp-model-link", "button")
+            link.on("click", opener).mark(f"scored:{key}")
+
+
+def _scorecard(
+    fits: Mapping[str, SavedFit],
+    pages: Mapping[str, Fitted],
+    drivers: tuple[Driver, ...],
+    open_driver: Callable[[str], None],
+) -> None:
+    with _section("Validation scorecard"):
+        rows = [
+            (d.name, pages[d.id], d.id, partial(open_driver, d.id))
+            for d in drivers
+            if d.id in pages
+        ]
+        link = fits.get(correlations.DRIVER)
+        if link is not None:
+            rows.append(("Correlations between drivers", correlation_page(link), link.driver, None))
+        if not rows:
+            text(
+                "No fitted drivers to check yet. Checks appear once saved fits are loaded.",
+                "hp-muted",
+            )
+            return
+        totals = {s: sum(counts(row[1])[s] for row in rows) for s in ("pass", "warn", "fail")}
+        text(
+            f"{totals['pass']} checks passed, {totals['warn']} warned, and {totals['fail']} failed",
+            tag="h3",
+        )
+        text("Open a row to see each check.", "hp-muted")
+        with box("hp-mlist"):
+            for name, fitted, key, opener in rows:
+                _score(name, fitted, key, opener)
+
+
+def render(
+    config: ConfigSet,
+    fits: Mapping[str, SavedFit],
+    pages: Mapping[str, Fitted],
+    drivers: tuple[Driver, ...],
+    open_driver: Callable[[str], None],
+    open_input: Callable[[InputLink], None],
+) -> None:
+    """Draw the Links and checks tab."""
+    _together(fits, pages, drivers)
+    _inputs(config, pages, drivers, open_driver, open_input)
+    _scorecard(fits, pages, drivers, open_driver)
