@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "driver": "bond_returns",
+  "model": "mean_reverting_yield",
+  "data": [
+    {"source": "Synthetic gilt yield", "start": "2010-01", "end": "2029-12", "release_date": "2030-01-15", "version": "synthetic-1", "observations": 240}
+  ],
+  "seed": 2026,
+  "diagnostics": null,
+  "draws": {
+    "mean": [0.0454, 0.0363, 0.0429, 0.0451, 0.0541, 0.0365, 0.0465, 0.0385, 0.0424, 0.0512],
+    "persistence": [0.779, 0.844, 0.901, 0.828, 0.808, 0.902, 0.705, 0.843, 0.874, 0.801],
+    "shock_scale": [0.0092, 0.0074, 0.0083, 0.0091, 0.0102, 0.0091, 0.0105, 0.0081, 0.01, 0.0065],
+    "duration": [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {"name": "Spread", "status": "pass", "detail": "Synthetic example check.", "value": null, "threshold": null},
+    {"name": "Backtest against the historical distribution", "status": "pass", "detail": "Synthetic example check.", "value": null, "threshold": null}
+  ],
+  "initial_state": {"gilt_yield": 0.045}
+}

@@ -75,7 +75,7 @@ def _run(*extra: EventConfig) -> None:
     """Run the first example scenario with any extra events."""
     scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
-    engine.run_10y_sim(replace(scenario, events=(*scenario.events, *extra)), market, n_paths=2)
+    engine.run_simulation(replace(scenario, events=(*scenario.events, *extra)), market, n_paths=2)
 
 
 def test_core_loop_runs_phases_in_order(monkeypatch: pytest.MonkeyPatch) -> None:

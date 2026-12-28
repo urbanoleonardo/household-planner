@@ -7,7 +7,7 @@ import pytest
 
 from household_planner.comparison import compare_results
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.result import PER_PATH_WEALTH, OutputBasis, PerPathResults, SimulationResult
 
@@ -19,7 +19,9 @@ MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 def _run(
     scenario: ResolvedScenario = SCENARIO, n_paths: int = 50, months: int = 24, seed: int = 7
 ) -> SimulationResult:
-    return run_10y_sim(scenario, MARKET, n_paths=n_paths, months=months, seed=seed, per_path=True)
+    return run_simulation(
+        scenario, MARKET, n_paths=n_paths, months=months, seed=seed, per_path=True
+    )
 
 
 def _stressed() -> ResolvedScenario:
@@ -40,13 +42,23 @@ def _invented(wealth: list[float]) -> SimulationResult:
         low_cash=np.zeros(len(values), dtype=bool),
         **dict.fromkeys(PER_PATH_WEALTH, values),
     )
-    summary = dict.fromkeys(("y10_liq", "y10_pen", "y10_jisa", "y10_p10", "y10_p50", "y10_p90"), 0)
-    return SimulationResult(name="Example", crunch_pct=0.0, per_path=paths, **summary)
+    summary = dict.fromkeys(
+        (
+            "end_liquid",
+            "end_pension",
+            "end_child_savings",
+            "end_wealth_p10",
+            "end_wealth_p50",
+            "end_wealth_p90",
+        ),
+        0,
+    )
+    return SimulationResult(name="Example", low_cash_pct=0.0, per_path=paths, **summary)
 
 
 def test_per_path_results_are_optional() -> None:
     """Check that per-path results appear only on request and leave other outputs unchanged."""
-    plain = run_10y_sim(SCENARIO, MARKET, n_paths=50, months=24, seed=7)
+    plain = run_simulation(SCENARIO, MARKET, n_paths=50, months=24, seed=7)
     detailed = _run()
 
     assert plain.per_path is None
@@ -64,16 +76,16 @@ def test_per_path_percentiles_match_the_summary() -> None:
         assert getattr(paths, name).shape == (200,)
     np.testing.assert_array_equal(paths.total_wealth, paths.accessible_savings + paths.pension)
     assert [round(float(v)) for v in np.percentile(paths.total_wealth, (10, 50, 90))] == [
-        result.y10_p10,
-        result.y10_p50,
-        result.y10_p90,
+        result.end_wealth_p10,
+        result.end_wealth_p50,
+        result.end_wealth_p90,
     ]
-    assert round(float(np.percentile(paths.accessible_savings, 50))) == result.y10_liq
-    assert round(float(np.percentile(paths.pension, 50))) == result.y10_pen
-    assert round(float(np.percentile(paths.child_savings, 50))) == result.y10_jisa
+    assert round(float(np.percentile(paths.accessible_savings, 50))) == result.end_liquid
+    assert round(float(np.percentile(paths.pension, 50))) == result.end_pension
+    assert round(float(np.percentile(paths.child_savings, 50))) == result.end_child_savings
     assert paths.low_cash.dtype == bool
-    assert 0 < result.crunch_pct < 100
-    assert round(float(np.mean(paths.low_cash) * 100.0), 2) == result.crunch_pct
+    assert 0 < result.low_cash_pct < 100
+    assert round(float(np.mean(paths.low_cash) * 100.0), 2) == result.low_cash_pct
 
 
 def test_per_path_results_are_deterministic_and_read_only() -> None:
@@ -144,7 +156,7 @@ def test_unpaired_results_are_refused(change: dict[str, int], message: str) -> N
 
 def test_results_without_per_path_values_are_refused() -> None:
     """Check that a comparison needs per-path results on both sides."""
-    plain = run_10y_sim(SCENARIO, MARKET, n_paths=50, months=24, seed=7)
+    plain = run_simulation(SCENARIO, MARKET, n_paths=50, months=24, seed=7)
 
     with pytest.raises(ValueError, match="per_path=True"):
         compare_results(plain, _run())

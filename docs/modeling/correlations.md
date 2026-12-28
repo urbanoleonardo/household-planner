@@ -149,7 +149,7 @@ No blocking check fails.
 
 ## In the engine
 
-`run_10y_sim` uses this model when `fits` holds `driver_correlations` beside the inflation,
+`run_simulation` uses this model when `fits` holds `driver_correlations` beside the inflation,
 investment, house price, and interest rate fits. Without it, each process keeps its own
 independent shocks and bonds keep the unlinked gilt yield.
 

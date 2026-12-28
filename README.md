@@ -71,14 +71,14 @@ Save this as `example.py` in the repository root and run `uv run python example.
 
 ```python
 from household_planner.config import load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 
 market = load_market_priors("configs/example_market.yaml")
 
 for scenario in load_scenarios("configs/example_household.yaml"):
-    result = run_10y_sim(scenario, market, n_paths=10_000)
-    print(scenario.name, result.y10_p10, result.y10_p50, result.y10_p90)
+    result = run_simulation(scenario, market, n_paths=10_000)
+    print(scenario.name, result.end_wealth_p10, result.end_wealth_p50, result.end_wealth_p90)
 ```
 
 This prints each scenario's 10th, 50th, and 90th percentile wealth at the end of the simulation,
@@ -108,14 +108,28 @@ scenarios = load_scenarios("~/household-planner-data/household.yaml")
 
 The folder may also keep the `example_` file names. Never commit personal data.
 
-To use fitted economic models in the app, put their saved fits in a `fits/` folder inside that
-config folder, one JSON file per driver. The app's runs use the fits the engine supports, and
-the Models area shows every saved fit there.
+To use fitted economic models in the app, [fit them](#fit-economic-models) into a `fits/` folder
+inside that config folder. The app's runs use the fits the engine supports, and the Models area
+shows every saved fit there.
 
 ## Fit economic models
 
 Without saved fits, the simulator uses the fixed market assumptions in the market config. To
-fit models to historical data, save them in a `fits/` folder inside your config folder:
+fit every model to historical data, run this command with your config folder:
+
+```bash
+uv run python -m household_planner.fit_all ~/household-planner-data
+```
+
+It downloads the investment data into `investment-data/` inside that folder, then fits and
+validates the investment, inflation, house price, interest rate, and driver correlation models.
+It saves one JSON file per driver in `fits/`, replacing earlier fits of the same drivers. The
+downloaded data has terms that restrict redistribution, so the config folder must be outside the
+repository. [Data sources](data/README.md) lists every series and its terms, and the
+[modeling notes](docs/modeling/) describe each model and its options.
+
+The command fits house prices for the United Kingdom as a whole. To fit one group of models or
+use its options, such as another house price area, run that group's own command:
 
 ```bash
 uv run python -m household_planner.inflation_model ~/household-planner-data/fits
@@ -123,12 +137,9 @@ uv run python -m household_planner.house_prices_model ~/household-planner-data/f
 uv run python -m household_planner.interest_rates_model ~/household-planner-data/fits
 uv run python -m household_planner.investment_model \
   ~/household-planner-data/fits ~/household-planner-data/investment-data --download
+uv run python -m household_planner.correlations \
+  ~/household-planner-data/fits ~/household-planner-data/investment-data
 ```
-
-Each command fits and validates its models and saves one JSON file per driver. The investment
-models download data whose terms restrict redistribution, so that data stays in a folder outside
-the repository. [Data sources](data/README.md) lists every series and its terms, and the
-[modeling notes](docs/modeling/) describe each model and its options.
 
 The app uses the fits in that folder when you start it with the config folder. In Python, pass
 them to the engine:
@@ -137,7 +148,7 @@ them to the engine:
 from pathlib import Path
 
 from household_planner.config import load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 from household_planner.fits import read_fit
 
@@ -145,7 +156,7 @@ folder = Path("~/household-planner-data").expanduser()
 market = load_market_priors(folder / "market.yaml")
 scenario = load_scenarios(folder / "household.yaml")[0]
 fits = {fit.driver: fit for fit in map(read_fit, (folder / "fits").glob("*.json"))}
-result = run_10y_sim(scenario, market, n_paths=10_000, fits=fits)
+result = run_simulation(scenario, market, n_paths=10_000, fits=fits)
 ```
 
 ## Architecture

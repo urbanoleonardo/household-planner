@@ -14,7 +14,7 @@ from household_planner import interest_rates_model as model
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.draws import DrawSource
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 from household_planner.fits import DataSource, FitError, SavedFit
 from household_planner.house_prices import (
@@ -274,7 +274,7 @@ def _record_engine(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 def test_engine_uses_fitted_mortgage_and_savings_rates(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that remortgages and cash savings take the fitted rates of that month."""
     seen = _record_engine(monkeypatch)
-    fitted = run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=61, fits=_fits())
+    fitted = run_simulation(SCENARIO, PRIORS, n_paths=20, months=61, fits=_fits())
 
     for row in seen:
         np.testing.assert_array_equal(row["cash"], row["savings"])
@@ -284,7 +284,7 @@ def test_engine_uses_fitted_mortgage_and_savings_rates(monkeypatch: pytest.Monke
     np.testing.assert_array_equal(seen[59]["loan"], seen[24]["loan"])
 
     seen.clear()
-    fixed = run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=61)
+    fixed = run_simulation(SCENARIO, PRIORS, n_paths=20, months=61)
     assert all(row["rates"] is None for row in seen)
     assert all(row["cash"] == macro.cash_isa_monthly_rate(PRIORS) for row in seen)
     assert fitted != fixed
@@ -297,7 +297,7 @@ def test_engine_runs_house_prices_and_interest_rates_together(
     driver = driver_id(DEFAULT_AREA, DEFAULT_PROPERTY_TYPE)
     prices = dataclasses.replace(_fit(driver, 0.05), initial_state={"real_growth": 0.0})
     seen = _record_engine(monkeypatch)
-    run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=25, fits=_fits(prices))
+    run_simulation(SCENARIO, PRIORS, n_paths=20, months=25, fits=_fits(prices))
 
     assert set(seen[0]["macro"].processes) == {HOUSE_PRICES, InterestRatesProcess.name}
     start = SCENARIO.household.mortgage.purchase_price_gbp
@@ -312,9 +312,11 @@ def test_engine_runs_house_prices_and_interest_rates_together(
 def test_engine_handles_interest_free_mortgages() -> None:
     """Check that a 0% mortgage rate still gives finite payments and house budgets."""
     fits = _fits(_bank(mean=0.0, response=0.0), _fit(MORTGAGE_SPREAD, -0.05))
-    result = run_10y_sim(SCENARIO, PRIORS, n_paths=5, months=109, fits=fits)
-    assert np.isfinite([result.pmt_p50, result.age6_house, result.y10_p50]).all()
-    assert result.pmt_p50 > 0 and result.age6_house > 0
+    result = run_simulation(SCENARIO, PRIORS, n_paths=5, months=109, fits=fits)
+    assert np.isfinite(
+        [result.remortgage_payment_p50, result.home_budget_1, result.end_wealth_p50]
+    ).all()
+    assert result.remortgage_payment_p50 > 0 and result.home_budget_1 > 0
 
     rates = np.array([0.0, 0.06])
     principal = np.array([120_000.0, 200_000.0])
@@ -327,10 +329,10 @@ def test_engine_handles_interest_free_mortgages() -> None:
 def test_partial_years_match_the_start_of_a_longer_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that the rates in any month do not depend on the run's length."""
     seen = _record_engine(monkeypatch)
-    run_10y_sim(SCENARIO, PRIORS, n_paths=5, months=29, fits=_fits())
+    run_simulation(SCENARIO, PRIORS, n_paths=5, months=29, fits=_fits())
     short = seen[-1]
     seen.clear()
-    run_10y_sim(SCENARIO, PRIORS, n_paths=5, months=40, fits=_fits())
+    run_simulation(SCENARIO, PRIORS, n_paths=5, months=40, fits=_fits())
     np.testing.assert_array_equal(short["cash"], seen[28]["cash"])
     np.testing.assert_array_equal(short["loan"], seen[28]["loan"])
 
