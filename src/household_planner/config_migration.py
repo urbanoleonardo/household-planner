@@ -240,7 +240,7 @@ def _move_current_jobs(config: EventHousehold, where: str) -> EventHousehold:
     for scenario, timing in zip(resolved, timings, strict=True):
         _check_job_overlaps(timing, where, scenario.name)
 
-    moved = _starting_jobs(config, timings, where)
+    moved = _starting_jobs(config, resolved, timings, where)
     if not moved:
         return config
     ids = {event.id for event in moved}
@@ -315,8 +315,26 @@ def _move_current_jobs(config: EventHousehold, where: str) -> EventHousehold:
     )
 
 
+def _restored_starts(
+    event: EventConfig[Any], resolved: tuple[ResolvedScenario, ...], horizon: int
+) -> dict[str, int]:
+    """Return the start of an unused shared job in each scenario where it can be restored."""
+    starts = {}
+    for scenario in resolved:
+        events = (*(e for e in scenario.events if e.id != event.id), event)
+        try:
+            timing = _resolve(events, horizon, scenario.name)
+        except TimingError:
+            continue
+        starts[scenario.name] = timing.events[-1].timing.start
+    return starts
+
+
 def _starting_jobs(
-    config: EventHousehold, timings: list[ResolvedEvents], where: str
+    config: EventHousehold,
+    resolved: tuple[ResolvedScenario, ...],
+    timings: list[ResolvedEvents],
+    where: str,
 ) -> list[EventConfig[Any]]:
     """Return the shared jobs that start at month 0."""
     members = {member.id for member in config.household.members}
@@ -333,11 +351,9 @@ def _starting_jobs(
         if not starts:
             start = event.timing.start
             if isinstance(start, TimingReference):
-                timing = _timing(
-                    config.shared_events, config.simulation_months, "shared_events", where
-                )
-                start = timing.resolve_month(start, event.id, "timing.start")
-            starts = {"shared_events": start}
+                starts = _restored_starts(event, resolved, config.simulation_months)
+            else:
+                starts = {"shared_events": start}
         if 0 not in starts.values():
             continue
         name = next(iter(starts))

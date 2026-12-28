@@ -406,3 +406,27 @@ def test_unconvertible_jobs_are_refused() -> None:
     with pytest.raises(ConfigError) as caught:
         migrate_household(raw)
     assert (caught.value.scenario, caught.value.event_id) == (scenario["name"], "partner_job")
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_unused_shared_job_linked_to_a_scenario_event_converts(replaced: bool) -> None:
+    """Check that an unused shared job's start resolves in the scenarios that could restore it."""
+    raw = _earlier()
+    job = _shared(raw, "partner_job")
+    job["timing"]["start"] = _ref("start", event="cue")
+    cue = copy.deepcopy(_shared(raw, "holiday")) | {"id": "cue"}
+    for scenario in raw["scenarios"]:
+        scenario["events"].append(copy.deepcopy(cue))
+        if replaced:
+            own = copy.deepcopy(job)
+            own["timing"]["start"] = 0
+            scenario["events"].append(own)
+        else:
+            scenario["remove_events"] = ["partner_job"]
+
+    migrated = migrate_household(raw)
+
+    assert "current_job" in migrated["members"][1]
+    for scenario in resolve_scenarios(event_household_from_mapping(migrated, SCHEMA)):
+        assert (_current_job(scenario) is not None) == replaced
+        scenario.view(120)
