@@ -445,3 +445,18 @@ def test_unsupported_fit_has_a_page(config: ConfigSet, folder: Path) -> None:
         await user.should_see("Other saved fits")
 
     _visit(config, check, folder)
+
+
+def test_older_load_is_ignored(config: ConfigSet, folder: Path) -> None:
+    """Check that a finished load does not replace a newer one."""
+    _save(folder)
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.show("models")
+        await user.should_see("2 of 9 drivers are fitted to data.", retries=100)
+        area = shell.models
+        pages = area.pages
+        await area._load(FuturesRequest({}, PERIOD, 5, 1), shell.state.fits)
+        assert area.pages is pages
+
+    _visit(config, check, folder)

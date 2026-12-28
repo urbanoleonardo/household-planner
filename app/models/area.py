@@ -122,15 +122,21 @@ class ModelsArea:
     async def _load(self, request: FuturesRequest, saved: FitSet) -> None:
         source = self._example_futures if self.example else self.futures
         try:
-            self.fits, self.pages = await run.io_bound(
+            fits, pages = await run.io_bound(
                 _read, request, source, None if self.example else saved
             )
-            self.shown = catalog.tabs(self.fits)
-            self.state = "ready"
         except Exception as error:  # noqa: BLE001 - the area reports any unreadable fit
             _LOG.exception("The saved models could not be read.")
+            if request is not self._request:
+                return
             self.error = str(error) or type(error).__name__
             self.state = "error"
+        else:
+            if request is not self._request:
+                return
+            self.fits, self.pages = fits, pages
+            self.shown = catalog.tabs(fits)
+            self.state = "ready"
         if not self.root.is_deleted:
             with self.root.client:
                 self._draw()
