@@ -13,13 +13,24 @@ from household_planner.calendar import CalendarMonth
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
+    ConfigSet,
     EventSchema,
     event_household_from_mapping,
     load_market_priors,
     market_priors_from_mapping,
 )
-from household_planner.config_io import event_household_to_mapping, market_priors_to_mapping
-from household_planner.config_migration import migrate_household, migrate_market
+from household_planner.config_io import (
+    event_household_to_mapping,
+    market_priors_to_mapping,
+    write_config_set,
+)
+from household_planner.config_migration import (
+    CONVERT_COMMAND,
+    convert_config_folder,
+    main,
+    migrate_household,
+    migrate_market,
+)
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
@@ -731,3 +742,186 @@ def test_unsorted_housing_reports_are_refused(where: str) -> None:
         "config.goal.report_offsets_months",
     )
     assert "must be in date order" in str(error)
+
+
+def _write_earlier(folder: Any) -> None:
+    """Write the earlier example household and market files to a folder."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "household.yaml").write_text(yaml.safe_dump(_earlier(), sort_keys=False), "utf-8")
+    (folder / "market.yaml").write_text(yaml.safe_dump(_earlier_market(), sort_keys=False), "utf-8")
+
+
+def test_command_converts_the_earlier_example(tmp_path: Any) -> None:
+    """Check that the command writes a validated copy and leaves the source unchanged."""
+    source = tmp_path / "earlier"
+    destination = tmp_path / "converted"
+    _write_earlier(source)
+    before = {path.name: path.read_bytes() for path in source.iterdir()}
+
+    household_path, market_path = convert_config_folder(source, destination)
+
+    assert {path.name: path.read_bytes() for path in source.iterdir()} == before
+    assert household_path == destination / "household.yaml"
+    assert market_path == destination / "market.yaml"
+    loaded = event_household_from_mapping(
+        yaml.safe_load(household_path.read_text(encoding="utf-8")), SCHEMA
+    )
+    assert loaded == event_household_from_mapping(_example(), SCHEMA)
+    assert market_priors_from_mapping(yaml.safe_load(market_path.read_text(encoding="utf-8"))) == (
+        MARKET
+    )
+    current, *_ = resolve_scenarios(event_household_from_mapping(_example(), SCHEMA))
+    converted, *_ = resolve_scenarios(loaded)
+    run = {"n_paths": 5, "months": 24, "monthly": True}
+    assert run_simulation(converted, MARKET, **run) == run_simulation(current, MARKET, **run)
+
+
+def test_command_refuses_to_overwrite(tmp_path: Any) -> None:
+    """Check that conversion never replaces files that already exist."""
+    source = tmp_path / "earlier"
+    destination = tmp_path / "converted"
+    _write_earlier(source)
+    convert_config_folder(source, destination)
+    marker = destination / "household.yaml"
+    before = marker.read_bytes()
+
+    with pytest.raises(ConfigError, match="already exists"):
+        convert_config_folder(source, destination)
+
+    assert marker.read_bytes() == before
+    assert (source / "household.yaml").read_text(encoding="utf-8") == yaml.safe_dump(
+        _earlier(), sort_keys=False
+    )
+
+
+def test_command_refuses_the_repository(tmp_path: Any) -> None:
+    """Check that converted files cannot be written inside the repository."""
+    source = tmp_path / "earlier"
+    _write_earlier(source)
+    with pytest.raises(ConfigError, match="inside the repository"):
+        convert_config_folder(source, DEFAULT_CONFIG_FOLDER)
+
+
+def test_command_main_writes_the_converted_folder(tmp_path: Any) -> None:
+    """Check that the module command converts a folder."""
+    source = tmp_path / "earlier"
+    destination = tmp_path / "converted"
+    _write_earlier(source)
+
+    main([str(source), str(destination)])
+
+    assert (destination / "household.yaml").is_file()
+    assert (destination / "market.yaml").is_file()
+    assert CONVERT_COMMAND.endswith("config_migration")
+
+
+def _dotted_member(raw: dict[str, Any]) -> None:
+    """Give the partner a member id that contains a dot."""
+    raw["members"][1]["id"] = "part.ner"
+    _shared(raw, "partner_job")["config"]["member"] = "part.ner"
+
+
+@pytest.mark.parametrize(
+    ("setup", "match"),
+    [
+        ("missing", "config folder not found"),
+        ("overwrite", "already exists"),
+        ("current", "already in the current format"),
+        ("dotted", "part.ner"),
+        ("rate", "must be supplied"),
+        ("yaml", "invalid YAML"),
+    ],
+)
+def test_command_main_prints_errors_without_a_traceback(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str], setup: str, match: str
+) -> None:
+    """Check that a failed command prints the error and exits with status 1."""
+    source = tmp_path / "earlier"
+    destination = tmp_path / "converted"
+    _write_earlier(source)
+    if setup == "missing":
+        source = tmp_path / "missing"
+    elif setup == "overwrite":
+        convert_config_folder(source, destination)
+    elif setup == "current":
+        write_config_set(
+            ConfigSet(event_household_from_mapping(_example(), SCHEMA), MARKET), source
+        )
+    elif setup == "dotted":
+        raw = _earlier()
+        _dotted_member(raw)
+        (source / "household.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), "utf-8")
+    elif setup == "rate":
+        raw = _earlier()
+        raw["shared_events"] = [event for event in raw["shared_events"] if event["type"] != "job"]
+        for scenario in raw["scenarios"]:
+            scenario["events"] = [event for event in scenario["events"] if event["type"] != "job"]
+        (source / "household.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), "utf-8")
+    else:
+        (source / "household.yaml").write_text("a: [", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as caught:
+        main([str(source), str(destination)])
+
+    captured = capsys.readouterr()
+    assert caught.value.code == 1
+    assert match in captured.err
+    assert "Traceback" not in captured.err
+    assert "Traceback" not in captured.out
+    if setup == "yaml":
+        assert str(source / "household.yaml") in captured.err
+
+
+def test_member_id_with_a_dot_is_refused() -> None:
+    """Check that a current job for a dotted member id is refused and named."""
+    raw = _earlier()
+    raw["members"][1]["id"] = "part.ner"
+    _shared(raw, "partner_job")["config"]["member"] = "part.ner"
+    changed = copy.deepcopy(_shared(raw, "partner_job"))
+    changed["config"]["base_salary_gbp"] = 60000.0
+    raw["scenarios"][1]["events"].append(changed)
+
+    with pytest.raises(ConfigError, match="part.ner") as caught:
+        migrate_household(raw)
+
+    assert "dot" in str(caught.value)
+
+
+def test_housing_replaced_by_another_type_stays_out() -> None:
+    """Check that a scenario replacement of housing keeps the shared New home out."""
+    raw = _earlier()
+    event = copy.deepcopy(_shared(raw, "child_1"))
+    event["id"] = "home"
+    event["config"]["parental_leave"] = []
+    raw["scenarios"][1]["events"].append(event)
+
+    migrated = migrate_household(raw)
+    first, second, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    assert "home" in {item.id for item in first.events}
+    assert next(item for item in second.events if item.id == "home").type == "child"
+    assert second.household.mortgage.remortgage is None
+    first.view(120)
+    second.view(120)
+
+
+def test_unused_shared_job_linked_to_one_scenario_converts() -> None:
+    """Check that an unused shared job can start from an event that one scenario holds."""
+    raw = _earlier()
+    job = _shared(raw, "partner_job")
+    job["timing"]["start"] = _ref("start", event="cue")
+    cue = copy.deepcopy(_shared(raw, "child_1")) | {
+        "id": "cue",
+        "timing": {"start": 0, "end": None},
+    }
+    cue["config"]["parental_leave"] = []
+    raw["scenarios"][0]["events"].append(cue)
+    for scenario in raw["scenarios"]:
+        scenario["remove_events"] = ["partner_job"]
+
+    migrated = migrate_household(raw)
+
+    assert "current_job" in migrated["members"][1]
+    for scenario in resolve_scenarios(event_household_from_mapping(migrated, SCHEMA)):
+        assert _current_job(scenario) is None
+        scenario.view(120)

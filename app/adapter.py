@@ -17,6 +17,7 @@ from household_planner.config import (
     MarketPriors,
     load_config_set,
 )
+from household_planner.config_migration import earlier_config_error, is_earlier_folder
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
@@ -60,10 +61,16 @@ def load_inputs(folder: str | Path | None = None) -> ConfigSet:
         The household and market inputs.
 
     Raises:
-        ConfigError: If the folder or one of its files is missing or invalid.
+        ConfigError: If the folder or one of its files is missing or invalid, or the folder
+            holds an earlier format that must be converted first.
     """
     schema = EventSchema(EventConfig, Timing, REGISTRY.config_types())
-    return load_config_set(schema, DEFAULT_CONFIG_FOLDER if folder is None else folder)
+    if folder is None:
+        return load_config_set(schema, DEFAULT_CONFIG_FOLDER)
+    path = Path(folder).expanduser()
+    if path.is_dir() and is_earlier_folder(path):
+        raise earlier_config_error(path)
+    return load_config_set(schema, path)
 
 
 def _choose(
