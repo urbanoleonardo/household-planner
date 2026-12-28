@@ -25,7 +25,7 @@ def load_state(folder: Path | None) -> AppState:
     """Load a config folder into a new app state, keeping any loading error."""
     name = "Baseline example" if folder is None else folder.expanduser().resolve().name
     try:
-        return AppState(load_inputs(folder), name)
+        return AppState(load_inputs(folder), name, config_folder=folder)
     except (ConfigError, yaml.YAMLError, OSError, UnicodeDecodeError) as error:
         return AppState(None, name, load_error=str(error))
 
