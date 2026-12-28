@@ -1,0 +1,50 @@
+{
+  "format_version": 1,
+  "driver": "house_prices.K02000001.all",
+  "model": "yearly_ar1_normal",
+  "data": [
+    {
+      "source": "Synthetic house price growth after inflation",
+      "start": "2010-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 20
+    },
+    {
+      "source": "Synthetic CPI index",
+      "start": "2010-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 20
+    }
+  ],
+  "seed": 2026,
+  "diagnostics": null,
+  "draws": {
+    "mean": [0.0194, 0.0248, 0.0161, 0.0258, 0.0184, 0.0198, 0.0185, 0.0222, 0.0277, 0.0185, 0.0248, 0.0179, 0.023, 0.0209, 0.0229, 0.0195, 0.0271, 0.0187, 0.0257, 0.0228],
+    "persistence": [0.4581, 0.4903, 0.5985, 0.4456, 0.5492, 0.3724, 0.7164, 0.4284, 0.6171, 0.5853, 0.5413, 0.4878, 0.4841, 0.3399, 0.5814, 0.3643, 0.3899, 0.333, 0.3635, 0.4809],
+    "shock_scale": [0.0394, 0.0583, 0.0505, 0.053, 0.0463, 0.0528, 0.0559, 0.0502, 0.0419, 0.0546, 0.0542, 0.0543, 0.0453, 0.0492, 0.0452, 0.0512, 0.0461, 0.045, 0.0545, 0.0596]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {
+      "name": "Spread",
+      "status": "pass",
+      "detail": "Synthetic example check.",
+      "value": null,
+      "threshold": null
+    },
+    {
+      "name": "Backtest against the historical distribution",
+      "status": "pass",
+      "detail": "Synthetic example check.",
+      "value": null,
+      "threshold": null
+    }
+  ],
+  "initial_state": {
+    "real_growth": -0.0519
+  }
+}

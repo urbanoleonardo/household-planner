@@ -1,0 +1,52 @@
+{
+  "format_version": 1,
+  "driver": "savings_spread",
+  "model": "yearly_ar1_bank_rate_linked",
+  "data": [
+    {
+      "source": "Synthetic cash savings rate",
+      "start": "2010-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 20
+    },
+    {
+      "source": "Synthetic Bank Rate",
+      "start": "2010-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 20
+    }
+  ],
+  "seed": 2026,
+  "diagnostics": null,
+  "draws": {
+    "mean": [0.0063, 0.0127, 0.0113, 0.0164, 0.0126, 0.013, 0.0091, 0.009, 0.0114, 0.0145, 0.0101, 0.0158, 0.0143, 0.0104, 0.0158, 0.0101, 0.0132, 0.0101, 0.0122, 0.0141],
+    "persistence": [0.5314, 0.6601, 0.5281, 0.5663, 0.667, 0.6221, 0.6411, 0.4831, 0.7355, 0.5138, 0.4455, 0.5739, 0.5653, 0.7101, 0.6073, 0.5357, 0.4982, 0.6524, 0.5895, 0.5579],
+    "shock_scale": [0.0024, 0.0033, 0.0029, 0.0032, 0.003, 0.0027, 0.0024, 0.0031, 0.0033, 0.0026, 0.0028, 0.0035, 0.0029, 0.0032, 0.0025, 0.0027, 0.0029, 0.003, 0.0025, 0.003],
+    "bank_rate_response": [0.2469, 0.1553, 0.2755, 0.3057, 0.1557, 0.2942, 0.1625, 0.3397, 0.2419, 0.1391, 0.4176, 0.331, 0.333, 0.2434, 0.3499, 0.2956, 0.2428, 0.2956, 0.2934, 0.2513]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {
+      "name": "Spread",
+      "status": "pass",
+      "detail": "Synthetic example check.",
+      "value": null,
+      "threshold": null
+    },
+    {
+      "name": "10-year coverage",
+      "status": "warn",
+      "detail": "Synthetic example warning. Reported only.",
+      "value": null,
+      "threshold": null
+    }
+  ],
+  "initial_state": {
+    "savings_spread": 0.0069,
+    "savings_rate": 0.0177
+  }
+}

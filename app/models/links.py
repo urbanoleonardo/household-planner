@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from app.layout import Shell
 
 LINK = "How this is modeled"
+THROUGH = {"policy": {"mortgage": "mortgage rates", "savings": "the cash savings rate"}}
+"""Drivers that inputs follow through another driver."""
 
 _FOCUS = """
 (() => {
@@ -162,4 +164,11 @@ def users_of(config: ConfigSet, driver: str) -> list[InputLink]:
     for scope, events in scopes:
         for event in events:
             found += _walk(event, (), scope, event, f"event.{scope}.{event.id}")
-    return [link for link in found if link.driver == driver]
+    through = THROUGH.get(driver, {})
+    return [
+        replace(link, label=f"{link.label} (through {through[link.driver]})", driver=driver)
+        if link.driver in through
+        else link
+        for link in found
+        if link.driver == driver or link.driver in through
+    ]
