@@ -1,6 +1,6 @@
 # Household Planner
 
-[![Project Status: WIP – Initial development is in progress, but there has not yet been a stable, usable release suitable for the public.](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
+[![Project Status: Active – The project has reached a stable, usable state and is being actively developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
 
 Household Planner is a general household wealth simulator for running and comparing scenarios
 built from life events. A scenario is a starting household plus a series of life events, such as
@@ -207,6 +207,7 @@ own. Separate review agents check each pull request before it merges.
 - [Data sources](data/README.md): historical series, their provenance, and their licences.
 - [Module map](docs/modules.md): module boundaries, inputs, and outputs.
 - [SECURITY.md](SECURITY.md): how to report a security problem.
+- [CHANGELOG.md](CHANGELOG.md): release notes for each version.
 
 ## Licence
 

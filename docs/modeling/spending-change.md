@@ -1,6 +1,6 @@
 # Spending change
 
-Status: proposed. This note needs a maintainer's approval before the behavior is built.
+Status: accepted.
 
 ## Rule
 

@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-Household Planner is in early development and has no tagged releases. Security fixes go to the
-latest commit on `main`.
+Security fixes go to the latest release and to the latest commit on `main`.
 
 ## Reporting a vulnerability
 
