@@ -105,13 +105,17 @@ def _named[T](value: object, key: str, parse: Callable[[object, str], T]) -> Map
     )
 
 
-def _items[T](value: object, key: str, cls: type[T]) -> tuple[T, ...]:
+def _items[T: (DataSource, ValidationResult)](
+    value: object, key: str, cls: type[T]
+) -> tuple[T, ...]:
     if not isinstance(value, tuple | list):
         raise FitError(f"{key} must be a list.")
     return tuple(_section(cls, item, f"{key}[{i}]") for i, item in enumerate(value))
 
 
-def _section[T](cls: type[T], value: object, key: str) -> T:
+def _section[T: (DataSource, ValidationResult, Diagnostics, SavedFit)](
+    cls: type[T], value: object, key: str
+) -> T:
     """Build a section from a mapping whose keys match its fields."""
     if isinstance(value, cls):
         return value

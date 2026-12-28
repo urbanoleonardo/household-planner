@@ -33,6 +33,9 @@ jobs:
       - name: Check formatting
         run: uv run --locked --extra dev --extra app ruff format --check .
 
+      - name: Check types
+        run: uv run --locked --extra dev --extra app pyright
+
       - name: Test
         run: uv run --locked --extra dev --extra app pytest
 
