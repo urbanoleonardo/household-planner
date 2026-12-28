@@ -30,6 +30,7 @@ from app.models.investments import (
 from app.models.licences import SYNTHETIC, licence_of
 from app.models.saved import example_fits
 from app.state import AppState
+from household_planner import correlations
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
 from household_planner.config import BOND_INDEX, ConfigSet
 from household_planner.draws import DrawSource
@@ -42,6 +43,7 @@ from household_planner.investments import (
     USD_GBP,
     InvestmentProcess,
 )
+from household_planner.macro import Macro
 
 PERIOD = SimulationPeriod(CalendarMonth(2030, 1), 120)
 US, WORLD = "equity_us_large_cap", "equity_developed"
@@ -132,6 +134,37 @@ def test_short_period_keeps_its_own_return(fits: dict[str, SavedFit]) -> None:
             await user.should_see("Values for the 6 months starting Jan 2030.")
 
     asyncio.run(visit())
+
+
+def test_futures_follow_correlated_drivers(config: ConfigSet) -> None:
+    """Check that futures use the engine's correlated shocks and linked bond yield."""
+    fits = example_fits(PERIOD.start)
+    size = len(correlations.DRIVERS)
+    values = {"mean": 0.04, "persistence": 0.8, "shock_scale": 0.01, "pass_through": 0.5}
+    link = replace(
+        fits[EQUITY_CORRELATION],
+        driver=correlations.DRIVER,
+        model=correlations.MODEL,
+        draws={"correlation": np.eye(size)[None]}
+        | {f"yield_{name}": np.array([value]) for name, value in values.items()},
+    )
+    fits[correlations.DRIVER] = link
+    period = SimulationPeriod(PERIOD.start, 12)
+    request = FuturesRequest(fits, period, 20, 4)
+    pages = read_investments(request, EngineFutures())
+    futures = pages[BOND_INDEX].futures
+    assert futures is not None and "follows Bank Rate" in futures.note
+    assert pages[BOND_INDEX].parameters[0].label.startswith("Long-run gilt yield when Bank Rate")
+
+    draws = DrawSource(4, 20)
+    macro = Macro(config.market, draws, 20, fits, Calendar(period.start))
+    assert macro.investments is not None
+    total = np.zeros(20)
+    for month in range(12):
+        draws.set_month(month)
+        macro.inflation(month)
+        total += np.log1p(macro.investments.current().returns[BOND_INDEX])
+    assert futures.bands[2, 0] == pytest.approx(np.median(np.expm1(total)))
 
 
 def test_futures_sources(fits: dict[str, SavedFit]) -> None:

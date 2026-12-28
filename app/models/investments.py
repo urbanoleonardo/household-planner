@@ -9,7 +9,7 @@ from functools import cache
 import numpy as np
 import yaml
 
-from app.fits import FITS_FOLDER
+from app.fits import FITS_FOLDER, supports
 from app.models.driver import (
     Driver,
     DriverTab,
@@ -28,6 +28,7 @@ from app.models.driver import (
     summarize,
 )
 from app.models.inflation import EXAMPLE_FOLDER, EXAMPLE_NOTE, EngineFutures
+from household_planner import correlations
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, SimulationPeriod
 from household_planner.config import BOND_INDEX, EQUITY_INDICES, ConfigSet
 from household_planner.draws import DrawSource
@@ -40,9 +41,11 @@ from household_planner.investments import (
     FAT_MODELS,
     INDEX_CURRENCIES,
     USD_GBP,
+    InvestmentMonth,
     InvestmentProcess,
 )
-from household_planner.macro import build_processes
+from household_planner.macro import InflationProcess, build_processes
+from household_planner.rates import InterestRatesProcess
 
 HISTORY_FILE = "investments_history.yaml"
 """The synthetic yearly history stored with the example investment fits."""
@@ -131,7 +134,7 @@ BOND_DRIVER = Driver(
     "Bank of England 10-year gilt yield (IUDMNZC)",
     "Bond returns earn the 10-year gilt yield and lose value when that yield rises. The yield "
     "drifts back toward a long-run average. The model leaves out credit risk and the shape of "
-    "the yield curve, and moves independently of equity and the exchange rate.",
+    "the yield curve, and understates extreme months. Unless the correlations between drivers are in use, it moves independently of equity and the exchange rate.",
     lambda c: None,
     fixed_detail=_fixed_bonds,
 )
@@ -143,7 +146,7 @@ FX_DRIVER = Driver(
     "Bank of England USD/GBP spot rate (XUDLUSS)",
     "The value of one US dollar in pounds wanders with no expected direction. A fall in the "
     "dollar lowers the pound value of unhedged dollar holdings and share awards (RSUs). The "
-    "model understates extreme months and moves independently of equity and bonds.",
+    "model understates extreme months and, unless the correlations between drivers are in use, moves independently of equity and bonds.",
     lambda c: Range(0.0),
     unit="% change per year",
     basis="change in the dollar against the pound",
@@ -157,11 +160,28 @@ _PHRASES = {driver.id: driver.phrase for driver in DRIVERS}
 NOTE = "The planner's simulation uses this same investment process, seed, and number of futures."
 
 
-def _process(
-    fits: Mapping[str, SavedFit], draws: DrawSource, period: SimulationPeriod
-) -> InvestmentProcess:
-    chosen = {name: fits[name] for name in InvestmentProcess.drivers if name in fits}
-    return build_processes(chosen, draws, Calendar(period.start))[InvestmentProcess.name]
+class _Run:
+    """The engine's investment process, linked to the other drivers when their correlations run."""
+
+    def __init__(self, fits: Mapping[str, SavedFit], draws: DrawSource, period: SimulationPeriod):
+        self.draws = draws
+        self.linked = correlations.DRIVER in fits
+        if self.linked:
+            chosen = {name: fit for name, fit in fits.items() if supports(name)}
+        else:
+            chosen = {name: fits[name] for name in InvestmentProcess.drivers if name in fits}
+        processes = build_processes(chosen, draws, Calendar(period.start))
+        self.process: InvestmentProcess = processes[InvestmentProcess.name]
+        self._inflation = processes.get(InflationProcess.name)
+        self._rates = processes.get(InterestRatesProcess.name)
+
+    def step(self, month: int) -> InvestmentMonth:
+        """Draw the investment drivers of `month`."""
+        self.draws.set_month(month)
+        if self.linked:
+            annual, _ = self._inflation.step(month)
+            self._rates.step(month, annual)
+        return self.process.step(month)
 
 
 def _starts(months: int) -> list[int]:
@@ -172,17 +192,14 @@ def _starts(months: int) -> list[int]:
     return starts
 
 
-def _windows(
-    process: InvestmentProcess, draws: DrawSource, months: int
-) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+def _windows(run: _Run, months: int) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
     """Return each driver's log returns over each window and over the whole period."""
     starts = _starts(months)
-    n_paths = process.correlation.shape[0]
+    n_paths = run.process.correlation.shape[0]
     windows = {d.id: np.zeros((len(starts), n_paths)) for d in DRIVERS}
     totals = {d.id: np.zeros(n_paths) for d in DRIVERS}
     for month in range(months):
-        draws.set_month(month)
-        step = process.step(month)
+        step = run.step(month)
         year = month // MONTHS_PER_YEAR
         inside = [
             i
@@ -213,12 +230,17 @@ class InvestmentFutures:
         period = request.period
         calendar = Calendar(period.start)
         draws = DrawSource(request.seed, request.n_paths)
-        process = _process(request.fits, draws, period)
-        windows, totals = _windows(process, draws, period.months)
+        run = _Run(request.fits, draws, period)
+        process = run.process
+        windows, totals = _windows(run, period.months)
         starts = _starts(period.months)
         months = tuple(calendar.month_at(start) for start in starts)
         span = min(period.months, MONTHS_PER_YEAR)
         notes = {USD_GBP: f" Starts at £{process.initial_rate:.2f} per US dollar."}
+        linked = ""
+        if run.linked:
+            linked = " Shocks move together with the other economic drivers."
+            notes[BOND_INDEX] = " The gilt yield follows Bank Rate."
         overlap = ""
         if period.months > MONTHS_PER_YEAR and period.months % MONTHS_PER_YEAR:
             overlap = " The last point covers the final 12 months of the simulation."
@@ -228,7 +250,7 @@ class InvestmentFutures:
                 bands(np.expm1(paths)),
                 summarize(np.expm1(totals[name] * span / period.months)),
                 request.n_paths,
-                self.note + notes.get(name, "") + overlap,
+                self.note + linked + notes.get(name, "") + overlap,
                 span,
             )
             for name, paths in windows.items()
@@ -276,10 +298,12 @@ def _observed(
 def _settled(fits: Mapping[str, SavedFit], request: FuturesRequest) -> dict[str, np.ndarray]:
     """Return one year of returns drawn from each fitted distribution at its long-run level."""
     bond = fits[BOND_INDEX]
-    level = float(np.median(bond.draws["mean"]))
+    link = fits.get(correlations.DRIVER)
+    mean = bond.draws["mean"] if link is None else link.draws["yield_mean"]
+    level = float(np.median(mean))
     settled = dict(fits) | {BOND_INDEX: replace(bond, initial_state={"gilt_yield": level})}
     draws = DrawSource(request.seed, _FITTED_PATHS)
-    _, totals = _windows(_process(settled, draws, request.period), draws, MONTHS_PER_YEAR)
+    _, totals = _windows(_Run(settled, draws, request.period), MONTHS_PER_YEAR)
     return {name: np.expm1(total) for name, total in totals.items()}
 
 
@@ -327,6 +351,20 @@ def _bond_parameters(fit: SavedFit) -> list[Parameter]:
     return found
 
 
+def _linked_bond_parameters(fit: SavedFit, link: SavedFit) -> list[Parameter]:
+    draws = link.draws
+    center = rate(correlations.BANK_RATE_CENTER)
+    return [
+        Parameter.of(f"Long-run gilt yield when Bank Rate is {center}", draws["yield_mean"]),
+        Parameter.of(
+            "Share of a Bank Rate change passed to the yield", draws["yield_pass_through"]
+        ),
+        Parameter.of("Carry-over of the yield from last year", draws["yield_persistence"]),
+        Parameter.of("Yearly variation in the gilt yield", draws["yield_shock_scale"], points),
+        Parameter.of("Bond duration", fit.draws["duration"], _years),
+    ]
+
+
 def _fx_parameters(fit: SavedFit) -> list[Parameter]:
     return [Parameter.of("Yearly variation", fit.draws["shock_scale"], points), *_tails(fit)]
 
@@ -360,7 +398,8 @@ def read_investments(
     fits = request.fits
     if not any(name in fits for name in InvestmentProcess.drivers):
         return {}
-    order = _process(fits, DrawSource(request.seed, 1), request.period).order
+    order = _Run(fits, DrawSource(request.seed, 1), request.period).process.order
+    link = fits.get(correlations.DRIVER)
     source = _futures_source(futures)
     correlation = fits[EQUITY_CORRELATION]
     stored = load_gilt_yield() if gilt is None else gilt
@@ -373,7 +412,9 @@ def read_investments(
             parameters = _equity_parameters(fit, correlation, order)
             checks += tuple(_readable(check, driver.id) for check in correlation.validation)
         elif driver.id == BOND_INDEX:
-            parameters = _bond_parameters(fit)
+            parameters = (
+                _bond_parameters(fit) if link is None else _linked_bond_parameters(fit, link)
+            )
         else:
             parameters = _fx_parameters(fit)
         pages[driver.id] = Fitted(
