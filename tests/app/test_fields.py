@@ -230,7 +230,7 @@ def test_house_price_settings_render_only_when_set() -> None:
 
     def present(user: Any, form: Any) -> None:
         assert form.problems == {}
-        assert user.find("House price area code")
+        assert user.find("House price area")
         _widget(user, "area").set_value("X00000002")
         kind = _widget(user, "property_type")
         assert tuple(kind.options) == PROPERTY_TYPES

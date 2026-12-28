@@ -238,7 +238,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "initial_rate": _rate("Interest rate", low=0),
             "remaining_months": _count("Remaining term", above=0),
             "monthly_payment_gbp": _monthly("Monthly payment"),
-            "area": FieldDef("House price area code", Kind.TEXT, "text"),
+            "area": FieldDef("House price area", Kind.TEXT, "text"),
             "property_type": _choice(
                 "Property type",
                 {
