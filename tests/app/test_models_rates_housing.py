@@ -66,6 +66,7 @@ def _source(name: str) -> DataSource:
 
 def _fits() -> dict[str, SavedFit]:
     fits = example_fits(PERIOD.start)
+    fits.pop("driver_correlations", None)
     for name in (BANK_RATE, MORTGAGE_SPREAD, LTV_PREMIUM, SAVINGS_SPREAD, HOME):
         fits[name] = replace(fits[name], data=(_source(name), _source("prices")))
     return fits

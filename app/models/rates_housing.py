@@ -27,7 +27,13 @@ from app.models.driver import (
     summarize,
     weakest,
 )
-from app.models.inflation import EXAMPLE_FOLDER, EXAMPLE_NOTE, EngineFutures, fixed_cpi
+from app.models.inflation import (
+    EXAMPLE_FOLDER,
+    EXAMPLE_NOTE,
+    EngineFutures,
+    fixed_cpi,
+    linked_fits,
+)
 from household_planner import interest_rates_model as rates_model
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar
 from household_planner.config import ConfigSet
@@ -202,12 +208,26 @@ def _chosen(request: FuturesRequest) -> tuple[dict[str, SavedFit], str | None]:
 class _Run:
     """The engine's inflation, interest rate, and house price processes for one set of paths."""
 
-    def __init__(self, request: FuturesRequest, fits: Mapping[str, SavedFit], n_paths: int) -> None:
+    def __init__(
+        self,
+        request: FuturesRequest,
+        fits: Mapping[str, SavedFit],
+        n_paths: int,
+        linked: bool = False,
+    ) -> None:
         assert request.config is not None
         self.draws = DrawSource(request.seed, n_paths)
         inflation = {n: request.fits[n] for n in InflationProcess.drivers if n in request.fits}
         calendar = Calendar(request.period.start)
-        self.macro = Macro(request.config.market, self.draws, n_paths, inflation | fits, calendar)
+        chosen = inflation | dict(fits)
+        if linked:
+            prefix = HousePriceProcess.driver_prefix
+            chosen = {
+                name: fit
+                for name, fit in linked_fits(request.fits, chosen).items()
+                if name in fits or not name.startswith(prefix)
+            }
+        self.macro = Macro(request.config.market, self.draws, n_paths, chosen, calendar)
         self.rates = self.macro.interest_rates
         self.housing: HousePriceProcess | None = self.macro.processes.get(HousePriceProcess.name)
 
@@ -248,7 +268,7 @@ class RatesFutures:
             return {}
         period = request.period
         calendar = Calendar(period.start)
-        run = _Run(request, fits, request.n_paths)
+        run = _Run(request, fits, request.n_paths, linked=True)
         paths: dict[str, list[np.ndarray]] = {}
         for month in range(period.months):
             run.step(month)
