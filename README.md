@@ -8,16 +8,25 @@ a new job, childcare, or a house move. Each kind of event is reusable and has it
 The simulator runs thousands of possible futures and shows the range of outcomes that could
 follow.
 
-The local web app lets you edit a household and its scenarios, compare their results month by
-month, and inspect the economic models behind them. The current examples cover a UK household
-and its UK taxes.
+The current examples cover a UK household and its UK taxes. In the local web app you can:
+
+- Edit the shared household setup and create, rename, duplicate, or delete scenarios.
+- Add and edit life events on a timeline, for one scenario or for all of them.
+- Choose which scenarios to run and simulate 10,000 or 50,000 futures for each.
+- Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
+- Follow wealth and other measures month by month, with a shaded range of outcomes.
+- See which economic drivers a run used and inspect the economic models in the Models area.
+- Save and reload sets of inputs, and export inputs as YAML and results as CSV.
+- Use the same features on desktop and on mobile.
 
 <p>
   <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. The left panel lists four example scenarios and their life events. The right side compares the scenarios' wealth ranges and shows total wealth month by month.">
   <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Results view compares the wealth ranges of the example scenarios, with Inputs, Results, Models, and Run buttons along the bottom.">
 </p>
 
-*The app on desktop and mobile, using the synthetic example household.*
+*Desktop and mobile views of the synthetic example household. Four scenarios and their life
+events are on the left, and their wealth ranges and month-by-month total wealth are on the
+right. On mobile, the Inputs, Results, Models, and Run buttons sit along the bottom.*
 
 > Household Planner is an experimental simulation tool. Its results are not financial advice.
 
@@ -43,7 +52,9 @@ uv run --extra app python -m app.main
 ```
 
 It opens at `http://127.0.0.1:8080`. Choose **Run simulation**, or **Run** on mobile, to see the
-results. The **Models** area shows how the economic models work.
+results. The **Models** area shows how the economic models work. The example run uses fixed
+market assumptions; fitted models appear once you [fit them](#fit-economic-models) and start the
+app with that config folder.
 
 To use your own household, pass the folder that holds your config files:
 
@@ -56,7 +67,7 @@ port or `--no-browser` to start without opening a browser.
 
 ## Run from Python
 
-From the repository root, run this with `uv run python`:
+Save this as `example.py` in the repository root and run `uv run python example.py`:
 
 ```python
 from household_planner.config import load_market_priors
@@ -72,6 +83,34 @@ for scenario in load_scenarios("configs/example_household.yaml"):
 
 This prints each scenario's 10th, 50th, and 90th percentile wealth at the end of the simulation,
 in today's money. Without `n_paths`, the engine simulates 50,000 futures.
+
+## Private data
+
+`configs/` contains only synthetic examples. Keep personal data in a folder outside this
+repository:
+
+1. Create a private folder outside the repository, for example `~/household-planner-data`.
+2. Copy `configs/example_household.yaml` and `configs/example_market.yaml` into that folder as
+   `household.yaml` and `market.yaml`, and replace the example values with your own, keeping the
+   same format.
+3. Start the app with that folder:
+
+```bash
+uv run --extra app python -m app.main ~/household-planner-data
+```
+
+In the Python example above, use these two paths in place of the example files:
+
+```python
+market = load_market_priors("~/household-planner-data/market.yaml")
+scenarios = load_scenarios("~/household-planner-data/household.yaml")
+```
+
+The folder may also keep the `example_` file names. Never commit personal data.
+
+To use fitted economic models in the app, put their saved fits in a `fits/` folder inside that
+config folder, one JSON file per driver. The app's runs use the fits the engine supports, and
+the Models area shows every saved fit there.
 
 ## Fit economic models
 
@@ -91,46 +130,23 @@ models download data whose terms restrict redistribution, so that data stays in 
 the repository. [Data sources](data/README.md) lists every series and its terms, and the
 [modeling notes](docs/modeling/) describe each model and its options.
 
-The app uses the fits in that folder when you start it with the config folder. In Python, read
-them after the example above and pass them to the engine:
+The app uses the fits in that folder when you start it with the config folder. In Python, pass
+them to the engine:
 
 ```python
 from pathlib import Path
 
+from household_planner.config import load_market_priors
+from household_planner.engine import run_10y_sim
+from household_planner.events.scenario import load_scenarios
 from household_planner.fits import read_fit
 
-folder = Path("~/household-planner-data/fits").expanduser()
-fits = {fit.driver: fit for fit in map(read_fit, folder.glob("*.json"))}
+folder = Path("~/household-planner-data").expanduser()
+market = load_market_priors(folder / "market.yaml")
+scenario = load_scenarios(folder / "household.yaml")[0]
+fits = {fit.driver: fit for fit in map(read_fit, (folder / "fits").glob("*.json"))}
 result = run_10y_sim(scenario, market, n_paths=10_000, fits=fits)
 ```
-
-## Private data
-
-`configs/` contains only synthetic examples. Keep personal data in a folder outside this
-repository:
-
-1. Create a private folder outside the repository, for example `~/household-planner-data`.
-2. Copy `configs/example_household.yaml` and `configs/example_market.yaml` into that folder as
-   `household.yaml` and `market.yaml`, and replace the example values with your own, keeping the
-   same format.
-3. Start the app with that folder:
-
-```bash
-uv run --extra app python -m app.main ~/household-planner-data
-```
-
-In Python, pass the two files to `load_scenarios` and `load_market_priors`:
-
-```python
-market = load_market_priors("~/household-planner-data/market.yaml")
-scenarios = load_scenarios("~/household-planner-data/household.yaml")
-```
-
-The folder may also keep the `example_` file names. Never commit personal data.
-
-To use fitted economic models in the app, put their saved fits in a `fits/` folder inside that
-config folder, one JSON file per driver. The app's runs use the fits the engine supports, and
-the Models area shows every saved fit there.
 
 ## Architecture
 
@@ -183,6 +199,8 @@ own. Separate review agents check each pull request before it merges.
 
 ## Licence
 
+The code is MIT licensed. See [LICENSE](LICENSE).
+
 The historical series in `data/` are licensed under the
 [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
-See [Data sources](data/README.md) for their attribution. The code does not have a licence yet.
+See [Data sources](data/README.md) for their attribution.
