@@ -37,6 +37,9 @@ uv run pytest
 
 Use `uv run ruff format .` to apply formatting. CI runs the same checks on every pull request.
 
+A separate `calibration` CI job also installs the `calibration` extra and runs the PyMC tests
+that the default checks skip.
+
 ## Make a change
 
 - Keep each pull request to one concern, include its tests, and leave `main` working.
