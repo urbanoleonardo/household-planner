@@ -97,6 +97,7 @@ class Futures:
         overall: The average over the whole period.
         n_paths: Number of simulated futures.
         note: Where the futures come from.
+        span: Number of months each step covers.
     """
 
     months: tuple[CalendarMonth, ...]
@@ -104,6 +105,7 @@ class Futures:
     overall: Range
     n_paths: int
     note: str = ""
+    span: int = 12
 
 
 FuturesSource = Callable[[str, FuturesRequest], Futures | None]
@@ -126,6 +128,9 @@ class Driver:
         unit: Unit of the chart's value axis.
         marker: A month to mark on the simulated futures, with its label.
         basis: What the driver's figures measure, shown beside them.
+        fixed_basis: Where the fixed assumption comes from, shown beside it.
+        fixed_detail: Returns more about the assumptions the simulation uses without a fit.
+        needs_fit: Whether inputs follow the driver only once it has a saved fit.
     """
 
     id: str
@@ -139,6 +144,9 @@ class Driver:
     unit: str = "% per year"
     marker: tuple[CalendarMonth, str] | None = None
     basis: str = ""
+    fixed_basis: str = ""
+    fixed_detail: Callable[[ConfigSet], str] | None = None
+    needs_fit: bool = False
 
 
 @dataclass(frozen=True)

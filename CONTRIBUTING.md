@@ -27,6 +27,15 @@ To try the app with the synthetic examples:
 uv run --extra app python -m app.main
 ```
 
+To try the app with fitted economic models, build them into a config folder outside the
+repository and start the app with that folder. See
+[Fit economic models](README.md#fit-economic-models) for details.
+
+```bash
+uv run python -m household_planner.fit_all ~/household-planner-data
+uv run --extra app python -m app.main ~/household-planner-data
+```
+
 ## Run the checks
 
 ```bash
