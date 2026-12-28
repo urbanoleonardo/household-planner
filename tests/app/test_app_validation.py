@@ -64,17 +64,17 @@ def test_examples_have_no_problems() -> None:
 
 def test_shared_event_problem_is_listed_once() -> None:
     """Check that a problem on a shared event appears once under Shared setup."""
-    holiday = _shared("holiday")
-    broken = replace(holiday, config=replace(holiday.config, monthly_gbp=-1.0))
+    child = _shared("child_1")
+    broken = replace(child, config=replace(child.config, savings_monthly_gbp=-1.0))
 
     (problem,) = check(_with_event(broken), NAMES)
 
-    assert problem.summary == "Shared setup › Holiday › Monthly amount: Must be at least 0."
+    assert problem.summary == "Shared setup › First child › Child savings: Must be at least 0."
 
 
 def test_engine_errors_are_readable() -> None:
     """Check that engine errors use calendar months and field labels."""
-    broken = replace(_shared("holiday"), timing=Timing(5, 3))
+    broken = replace(_shared("child_1"), timing=Timing(5, 3))
     (problem,) = check(_with_event(broken), NAMES)
     assert problem.message == "Apr 2030 must be after the start Jun 2030."
 
@@ -113,8 +113,8 @@ def test_hidden_fields_do_not_block() -> None:
 
 def test_run_is_blocked_and_links_open_the_field() -> None:
     """Check that Run stops on a problem and its link opens the field."""
-    holiday = _shared("holiday")
-    broken = replace(holiday, config=replace(holiday.config, monthly_gbp=-1.0))
+    child = _shared("child_1")
+    broken = replace(child, config=replace(child.config, savings_monthly_gbp=-1.0))
 
     async def visit(user: User, shell: Shell) -> None:
         await user.should_see("Fix")
@@ -125,7 +125,7 @@ def test_run_is_blocked_and_links_open_the_field() -> None:
         user.find(marker="problem:0").click()
         await user.should_see("Back to timeline")
         assert shell.state.selected is None
-        _set(user, "config.monthly_gbp", "100")
+        _set(user, "config.savings_monthly_gbp", "100")
         await user.should_not_see("Fix 1 problem before running:")
 
     _visit(visit, _with_event(broken))
@@ -158,16 +158,16 @@ def test_engine_error_is_shown_beside_the_field() -> None:
 
 def test_broken_link_is_shown_in_the_editor() -> None:
     """Check that the editor shows a problem its event causes in a linked event."""
-    laptop = replace(_shared("laptop"), timing=Timing(TimingReference("holiday", "end", 0), None))
+    home = replace(_shared("home"), timing=Timing(TimingReference("child_1", "end", 0), None))
 
     async def visit(user: User, shell: Shell) -> None:
         user.find(marker="Shared setup").click()
-        user.find(marker="event:holiday").click()
+        user.find(marker="event:child_1").click()
         _set(user, "until:timing.end", True)
-        await user.should_see("Shared setup › New laptop › Starts")
+        await user.should_see("Shared setup › Home › Starts")
         assert shell.runner.validation.problems[0].area == EVENT
 
-    _visit(visit, _with_event(laptop))
+    _visit(visit, _with_event(home))
 
 
 def test_setting_an_end_clears_its_unreadable_entry() -> None:
@@ -175,7 +175,8 @@ def test_setting_an_end_clears_its_unreadable_entry() -> None:
 
     async def visit(user: User, shell: Shell) -> None:
         user.find(marker="Shared setup").click()
-        user.find(marker="event:holiday").click()
+        user.find(marker="event:child_1").click()
+        _set(user, "until:timing.end", False)
         _set(user, "month:timing.end", "")
         user.find("Run simulation").click()
         await user.should_see("Fix 1 problem before running:")
@@ -246,7 +247,7 @@ def test_validation_uses_the_configured_period(monkeypatch: pytest.MonkeyPatch) 
     assert horizons and set(horizons) == {12}
 
     horizons.clear()
-    late = replace(_shared("holiday"), timing=Timing(5, 3))
+    late = replace(_shared("child_1"), timing=Timing(5, 3))
     broken = replace_at(
         _with_event(late, _period(24)),
         ("household", "household", "spending", "shock_max_gbp"),
@@ -255,8 +256,8 @@ def test_validation_uses_the_configured_period(monkeypatch: pytest.MonkeyPatch) 
     assert any(p.area == EVENT for p in check(broken, NAMES, CONFIG))
     assert horizons and set(horizons) == {24}
 
-    holiday = replace(_shared("holiday"), timing=Timing(5, 3))
-    rolling = _with_event(holiday, _period(12, CURRENT_MONTH))
+    child = replace(_shared("child_1"), timing=Timing(5, 3))
+    rolling = _with_event(child, _period(12, CURRENT_MONTH))
     (problem,) = check(rolling, NAMES, current_month=CalendarMonth(2031, 1))
     assert "2031" in problem.message
 

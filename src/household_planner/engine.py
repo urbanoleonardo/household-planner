@@ -171,7 +171,7 @@ def run_simulation(
 
     rules = load_jurisdiction(household.country) if jurisdiction is None else jurisdiction
     run = RunState(state, draws, priors, macro, rules, emergency)
-    timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
+    timeline = Timeline(RunContext(view, n_paths, run), REGISTRY, household)
     recorder = MonthlyRecorder() if monthly else None
     market = None
     if market_paths is not None:

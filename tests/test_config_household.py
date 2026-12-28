@@ -68,6 +68,18 @@ def test_example_household_loads() -> None:
     for item in dataclasses.fields(LoanConfig):
         if is_optional(item):
             assert sections["mortgage"].pop(item.name) is None
+    for item in sections["spending"]["items"]:
+        if item.get("end") is None:
+            item.pop("end", None)
+        growth = item["growth"]
+        if growth.get("driver") == "cpi":
+            growth.pop("driver")
+        if growth.get("variation_std") == 0.0:
+            growth.pop("variation_std")
+    for pot in sections["savings_pots"]:
+        for name in ("start", "end", "growth"):
+            if pot.get(name) is None:
+                pot.pop(name, None)
     assert sections == {name: raw[name] for name in sections}
     assert [member.id for member in household.members] == ["primary", "partner"]
 

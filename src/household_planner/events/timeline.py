@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
+from household_planner.config import StartingHousehold
 from household_planner.events import PrimitiveRegistry
 from household_planner.events.base import (
     Claim,
@@ -140,27 +141,53 @@ class Timeline:
 
     Events run in order of start month, then the position of the member named by their
     config's `member` field (0 when absent), then their position in the event list.
+    Spending items and savings pots run after current jobs and before the other events.
     """
 
-    def __init__(self, run: RunContext, registry: PrimitiveRegistry) -> None:
+    def __init__(
+        self,
+        run: RunContext,
+        registry: PrimitiveRegistry,
+        household: StartingHousehold | None = None,
+    ) -> None:
         scenario = run.scenario
-        order = sorted(
-            range(len(scenario.events)),
-            key=lambda i: (
-                scenario.events[i].timing.start,
-                _member_position(scenario, scenario.events[i]),
-                i,
-            ),
-        )
+        slots: list[tuple[int, int, float, ResolvedTiming, str, Any]] = []
+        current = 0
+        for i, event in enumerate(scenario.events):
+            if event.id.startswith("members."):
+                current = i + 1
+            slots.append(
+                (
+                    event.timing.start,
+                    _member_position(scenario, event),
+                    float(i if i < current else i + 1000),
+                    event.timing,
+                    "event",
+                    i,
+                )
+            )
+        if household is not None:
+            from household_planner.spending import bind_goals
+
+            goals = bind_goals(household, run.state.household, run.state.draws)
+            for j, goal in enumerate(goals):
+                timing = ResolvedTiming(goal.start(), goal.end(), {"start": goal.start()})
+                slots.append((goal.start(), 0, float(current) + j / 1000.0, timing, "goal", goal))
+        slots.sort(key=lambda slot: (slot[0], slot[1], slot[2]))
         self._phases: dict[Phase, list[tuple[ResolvedTiming, EventInstance]]] = {
             phase: [] for phase in Phase
         }
-        for i in order:
-            event = scenario.events[i]
-            primitive = registry.get(event.type)
-            instance = primitive.bind(event, run)
-            for phase in primitive.phases:
-                self._phases[phase].append((event.timing, instance))
+        for _start, _member, _order, timing, kind, payload in slots:
+            if kind == "event":
+                event = scenario.events[payload]
+                primitive = registry.get(event.type)
+                instance = primitive.bind(event, run)
+                phases = primitive.phases
+            else:
+                instance = payload
+                phases = payload.phases()
+            for phase in phases:
+                self._phases[phase].append((timing, instance))
 
     def step(self, phase: Phase, month: MonthContext) -> None:
         """Call every active instance registered for `phase`."""

@@ -111,10 +111,53 @@ class GrowthSetting:
 
 
 @dataclass(frozen=True)
+class SpendingItem:
+    """A named monthly spending amount that starts at month 0.
+
+    Attributes:
+        id: Identifier, unique among spending items and savings pots.
+        name: Label for display.
+        monthly_gbp: Monthly amount at the start of the simulation.
+        growth: How `monthly_gbp` grows from the start of the simulation.
+        end: First month the item is no longer spent, or `None` to spend it through the end.
+    """
+
+    id: str
+    name: str
+    monthly_gbp: float
+    growth: GrowthSetting
+    end: int | None = None
+
+
+@dataclass(frozen=True)
+class SavingsPot:
+    """A named monthly saving toward a target. The pot earns no return.
+
+    Attributes:
+        id: Identifier, unique among spending items and savings pots.
+        name: Label for display.
+        monthly_gbp: Most added in a month, at the start of the simulation.
+        target_gbp: Balance at which the pot stops filling.
+        start: First month of saving, or `None` for month 0.
+        end: First month saving stops, or `None` to save through the end.
+        growth: Optional growth of `monthly_gbp` from the start of the simulation.
+    """
+
+    id: str
+    name: str
+    monthly_gbp: float
+    target_gbp: float
+    start: int | None = None
+    end: int | None = None
+    growth: GrowthSetting | None = None
+
+
+@dataclass(frozen=True)
 class SpendingConfig:
     """Monthly household spending and occasional one-off costs.
 
     Each `_growth` setting is optional. Without it, that item keeps its original behavior.
+    `items` are named spending amounts that start at month 0.
     """
 
     living_monthly_gbp: float
@@ -125,6 +168,7 @@ class SpendingConfig:
     shock_annual_probability: float
     shock_min_gbp: float
     shock_max_gbp: float
+    items: tuple[SpendingItem, ...]
     living_growth: GrowthSetting | None = None
     fixed_bills_growth: GrowthSetting | None = None
     discretionary_growth: GrowthSetting | None = None
@@ -537,6 +581,7 @@ class StartingHousehold:
     starting_balances: LiquidBalances
     spending: SpendingConfig
     emergency_fund: EmergencyFundConfig
+    savings_pots: tuple[SavingsPot, ...]
     estate_charge: EstateChargeSettings
     mortgage: LoanConfig
 
@@ -722,7 +767,10 @@ def _load_override(raw: object, key: str, where: str, scenario: str) -> Override
     value = raw["value"]
     parts = target.split(".")
     current_job = parts[0] == "members" and parts[2:3] == ["current_job"]
-    if current_job and (value is None or isinstance(value, dict)):
+    goal = (parts[0] == "spending" and parts[1:2] == ["items"] and len(parts) >= 3) or (
+        parts[0] == "savings_pots" and len(parts) >= 2
+    )
+    if (current_job or goal) and (value is None or isinstance(value, dict)):
         return Override(target, value)
     if not isinstance(value, float | int | bool | str):
         raise located_error(where, f"{key}.value", "must be a single value.", scenario)
@@ -928,7 +976,7 @@ def check_starting_household(
         (
             "spending",
             household.spending,
-            _non_negative(SpendingConfig)
+            {name: rule for name, rule in _non_negative(SpendingConfig).items() if name != "items"}
             | {
                 "shock_max_gbp": (
                     lambda v: v >= household.spending.shock_min_gbp,
@@ -969,6 +1017,7 @@ def check_starting_household(
         problem = invalid_value(section, rules)
         if problem:
             raise located_error(where, f"{prefix}.{problem[0]}", problem[1], scenario)
+    _check_goals(household, where, scenario)
     _check_mix(household.starting_balances.isa_mix, "starting_balances.isa_mix", where, scenario)
     for member in household.members:
         _check_mix(member.pension_mix, f"members.{member.id}.pension_mix", where, scenario)
@@ -980,6 +1029,48 @@ def check_starting_household(
                 f"must be '{member.id}'.",
                 scenario,
             )
+
+
+def _check_goals(household: StartingHousehold, where: str, scenario: str | None) -> None:
+    """Check spending items, savings pots, and that their ids are unique."""
+    seen: set[str] = set()
+    for i, item in enumerate(household.spending.items):
+        key = f"spending.items[{i}]"
+        _check_goal_id(item.id, key, seen, where, scenario)
+        problem = invalid_value(item, {"monthly_gbp": NON_NEGATIVE})
+        if problem:
+            raise located_error(where, f"{key}.{problem[0]}", problem[1], scenario)
+        problem = invalid_value(item.growth, GROWTH_RULES)
+        if problem:
+            raise located_error(where, f"{key}.growth.{problem[0]}", problem[1], scenario)
+        if item.end is not None and item.end <= 0:
+            raise located_error(where, f"{key}.end", "must be after month 0.", scenario)
+    for i, pot in enumerate(household.savings_pots):
+        key = f"savings_pots[{i}]"
+        _check_goal_id(pot.id, key, seen, where, scenario)
+        problem = invalid_value(pot, {"monthly_gbp": NON_NEGATIVE, "target_gbp": NON_NEGATIVE})
+        if problem:
+            raise located_error(where, f"{key}.{problem[0]}", problem[1], scenario)
+        start = 0 if pot.start is None else pot.start
+        if start < 0:
+            raise located_error(where, f"{key}.start", "must be 0 or more.", scenario)
+        if pot.end is not None and pot.end <= start:
+            raise located_error(where, f"{key}.end", "must be after the start month.", scenario)
+        if pot.growth is not None:
+            problem = invalid_value(pot.growth, GROWTH_RULES)
+            if problem:
+                raise located_error(where, f"{key}.growth.{problem[0]}", problem[1], scenario)
+
+
+def _check_goal_id(
+    goal_id: str, key: str, seen: set[str], where: str, scenario: str | None
+) -> None:
+    """Refuse a blank or repeated spending item or savings pot id."""
+    if not goal_id.strip():
+        raise located_error(where, f"{key}.id", "must be a non-empty string.", scenario)
+    if goal_id in seen:
+        raise located_error(where, f"{key}.id", "repeats an earlier id.", scenario)
+    seen.add(goal_id)
 
 
 def _non_negative(cls: type) -> dict[str, Rule]:

@@ -158,15 +158,15 @@ def test_out_of_limit_values_are_flagged() -> None:
 
 def test_visibility_follows_the_values() -> None:
     """Check that fields that do not apply are hidden."""
-    goal = replace(_event("spending_goal"), kind="outflow")
+    remortgage = _event("housing").remortgage
 
     def check(user: Any, form: Any) -> None:
-        target = form._controls[("target_gbp",)]
-        assert not target.element.visible
-        _widget(user, "kind").set_value("reserve")
-        assert target.element.visible
+        limit = form._controls[("lump_trigger_gbp",)]
+        assert limit.element.visible
+        _widget(user, "ltv_mode").set_value("lump_always")
+        assert not form._controls[("lump_trigger_gbp",)].element.visible
 
-    _form(goal, check)
+    _form(remortgage, check)
 
 
 def test_tuples_and_undefined_fields_render() -> None:

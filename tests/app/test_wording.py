@@ -270,7 +270,7 @@ def test_input_labels_and_groups() -> None:
     choices = {label for d in definitions for _, label in d.choices}
 
     assert {"Emergency cash", "Person", "Paydown limit", "Loan-to-value level to report"} <= labels
-    assert {"Amount", "Share awards (RSUs)"} <= groups
+    assert {"Share awards (RSUs)"} <= groups
     assert "Salary growth, bonus, and RSUs" in choices
     for entries in FIELDS.values():
         for name, definition in entries.items():

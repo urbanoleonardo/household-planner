@@ -30,11 +30,12 @@ from household_planner.config import (
     ConfigSet,
     GrowthSetting,
     MarketPriors,
+    SavingsPot,
     SpendingConfig,
+    SpendingItem,
 )
 from household_planner.events.child import ChildConfig
 from household_planner.events.job import JobConfig
-from household_planner.events.spending_goal import SpendingGoalConfig
 
 if TYPE_CHECKING:
     from app.inputs.household import EditableForm
@@ -143,7 +144,7 @@ class Slot:
 
     def on_note(self, owner: Any) -> str:
         """Return what the growth setting changes."""
-        if isinstance(owner, SpendingGoalConfig) and owner.kind == "reserve":
+        if isinstance(owner, SavingsPot):
             return f"{self.note} The target balance stays as entered."
         return self.note
 
@@ -188,9 +189,13 @@ SLOTS: Mapping[tuple[type, str], Slot] = {
         "Follows CPI.",
         "Applies to childcare fees and costs after childcare. Childcare support stays as entered.",
     ),
-    (SpendingGoalConfig, "growth"): Slot(
+    (SpendingItem, "growth"): Slot(
         "Stays at the amount entered.",
         "Grows from the start of the simulation.",
+    ),
+    (SavingsPot, "growth"): Slot(
+        "Stays at the amount entered.",
+        "Grows from the start of the simulation. The target balance stays as entered.",
     ),
 }
 """Every config field that holds an optional growth setting."""
@@ -623,6 +628,8 @@ def _settings(config: ConfigSet) -> list[GrowthSetting]:
     household = config.household
     spending = household.household.spending
     found = [getattr(spending, name) for cls, name in SLOTS if cls is SpendingConfig]
+    found += [item.growth for item in spending.items]
+    found += [pot.growth for pot in household.household.savings_pots]
     events = [*household.shared_events, *(e for s in household.scenarios for e in s.events)]
     found += [getattr(event.config, "growth", None) for event in events]
     return [setting for setting in found if setting is not None]

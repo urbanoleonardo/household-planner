@@ -170,6 +170,11 @@ def _walk(owner: Any, path: Path, scope: str | None, event: Any, form: str) -> l
             found.append(InputLink(label, driver, scope, event_id, form, here))
         elif is_dataclass(value):
             found += _walk(value, here, scope, event, form)
+        elif isinstance(value, tuple):
+            for i, item in enumerate(value):
+                if is_dataclass(item):
+                    label_event = item if getattr(item, "name", None) else event
+                    found += _walk(item, (*here, i), scope, label_event, form)
     return found
 
 

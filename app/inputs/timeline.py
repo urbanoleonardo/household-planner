@@ -29,7 +29,6 @@ _AXIS_LABELS = 5
 ICONS = {
     "job": "work",
     "child": "child_care",
-    "spending_goal": "savings",
     "housing": "home",
 }
 """The icon of each event type."""
@@ -142,10 +141,6 @@ def summary(
                 _money(c.childcare_late_monthly_gbp),
             )
             return f"Childcare {early} to {late}/mo"
-        case "spending_goal":
-            if c.kind == "reserve":
-                return f"Save up to {_money(c.monthly_gbp)}/mo to {_money(c.target_gbp)}"
-            return f"Spend {_money(c.monthly_gbp)}/mo"
         case "housing":
             r = c.remortgage
             when = f"after {r.offset_months} months"

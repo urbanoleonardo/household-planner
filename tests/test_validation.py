@@ -15,7 +15,6 @@ from household_planner.config import (
     load_market_priors,
 )
 from household_planner.engine import run_simulation
-from household_planner.events import REGISTRY
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 
 MARKET_PATH = DEFAULT_CONFIG_FOLDER / "example_market.yaml"
@@ -125,8 +124,6 @@ def test_invalid_household_values_are_rejected(section: str, key: str, value: An
         ("home", "remortgage.interval_months", 0),
         ("home", "remortgage.target_ltv", 1.2),
         ("home", "goal.mortgage_term_months", 0),
-        ("holiday", "monthly_gbp", -5.0),
-        ("savings_pot", "target_gbp", -1.0),
     ],
 )
 def test_primitives_reject_invalid_values(event_id: str, path: str, value: Any) -> None:
@@ -142,13 +139,18 @@ def test_primitives_reject_invalid_values(event_id: str, path: str, value: Any) 
     )
 
 
-def test_primitive_validation_records_location_directly() -> None:
-    """Check that a primitive's own validation sets the error fields."""
-    view = SCENARIO.view(120)
-    event = next(e for e in view.events if e.id == "holiday")
-    bad = dataclasses.replace(event, config=dataclasses.replace(event.config, monthly_gbp=-1.0))
+def test_spending_item_rejects_a_negative_amount() -> None:
+    """Check that a negative spending item is rejected on the household."""
+    items = tuple(
+        dataclasses.replace(item, monthly_gbp=-5.0) if item.id == "holiday" else item
+        for item in SCENARIO.household.spending.items
+    )
+    household = dataclasses.replace(
+        SCENARIO.household,
+        spending=dataclasses.replace(SCENARIO.household.spending, items=items),
+    )
 
     with pytest.raises(ConfigError) as caught:
-        REGISTRY.get("spending_goal").validate(bad, view)
+        check_starting_household(household, "household", SCENARIO.name)
 
-    assert caught.value.event_id == "holiday"
+    assert caught.value.key == "spending.items[0].monthly_gbp"

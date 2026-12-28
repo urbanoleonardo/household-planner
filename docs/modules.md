@@ -176,11 +176,11 @@ described in the [linked growth note](modeling/linked-growth.md).
 
 ### `src/household_planner/spending.py`
 
-Baseline spending: fixed bills, the estate charge, living costs, discretionary spending, and
-one-off shocks.
+Baseline spending: fixed bills, the estate charge, living costs, discretionary spending,
+named spending items, savings pots, and one-off shocks.
 
-- **Inputs:** spending and estate charge settings, inflation, and the draw source.
-- **Outputs:** monthly spending amounts for each path.
+- **Inputs:** spending and estate charge settings, savings pots, inflation, and the draw source.
+- **Outputs:** monthly spending amounts for each path, and each pot's saving.
 
 ### `src/household_planner/inflation.py`
 
@@ -225,7 +225,6 @@ different configs.
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
 | `src/household_planner/events/job.py` | Pay, bonuses, RSUs, pensions, and the income cap |
 | `src/household_planner/events/child.py` | Parental leave, childcare, and child savings |
-| `src/household_planner/events/spending_goal.py` | Monthly spending and savings goals |
 | `src/household_planner/events/housing.py` | Home value, remortgaging, and the house budget |
 
 ## Country rules and mortgages

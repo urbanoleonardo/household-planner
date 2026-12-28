@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, fields, is_dataclass, replace
 from pathlib import Path
-from typing import Any, get_type_hints
+from typing import Any, cast, get_type_hints
 
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod, local_month
 from household_planner.config import (
@@ -18,6 +18,8 @@ from household_planner.config import (
     EventSchema,
     MemberConfig,
     Override,
+    SavingsPot,
+    SpendingItem,
     StartingHousehold,
     check_simulation_months,
     check_start_month,
@@ -131,6 +133,16 @@ def _apply_override(
             raise located_error(where, key, "use country.", scenario)
         country = load_value(str, override.value, f"overrides[{index}].value", where, scenario)
         return replace(household, country=country)
+    if parts[0] == "spending" and parts[1:2] == ["items"]:
+        items = _override_goals(
+            household.spending.items, parts[2:], override.value, index, where, scenario, "item"
+        )
+        return replace(household, spending=replace(household.spending, items=items))
+    if parts[0] == "savings_pots":
+        pots = _override_goals(
+            household.savings_pots, parts[1:], override.value, index, where, scenario, "pot"
+        )
+        return replace(household, savings_pots=pots)
     if parts[0] == "members" and parts[2:3] == ["current_job"]:
         member = next((m for m in household.members if m.id == parts[1]), None)
         if member is None:
@@ -162,6 +174,35 @@ def _apply_override(
     return replace(household, **{parts[0]: section})
 
 
+def _override_goals(
+    entries: tuple[SpendingItem, ...] | tuple[SavingsPot, ...],
+    path: list[str],
+    value: object,
+    index: int,
+    where: str,
+    scenario: str,
+    kind: str,
+) -> tuple[SpendingItem, ...] | tuple[SavingsPot, ...]:
+    """Return spending items or savings pots with one override applied."""
+    key, label = f"overrides[{index}].key", f"overrides[{index}].value"
+    if not path:
+        raise located_error(where, key, f"use a {kind} id.", scenario)
+    found = next((entry for entry in entries if entry.id == path[0]), None)
+    if found is None:
+        raise located_error(where, key, f"unknown {kind} '{path[0]}'.", scenario)
+    rest = path[1:]
+    if not rest:
+        if value is not None:
+            raise located_error(where, label, f"must be null to remove the {kind}.", scenario)
+        kept = tuple(entry for entry in entries if entry.id != path[0])
+        return cast(tuple[SpendingItem, ...] | tuple[SavingsPot, ...], kept)
+    if rest[0] == "id":
+        raise located_error(where, key, f"cannot change the id of a {kind}.", scenario)
+    changed = _override_path(found, rest, value, key, label, where, scenario)
+    updated = tuple(changed if entry.id == path[0] else entry for entry in entries)
+    return cast(tuple[SpendingItem, ...] | tuple[SavingsPot, ...], updated)
+
+
 def _override_current_job(
     member: MemberConfig, path: list[str], value: object, index: int, where: str, scenario: str
 ) -> CurrentJob | None:
@@ -188,13 +229,13 @@ def _override_path(
     """Return a copy of a config section with the value at a path replaced."""
     name, rest = path[0], path[1:]
     if not is_dataclass(section) or isinstance(section, type):
-        raise located_error(where, key, "does not name a current job value.", scenario)
+        raise located_error(where, key, "does not name a household value.", scenario)
     if name not in {f.name for f in fields(section)}:
-        raise located_error(where, key, "does not name a current job value.", scenario)
+        raise located_error(where, key, "does not name a household value.", scenario)
     if rest:
         inner = getattr(section, name)
         if isinstance(inner, TimingReference):
-            raise located_error(where, key, "does not name a current job value.", scenario)
+            raise located_error(where, key, "does not name a household value.", scenario)
         return replace(
             section, **{name: _override_path(inner, rest, value, key, label, where, scenario)}
         )

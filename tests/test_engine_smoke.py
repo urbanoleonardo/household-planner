@@ -111,9 +111,11 @@ def test_events_after_the_horizon_change_no_output() -> None:
 def test_events_after_the_horizon_are_validated() -> None:
     """Check that an invalid event after the simulated months is still rejected."""
     scenario = SCENARIOS[0]
-    goal = next(e for e in scenario.events if e.type == "spending_goal")
-    late = _later(goal, 200)
-    late = dataclasses.replace(late, config=dataclasses.replace(goal.config, monthly_gbp=-1.0))
+    child = next(e for e in scenario.events if e.type == "child")
+    late = _later(child, 200)
+    late = dataclasses.replace(
+        late, config=dataclasses.replace(child.config, savings_monthly_gbp=-1.0)
+    )
 
     with pytest.raises(ConfigError) as caught:
         run_simulation(

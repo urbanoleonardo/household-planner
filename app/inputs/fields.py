@@ -12,7 +12,6 @@ from household_planner.events.base import EventConfig, Timing
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
 from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
 from household_planner.events.job import JobConfig
-from household_planner.events.spending_goal import SpendingGoalConfig
 from household_planner.jurisdictions import COUNTRY_NAMES
 
 
@@ -176,6 +175,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "Monthly spending": {"spending": _section("Monthly spending")},
         "Mortgage": {"mortgage": _section("Mortgage")},
         "Emergency fund": {"emergency_fund": _section("Emergency fund")},
+        "Savings pots": {"savings_pots": _section("Savings pots", items=("Savings pot {n}",))},
         "Estate charge": {"estate_charge": _section("Estate charge")},
     },
     config.MemberConfig: {
@@ -230,6 +230,27 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "shock_min_gbp": _money("Smallest one-off cost", subgroup=SURPRISES),
             "shock_max_gbp": _money("Largest one-off cost", subgroup=SURPRISES),
             "shock_growth": _section("One-off cost growth", subgroup=SURPRISES),
+            "items": _section("Spending items", items=("Spending item {n}",)),
+        }
+    },
+    config.SpendingItem: {
+        "": {
+            "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
+            "name": FieldDef("Name", Kind.TEXT, "text"),
+            "monthly_gbp": _monthly("Monthly amount"),
+            "growth": _section("Growth"),
+            "end": _month("Ends", low=1),
+        }
+    },
+    config.SavingsPot: {
+        "": {
+            "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
+            "name": FieldDef("Name", Kind.TEXT, "text"),
+            "monthly_gbp": _monthly("Monthly amount"),
+            "target_gbp": _money("Target balance"),
+            "start": _month("Starts", low=0),
+            "end": _month("Ends", low=1),
+            "growth": _section("Growth"),
         }
     },
     config.LoanConfig: {
@@ -440,17 +461,6 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "unpaid_monthly_pay_gbp": _monthly("Take-home pay after fully paid leave"),
         }
     },
-    SpendingGoalConfig: {
-        "Amount": {
-            "kind": _choice(
-                "How the money is used",
-                {"outflow": "Spent each month", "reserve": "Saved toward a target"},
-            ),
-            "monthly_gbp": _monthly("Monthly amount"),
-            "target_gbp": _money("Target balance", visible=lambda g: g.kind == "reserve"),
-            "growth": _section("Growth"),
-        }
-    },
     HousingConfig: {
         "Remortgage": {"remortgage": _section("Remortgage")},
         "Future home budget": {"goal": _section("Future home budget")},
@@ -500,7 +510,6 @@ COLLAPSED_GROUPS = frozenset({"Estate charge", "Share awards (RSUs)", "Advanced"
 OTHER_GROUP = "Other settings"
 
 HIDDEN_VALUES: Mapping[tuple[type, str | int], Any] = {
-    (SpendingGoalConfig, "target_gbp"): 0.0,
     (JobConfig, "rsu_total_usd"): 0.0,
 }
 """Values the engine requires of fields while they do not apply."""
@@ -511,7 +520,6 @@ END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
 EVENT_TYPES: Mapping[str, str] = {
     "job": "One person's employment: pay, bonus, and pension.",
     "child": "Birth, parental leave, childcare, income caps, and child savings.",
-    "spending_goal": "A monthly amount spent on a goal or saved toward a target.",
     "housing": "Remortgaging and the budget for a future home.",
 }
 """Descriptions of the event types offered by Add event, in display order."""
@@ -583,7 +591,13 @@ def field_def(owner: Any, name: str) -> FieldDef:
     return known
 
 
-_UNSHOWN = frozenset({(config.MemberConfig, "current_job")})
+_UNSHOWN = frozenset(
+    {
+        (config.MemberConfig, "current_job"),
+        (config.SpendingConfig, "items"),
+        (config.StartingHousehold, "savings_pots"),
+    }
+)
 """Fields that have no form control yet."""
 
 
@@ -620,6 +634,8 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (config.SpendingConfig, "fixed_bills_monthly_gbp"): ("cpi", "fixed_bills_growth", ""),
     (config.SpendingConfig, "discretionary_monthly_gbp"): ("cpi", "discretionary_growth", ""),
     (config.SpendingConfig, "shock_annual_probability"): ("", "shock_growth", "One-off costs"),
+    (config.SpendingItem, "monthly_gbp"): ("", "growth", ""),
+    (config.SavingsPot, "monthly_gbp"): ("", "growth", ""),
     (config.EmergencyFundConfig, "initial_target_gbp"): ("cpi", "", ""),
     (config.EmergencyFundConfig, "later_target_gbp"): ("cpi", "", ""),
     (config.EstateChargeSettings, "index_type"): ("", "", "Estate charge (currently off)"),
@@ -627,7 +643,6 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (ChildConfig, "childcare_late_monthly_gbp"): ("cpi", "growth", "Later childcare fee"),
     (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),
     (JobConfig, "base_salary_gbp"): ("", "growth", ""),
-    (SpendingGoalConfig, "monthly_gbp"): ("", "growth", ""),
     (config.LoanConfig, "purchase_price_gbp"): ("housing", "", "Home value (Purchase price)"),
     (RemortgageConfig, "interval_months"): ("mortgage", "", "Remortgage rate (Refinance every)"),
     (RemortgageConfig, "ltv_pot_monthly_gbp"): (
