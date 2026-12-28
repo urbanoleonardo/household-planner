@@ -211,6 +211,13 @@ def market_yaml(config: ConfigSet) -> str:
 
 def results_csv(results: Iterable[ScenarioResult]) -> str:
     """Return results as CSV with one row per scenario and output."""
+    runs = tuple(results)
+    shown = {
+        output.key
+        for run in runs
+        for output in run.outputs
+        if output.basis is not Basis.MIXED or output.value is not None or output.after_end
+    }
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(
@@ -226,9 +233,11 @@ def results_csv(results: Iterable[ScenarioResult]) -> str:
             "unit",
         ]
     )
-    for run in results:
+    for run in runs:
         start, end = str(run.period.start), str(run.period.end)
         for output in run.outputs:
+            if output.key not in shown:
+                continue
             unit = "%" if output.basis is Basis.PERCENTAGE else "GBP"
             value = "" if output.value is None else output.value
             heading, note = group_heading(output)

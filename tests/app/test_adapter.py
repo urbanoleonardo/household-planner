@@ -169,7 +169,7 @@ def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:
 
     assert (
         outputs["ltv_within_threshold_pct"].label
-        == "Chance loan-to-value is at or below 75.00% at the first remortgage"
+        == "Chance loan-to-value is at or below 75.00% at the current home's first remortgage"
     )
 
 

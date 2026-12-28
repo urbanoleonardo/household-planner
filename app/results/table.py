@@ -33,6 +33,11 @@ def format_value(output: Output) -> str:
     return f"{sign}£{abs(value):,.0f}"
 
 
+def _budget_shown(outputs: Sequence[Output]) -> bool:
+    """Whether a budget check is present for at least one scenario."""
+    return any(output.value is not None or output.after_end for output in outputs)
+
+
 def row_label(outputs: Sequence[Output], check: int) -> str:
     """Return one label for a row across scenarios."""
     present = [o for o in outputs if o.value is not None or o.after_end] or list(outputs)
@@ -110,22 +115,33 @@ def _delta(output: Output, base: Output) -> None:
     text(compare.format_difference(output, gap), f"hp-delta {tone}")
 
 
-def _heading(output: Output, tag: str, explain: bool, compared: bool) -> None:
+def _heading(output: Output, tag: str, explain: bool, compared: bool, budgets: bool) -> None:
     """Draw a group's heading, the note beside it, and its explanation."""
     heading, note = group_heading(output)
     with text(heading, tag=tag):
         text(f" ({note})", "hp-group-note", "span")
-        explanation = _explanation(output.group, compared) if explain else None
+        explanation = _explanation(output.group, compared, budgets) if explain else None
         if explanation and tag == "span":
             text(explanation, "hp-group-note hp-explain", "span")
     if explanation and tag != "span":
         text(explanation, "hp-explain")
 
 
-def _explanation(group: Group, compared: bool) -> str | None:
+def _explanation(group: Group, compared: bool, budgets: bool) -> str | None:
     if group is Group.RISKS:
         return compare.RATE_NOTE if compared else None
+    if group is Group.HOUSING and not budgets:
+        return None
     return GROUP_NOTES.get(group)
+
+
+def _has_budgets(runs: tuple[ScenarioResult, ...]) -> bool:
+    """Whether any scenario has a next-home budget check to show."""
+    return any(
+        output.basis is Basis.MIXED and (output.value is not None or output.after_end)
+        for run in runs
+        for output in run.outputs
+    )
 
 
 def _detail(output: Output) -> str:
@@ -154,10 +170,12 @@ def _table(state: AppState, base: ScenarioResult) -> None:
             rows = zip(*(run.outputs for run in runs), strict=True)
             for outputs, base_output in zip(rows, base.outputs, strict=True):
                 first = outputs[0]
+                if first.basis is Basis.MIXED and not _budget_shown(outputs):
+                    continue
                 if first.group is not group:
                     group = first.group
                     with box("hp-group", "tr"), box(tag="th").props(f"colspan={len(runs) + 1}"):
-                        _heading(first, "span", True, len(runs) > 1)
+                        _heading(first, "span", True, len(runs) > 1, _has_budgets(runs))
                 check += first.basis is Basis.MIXED
                 label = row_label(outputs, check)
                 with box(tag="tr"):
@@ -175,16 +193,25 @@ def _table(state: AppState, base: ScenarioResult) -> None:
                                 _delta(output, base_output)
 
 
-def _measures(run: ScenarioResult, base: ScenarioResult, expanded: bool, explain: bool) -> None:
+def _measures(
+    run: ScenarioResult,
+    base: ScenarioResult,
+    expanded: bool,
+    explain: bool,
+    shown: frozenset[str],
+) -> None:
     """Draw a card's main or full measures under their group headings."""
     group = None
     measures: ui.element | None = None
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
+        if output.basis is Basis.MIXED and output.key not in shown:
+            continue
         if not expanded and output.key not in compare.MAIN_MEASURES:
             continue
         if output.group is not group or measures is None:
             group = output.group
-            _heading(output, "h4", explain, run is not base)
+            budgets = any(key.startswith("home_budget_") for key in shown)
+            _heading(output, "h4", explain, run is not base, budgets)
             measures = box(tag="dl")
         with measures:
             text(output.label, tag="dt")
@@ -222,7 +249,13 @@ def _card(
             is_open = run.name in expanded
             measures.clear()
             with measures:
-                _measures(run, base, is_open, notes or is_open)
+                shown = frozenset(
+                    output.key
+                    for result in state.results
+                    for output in result.outputs
+                    if output.value is not None or output.after_end
+                )
+                _measures(run, base, is_open, notes or is_open, shown)
             more.set_text("Show fewer results" if is_open else "Show all results")
             more.props(f"aria-expanded={'true' if is_open else 'false'}")
 
