@@ -210,7 +210,7 @@ def test_charts_have_units_and_mark_the_reform() -> None:
     futures = EngineFutures()("rpi", FuturesRequest(_fits(), PERIOD, 50, 1))
     assert futures is not None
     axes = charts.futures_chart(RPI_DRIVER, futures, 5.0).axes[0]
-    assert axes.get_xlabel() == "Simulation year"
+    assert axes.get_xlabel() == "Calendar year"
     assert "% per year" in axes.get_ylabel()
     assert any(line.get_gid() == "marker" for line in axes.lines)
     assert charts.ends(CPI_DRIVER) == (4, 0)
@@ -218,6 +218,29 @@ def test_charts_have_units_and_mark_the_reform() -> None:
     short = EngineFutures()("cpi", FuturesRequest(_fits(), SimulationPeriod(PERIOD.start, 6), 5, 1))
     assert short is not None
     charts.futures_chart(CPI_DRIVER, short, 3.4)
+
+
+@pytest.mark.parametrize("months", [1, 12, 13, 24, 120, 600])
+def test_futures_axis_shows_whole_years(months: int) -> None:
+    """Check that the fan chart labels whole calendar years for any period."""
+    period = SimulationPeriod(CalendarMonth(2030, 6), months)
+    futures = EngineFutures()("rpi", FuturesRequest(_fits(), period, 5, 1))
+    assert futures is not None
+    for width in (3.4, 9.0):
+        axes = charts.futures_chart(RPI_DRIVER, futures, width, period).axes[0]
+        labels = [tick.get_text() for tick in axes.get_xticklabels()]
+        years = {str(month.year) for month in futures.months}
+        assert labels and set(labels) <= years
+        assert axes.yaxis.get_major_formatter()(2.0, 0) == "2.00%"
+
+
+def test_reform_marker_stays_inside_the_period() -> None:
+    """Check that a period ending before the reform does not mark it."""
+    period = SimulationPeriod(CalendarMonth(2030, 1), 1)
+    futures = EngineFutures()("rpi", FuturesRequest(_fits(), period, 5, 1))
+    assert futures is not None
+    axes = charts.futures_chart(RPI_DRIVER, futures, 5.0, period).axes[0]
+    assert not any(line.get_gid() == "marker" for line in axes.lines)
 
 
 def test_driver_page_sections() -> None:

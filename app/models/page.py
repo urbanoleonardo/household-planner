@@ -122,11 +122,10 @@ def _history(driver: Driver, fitted: Fitted | None) -> None:
         average = rate(float(history.observed.mean()))
         title = f"{driver.subject} averaged {average} a year since {history.years[0]}"
         text(title, tag="h3")
-        text(
-            f"Observed values over the model's fitted range, whose average is "
-            f"{rate(history.average)}.",
-            "hp-muted",
-        )
+        caption = f"Observed values over the model's fitted range, whose average is {rate(history.average)}."
+        if len(history.years) > 1 and (history.fitted == history.fitted[:, :1]).all():
+            caption += " The range is the model's long-run spread, the same for every year."
+        text(caption, "hp-muted")
         charts.show_history(driver, history, title)
         _legend(
             (
@@ -155,7 +154,7 @@ def _futures(
         text(title, tag="h3")
         span = f"{month_label(period.start)} to {month_label(period.end)}"
         text(f"Each point is that year's rate, over the simulation period {span}.", "hp-muted")
-        charts.show_futures(driver, futures, title)
+        charts.show_futures(driver, futures, title, period)
         bad, good = charts.ends(driver)
         _legend(
             (
