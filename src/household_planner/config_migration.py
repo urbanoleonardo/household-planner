@@ -1,15 +1,23 @@
-"""Conversion of household and market configs written in an earlier format."""
+"""Conversion of household and market configs written in an earlier format.
+
+Usage: `uv run python -m household_planner.config_migration SOURCE DESTINATION`
+"""
 
 from __future__ import annotations
 
+import argparse
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, fields, is_dataclass, replace
+from pathlib import Path
 from typing import Any
+
+import yaml
 
 from household_planner import jurisdictions
 from household_planner.config import (
     ConfigError,
+    ConfigSet,
     CurrentJob,
     EventHousehold,
     EventScenario,
@@ -24,9 +32,11 @@ from household_planner.config import (
     market_priors_from_mapping,
 )
 from household_planner.config_io import (
+    REPOSITORY_ROOT,
     event_household_to_mapping,
     market_priors_to_mapping,
     value_to_plain,
+    write_config_set,
 )
 from household_planner.events import REGISTRY
 from household_planner.events.base import (
@@ -41,6 +51,9 @@ from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.events.timing import ResolvedEvents, TimingError, resolve_timing
+
+CONVERT_COMMAND = "python -m household_planner.config_migration"
+"""The command that converts an earlier config folder to the current format."""
 
 _COUNTRY = "country"
 _JOB = "job"
@@ -447,6 +460,14 @@ def _move_current_jobs(config: EventHousehold, where: str) -> EventHousehold:
         own = [events[event.id] for event in scenario.events]
         overrides = list(scenario.overrides)
         for job in moved:
+            if "." in job.config.member:
+                raise located_error(
+                    where,
+                    "members",
+                    f"member id '{job.config.member}' cannot contain a dot.",
+                    scenario.name,
+                    job.id,
+                )
             key = f"members.{job.config.member}.current_job"
             version = events.get(job.id)
             if version is None:
@@ -838,7 +859,11 @@ def _move_housing(config: EventHousehold, where: str) -> EventHousehold:
                     shared_remortgage, remortgage, "mortgage.remortgage"
                 )
         remove = tuple(i for i in scenario.remove_events if i not in {e.id for e in shared_homes})
-        if shared_new is not None and home is None:
+        if (
+            shared_new is not None
+            and home is None
+            and shared_new.id not in {event.id for event in own}
+        ):
             remove = (*remove, shared_new.id)
         scenarios.append(
             replace(scenario, events=tuple(own), remove_events=remove, overrides=tuple(overrides))
@@ -1151,3 +1176,137 @@ def _fix_references(
     if isinstance(value, tuple):
         return tuple(_fix_references(item, fix, f"{key}[{i}]") for i, item in enumerate(value))
     return value
+
+
+def _folder_file(folder: Path, kind: str) -> Path:
+    """Return the `<kind>.yaml` or `example_<kind>.yaml` file in a folder."""
+    candidates = [folder / f"{kind}.yaml", folder / f"example_{kind}.yaml"]
+    found = [path for path in candidates if path.exists()]
+    if len(found) > 1:
+        raise ConfigError(f"{folder}: keep only one of {kind}.yaml and example_{kind}.yaml.")
+    if not found:
+        raise ConfigError(f"{folder}: no {kind}.yaml or example_{kind}.yaml file.")
+    return found[0]
+
+
+def _read_mapping(path: Path) -> dict[Any, Any]:
+    """Read a YAML file whose top level is a mapping."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: expected a mapping of config keys.")
+    return raw
+
+
+def is_earlier_folder(folder: str | Path) -> bool:
+    """Return whether a config folder holds household or market files in the earlier format."""
+    folder = Path(folder).expanduser()
+    try:
+        household = _read_mapping(_folder_file(folder, "household"))
+        market = _read_mapping(_folder_file(folder, "market"))
+    except (ConfigError, OSError, UnicodeDecodeError, yaml.YAMLError):
+        return False
+    return _COUNTRY not in household or _RATE not in market
+
+
+def earlier_config_error(folder: str | Path) -> ConfigError:
+    """Return the error raised when an earlier config folder is loaded directly."""
+    folder = Path(folder).expanduser()
+    return ConfigError(
+        f"{folder}: this config is in an earlier format. Convert it with "
+        f"`{CONVERT_COMMAND} SOURCE DESTINATION`, writing to a new folder outside the repository."
+    )
+
+
+def convert_config_set(folder: str | Path, usd_to_gbp: float | None = None) -> ConfigSet:
+    """Convert an earlier config folder to a validated config set without writing files.
+
+    Args:
+        folder: A folder holding the earlier household and market files.
+        usd_to_gbp: Pounds per US dollar, needed when the household has no jobs.
+
+    Returns:
+        The converted household and market inputs.
+
+    Raises:
+        ConfigError: If the folder is missing, a file is invalid, or conversion cannot finish.
+    """
+    folder = Path(folder).expanduser()
+    if not folder.is_dir():
+        raise ConfigError(f"{folder}: config folder not found.")
+    household_path = _folder_file(folder, "household")
+    market_path = _folder_file(folder, "market")
+    household = _read_mapping(household_path)
+    market = _read_mapping(market_path)
+    schema = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+    converted = ConfigSet(
+        event_household_from_mapping(
+            migrate_household(household, str(household_path)), schema, str(household_path)
+        ),
+        market_priors_from_mapping(
+            migrate_market(
+                market,
+                household,
+                usd_to_gbp,
+                str(market_path),
+                str(household_path),
+            ),
+            str(market_path),
+        ),
+    )
+    resolve_scenarios(converted.household)
+    return converted
+
+
+def convert_config_folder(
+    source: str | Path, destination: str | Path, usd_to_gbp: float | None = None
+) -> tuple[Path, Path]:
+    """Convert an earlier config folder into a new folder outside the repository.
+
+    The source files are left unchanged. Converted files are loaded and validated before they
+    are written. Existing destination files are not replaced.
+
+    Args:
+        source: A folder holding the earlier household and market files.
+        destination: A folder outside the repository that will receive the converted files.
+        usd_to_gbp: Pounds per US dollar, needed when the household has no jobs.
+
+    Returns:
+        The paths of the written household and market files.
+
+    Raises:
+        ConfigError: If an input is invalid, conversion cannot finish, or a destination file
+            already exists.
+    """
+    source = Path(source).expanduser()
+    destination = Path(destination).expanduser()
+    if destination.resolve() == source.resolve():
+        raise ConfigError(f"{destination}: destination must be a different folder from the source.")
+    if destination.resolve().is_relative_to(REPOSITORY_ROOT):
+        raise ConfigError(
+            f"{destination}: configs cannot be written inside the repository {REPOSITORY_ROOT}. "
+            "Choose a folder outside it."
+        )
+    converted = convert_config_set(source, usd_to_gbp)
+    return write_config_set(converted, destination, overwrite=False)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Convert an earlier config folder and write the current format to a new folder."""
+    parser = argparse.ArgumentParser(prog=CONVERT_COMMAND, description=main.__doc__)
+    parser.add_argument("source", type=Path, help="Earlier config folder.")
+    parser.add_argument(
+        "destination", type=Path, help="New folder outside the repository for the converted files."
+    )
+    parser.add_argument(
+        "--usd-to-gbp",
+        type=float,
+        default=None,
+        help="Pounds per US dollar, needed when the household has no jobs.",
+    )
+    args = parser.parse_args(argv)
+    household, market = convert_config_folder(args.source, args.destination, args.usd_to_gbp)
+    print(f"Wrote {household} and {market}")
+
+
+if __name__ == "__main__":
+    main()

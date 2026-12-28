@@ -76,6 +76,26 @@ def test_load_inputs_rejects_missing_folder(tmp_path: Path) -> None:
         load_inputs(tmp_path / "missing")
 
 
+def test_load_inputs_rejects_an_earlier_config(tmp_path: Path) -> None:
+    """Check that an earlier config names the conversion command."""
+    import yaml
+
+    from household_planner.config import load_market_priors
+    from household_planner.config_io import market_priors_to_mapping
+    from household_planner.config_migration import CONVERT_COMMAND
+    from tests.test_config_migration import _earlier
+
+    (tmp_path / "household.yaml").write_text(yaml.safe_dump(_earlier()), encoding="utf-8")
+    market = market_priors_to_mapping(
+        load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    )
+    del market["usd_to_gbp"]
+    (tmp_path / "market.yaml").write_text(yaml.safe_dump(market), encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=CONVERT_COMMAND):
+        load_inputs(tmp_path)
+
+
 def test_results_equal_engine(config: ConfigSet) -> None:
     """Check that chosen scenarios run in order and match `run_simulation`."""
     scenarios = resolve_scenarios(config.household)
