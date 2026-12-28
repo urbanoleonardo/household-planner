@@ -260,6 +260,41 @@ def test_cap_edit_marks_results_out_of_date() -> None:
     _visit(visit)
 
 
+def test_reset_keeps_the_remaining_cap_after_removing_the_first() -> None:
+    """Check that Reset on a shifted cap restores that cap, not the removed one."""
+
+    async def visit(user: User, state: AppState) -> None:
+        _open_child(user)
+        user.find(marker="add-cap").click()
+        user.find(marker="remove-cap:0").click()
+        remaining = _event(state, "child_1").config.income_caps
+        assert len(remaining) == 1 and remaining[0].member == "partner"
+        _set(user, "config.income_caps.0.member", "primary")
+        user.find(marker="reset:config.income_caps.0.member").click()
+        kept = _event(state, "child_1").config.income_caps[0]
+        assert kept.member == "partner"
+        assert kept.start == 12
+
+    _visit(visit)
+
+
+def test_add_earlier_check_when_the_move_is_in_the_first_year() -> None:
+    """Check that Add earlier check uses a month before a move in months 1 to 11."""
+
+    async def visit(user: User, state: AppState) -> None:
+        _open_home(user)
+        _set(user, "timing.start", "2030-06")
+        user.find(marker="remove-check:1").click()
+        user.find(marker="remove-check:0").click()
+        assert _event(state, "home").config.earlier_checks == ()
+        user.find(marker="add-check").click()
+        checks = _event(state, "home").config.earlier_checks
+        assert checks == (4,)
+        assert _event(state, "home").timing.start == 5
+
+    _visit(visit)
+
+
 def test_income_cap_end_can_stay_open() -> None:
     """Check that Until the end keeps a cap through the simulation."""
 

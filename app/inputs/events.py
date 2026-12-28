@@ -606,8 +606,26 @@ def _new_cap(shell: Shell, form: EditableForm) -> IncomeCap:
     return IncomeCap(person, amount, start, end)
 
 
+def _align_caps(form: EditableForm) -> None:
+    """Match remaining caps to the loaded list so Reset restores the same cap."""
+    loaded = form._baseline.config.income_caps
+    current = form.value.config.income_caps
+    unused = list(loaded)
+    aligned: list[IncomeCap] = []
+    for cap in current:
+        match = next((item for item in unused if item == cap), None)
+        if match is None:
+            same = [item for item in unused if item.member == cap.member]
+            match = same[0] if len(same) == 1 else cap
+        if match in unused:
+            unused.remove(match)
+        aligned.append(match)
+    form._baseline = _with_caps(form._baseline, tuple(aligned))
+
+
 def _cap_actions(shell: Shell, form: EditableForm) -> None:
     """Add income-cap notes, add, remove, and restore controls."""
+    _align_caps(form)
     state = shell.state
     assert state.config is not None and state.baseline is not None
     group = field_def(form.value.config, "income_caps").group
@@ -714,6 +732,15 @@ def _set_checks(
     shell.refresh_banner()
 
 
+def _earlier_check_month(start: int, checks: tuple[Any, ...]) -> int | None:
+    """Return a free month before the move, preferring one year earlier."""
+    taken = {item for item in checks if isinstance(item, int)}
+    preferred = start - 12
+    if preferred >= 0 and preferred not in taken:
+        return preferred
+    return next((month for month in range(start - 1, -1, -1) if month not in taken), None)
+
+
 def _home_month(shell: Shell, event: EventConfig[Any]) -> int:
     start = event.timing.start
     if isinstance(start, int):
@@ -778,22 +805,20 @@ def _home_actions(shell: Shell, form: EditableForm) -> None:
 
     def add() -> None:
         now = form.value.config.earlier_checks
-        start = _home_month(shell, form.value)
-        month = start - 12
-        taken = {item for item in now if isinstance(item, int)}
-        while month in taken:
-            month -= 1
-        if month < 0 or month >= start:
+        month = _earlier_check_month(_home_month(shell, form.value), now)
+        if month is None:
             return
         _set_checks(shell, form, (*now, month), None)
 
     with body, box("hp-check-actions"):
         adder = button("+ Add earlier check", add, "hp-add-check").mark("add-check")
         start = _home_month(shell, form.value)
-        if len(checks) >= 2 or start <= 0:
+        if len(checks) >= 2 or _earlier_check_month(start, checks) is None:
             adder.props("disabled")
             if len(checks) >= 2:
                 text("A New home can have two earlier checks.", "hp-muted")
+            elif start <= 0:
+                text("No month falls before the move.", "hp-muted")
         loaded = next(
             (
                 event.config.earlier_checks
