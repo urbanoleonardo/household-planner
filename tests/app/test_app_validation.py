@@ -162,6 +162,7 @@ def test_broken_link_is_shown_in_the_editor() -> None:
 
     async def visit(user: User, shell: Shell) -> None:
         user.find(marker="Shared setup").click()
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         _set(user, "until:timing.end", True)
         await user.should_see("Shared setup › Home › Starts")
@@ -175,6 +176,7 @@ def test_setting_an_end_clears_its_unreadable_entry() -> None:
 
     async def visit(user: User, shell: Shell) -> None:
         user.find(marker="Shared setup").click()
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         _set(user, "until:timing.end", False)
         _set(user, "month:timing.end", "")

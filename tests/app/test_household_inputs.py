@@ -65,18 +65,25 @@ def test_shared_setup_shows_sections(config: ConfigSet) -> None:
     state = AppState(config, "Example", n_paths=5)
 
     async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Starting setup")
+        await user.should_see(marker="setup-tab:setup")
+        await user.should_see(marker="setup-tab:events")
         for name in (
-            "Members",
-            "Starting balances",
+            "Country",
+            "People and current jobs",
+            "Current home and mortgage",
             "Monthly spending",
-            "Mortgage",
-            "Emergency fund",
+            "Emergency fund and savings pots",
+            "Starting balances",
             "Estate charge",
+            "Simulation period",
             "Market assumptions (advanced)",
         ):
             await user.should_see(name)
+        await user.should_see("United Kingdom")
+        await user.should_not_see("Shared life events")
         await user.should_see(ESTATE_NOTE)
-        await user.should_see("Jan 2031")
+        await user.should_see("Jan 2030 to Dec 2039")
         await user.should_not_see(marker="members.0.id")
         await user.should_see("CPI inflation, year 4 on")
 
@@ -145,5 +152,30 @@ def test_edits_mark_results_stale_and_feed_the_next_run(config: ConfigSet) -> No
         expected = tuple(run_scenarios(state.config, n_paths=5))
         assert state.results == expected
         assert _find(user, "reference").value == state.scenario_names[1]
+
+    _visit(state, check)
+
+
+def test_shared_events_tab_and_new_badge(config: ConfigSet) -> None:
+    """Check the Shared events tab, a problem link, and the New badge."""
+    state = AppState(config, "Example", n_paths=5)
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_not_see("Shared life events")
+        user.find(marker="setup-tab:events").click()
+        await user.should_see("Shared life events")
+        user.find(marker="add-event").click()
+        user.find(marker="add:job").click()
+        await user.should_see("New job")
+        user.find(marker="close-editor").click()
+        await user.should_see("New")
+        user.find(marker="setup-tab:setup").click()
+        _enter(user, "starting_balances.cash_gbp", "abc")
+        user.find("Run simulation").click()
+        await user.should_see("Fix 1 problem before running:")
+        user.find(marker="setup-tab:events").click()
+        user.find(marker="problem:0").click()
+        await user.should_see("Emergency cash")
+        assert _find(user, "setup-tab:setup").props.get("aria-selected") == "true"
 
     _visit(state, check)

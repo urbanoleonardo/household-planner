@@ -51,6 +51,7 @@ def _see(config: ConfigSet, expected: str, selected: str | None = FIRST.name) ->
             await user.open("/")
             if selected is None:
                 user.find(marker="Shared setup").click()
+                user.find(marker="setup-tab:events").click()
             await user.should_see(expected)
 
     asyncio.run(visit())

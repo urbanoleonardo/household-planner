@@ -89,6 +89,7 @@ def test_end_month_and_until_the_end() -> None:
 
     async def check(user: User, state: AppState) -> None:
         user.find(marker="Shared setup").click()
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         _set(user, "until:timing.end", False)
         _set(user, "month:timing.end", "2032-10")
@@ -111,6 +112,7 @@ def test_milestones_and_linked_timing() -> None:
 
     async def check(user: User, state: AppState) -> None:
         user.find(marker="Shared setup").click()
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         await user.should_see("Linked: First child, childcare ends")
         await user.should_see("Last active month: Dec 2035")
@@ -146,6 +148,7 @@ def test_hidden_settings_take_the_values_the_engine_requires() -> None:
         assert state.config == CONFIG
 
         user.find(marker="Shared setup").click()
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:home").click()
         _set(user, "config.mortgage_term_months", "240")
         assert _event(state, "home").config.mortgage_term_months == 240
@@ -164,6 +167,7 @@ def test_invalid_timing_stays_reachable() -> None:
     async def check(user: User, state: AppState) -> None:
         await user.should_see("First child, Ends: month 3 must be after the start month 5.")
         user.find(marker="Shared setup").click()
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         await user.should_see("Fix the timing to see the milestones.")
         _set(user, "month:timing.end", "2031-01")
@@ -183,6 +187,7 @@ def test_event_after_the_end_can_be_edited() -> None:
 
     async def check(user: User, state: AppState) -> None:
         user.find(marker="Shared setup").click()
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         await user.should_see("This event starts after the simulation ends in Jun 2030")
         _set(user, "timing.start", "2030-03")
@@ -190,3 +195,31 @@ def test_event_after_the_end_can_be_edited() -> None:
         await user.should_not_see("This event starts after the simulation ends")
 
     _visit(check, config)
+
+
+def test_optional_job_fields_fill_and_clear_dependents() -> None:
+    """Check that the event editor fills and clears job settings that follow an optional field."""
+
+    async def check(user: User, state: AppState) -> None:
+        user.find(marker="event:primary_job").click()
+        await user.should_see("Target bonus")
+        user.find(marker="clear:config.bonus_target_pct").click()
+        cleared = _event(state, "primary_job").config
+        assert cleared.bonus_target_pct is None
+        assert cleared.bonus_std is None
+        assert cleared.bonus_max_pct is None
+        assert cleared.bonus_month_of_year is None
+
+        _set(user, "config.bonus_target_pct", "5")
+        await user.should_see(marker="config.bonus_max_pct")
+        await user.should_not_see(marker="clear:config.bonus_max_pct")
+        filled = _event(state, "primary_job").config
+        assert filled.bonus_target_pct == 0.05
+        assert filled.bonus_std == 0.0
+        assert filled.bonus_max_pct == 0.05
+        assert filled.bonus_month_of_year == 0
+        user.find("Run simulation").click()
+        await user.should_see("Side by side", retries=100)
+        assert state.results
+
+    _visit(check)

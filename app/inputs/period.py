@@ -131,6 +131,7 @@ class _Controls:
         ui.add_css(FORM_CSS)
         with box("hp-form").mark("period"), box(tag="details") as details:
             with text(TITLE, tag="summary"):
+                self._summary = text("", "hp-summary", "span")
                 self._count = text("", "hp-count", "span")
             with box("hp-fields"):
                 with self._field(START):
@@ -148,7 +149,7 @@ class _Controls:
                     text("Length", "hp-label")
                     self._length = text("", "hp-fixed").mark("period-length")
                 text(f"{NOTE} Shared by every scenario.", "hp-note")
-        _remember(shell, "period", details, True)
+        _remember(shell, "period", details, False)
         self._show()
 
     def _field(self, key: str) -> ui.element:
@@ -242,6 +243,7 @@ class _Controls:
         finally:
             self._syncing = False
         self._length.set_text(length_label(period.months))
+        self._summary.set_text(f"{month_label(period.start)} to {month_label(period.end)}")
         self._mark()
 
     def _mark(self) -> None:

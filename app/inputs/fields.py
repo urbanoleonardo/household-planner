@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from enum import StrEnum
-from typing import Any, cast
+from types import NoneType, UnionType
+from typing import Any, Union, cast, get_args, get_origin, get_type_hints
 
 from household_planner import config
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
 from household_planner.events.housing import NewHomeConfig
-from household_planner.events.job import JobConfig
+from household_planner.events.job import DEPENDENTS, JobConfig
 from household_planner.jurisdictions import COUNTRY_NAMES
 
 
@@ -50,6 +51,7 @@ class FieldDef:
         readonly: Whether the field is shown without editing.
         subgroup: A collapsed group inside `group` that holds the field.
         variation: Whether the field is a standard deviation.
+        optional: Whether the field may be left empty and stored as `null`.
     """
 
     label: str
@@ -65,6 +67,7 @@ class FieldDef:
     readonly: bool = False
     subgroup: str = ""
     variation: bool = False
+    optional: bool = False
 
     def item_label(self, index: int) -> str:
         """Return the label of one entry of a tuple field."""
@@ -117,8 +120,8 @@ def _age(label: str) -> FieldDef:
     return FieldDef(label, Kind.AGE, "months old", low=0)
 
 
-def _yearly(label: str) -> FieldDef:
-    return FieldDef(label, Kind.MONTH_OF_YEAR, "month of each year", low=0, high=11)
+def _yearly(label: str, **kw: Any) -> FieldDef:
+    return FieldDef(label, Kind.MONTH_OF_YEAR, "month of each year", low=0, high=11, **kw)
 
 
 def _switch(label: str, **kw: Any) -> FieldDef:
@@ -154,6 +157,18 @@ def _original_pay(job: JobConfig) -> bool:
     return _full(job) and job.growth is None
 
 
+def _has_growth(job: JobConfig) -> bool:
+    return _original_pay(job) and job.salary_growth_mean is not None
+
+
+def _has_bonus(job: JobConfig) -> bool:
+    return job.bonus_target_pct is not None
+
+
+def _has_rsu(job: JobConfig) -> bool:
+    return _full(job) and job.rsu_total_usd is not None
+
+
 def bonus_varies(job: JobConfig) -> bool:
     """Return whether a job's bonus varies from year to year."""
     return job.growth is None if job.bonus_variation is None else job.bonus_variation
@@ -170,12 +185,16 @@ def _bonus_choice(job: JobConfig) -> bool:
 _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     config.StartingHousehold: {
         "Country": {"country": _choice("Country", COUNTRY_NAMES)},
-        "Members": {"members": _section("Members", items=("Member {n}",))},
-        "Starting balances": {"starting_balances": _section("Starting balances")},
+        "People and current jobs": {
+            "members": _section("People and current jobs", items=("Person {n}",))
+        },
+        "Current home and mortgage": {"mortgage": _section("Current home and mortgage")},
         "Monthly spending": {"spending": _section("Monthly spending")},
-        "Mortgage": {"mortgage": _section("Mortgage")},
-        "Emergency fund": {"emergency_fund": _section("Emergency fund")},
-        "Savings pots": {"savings_pots": _section("Savings pots", items=("Savings pot {n}",))},
+        "Emergency fund and savings pots": {
+            "emergency_fund": _section("Emergency fund"),
+            "savings_pots": _section("Savings pots", items=("Savings pot {n}",)),
+        },
+        "Starting balances": {"starting_balances": _section("Starting balances")},
         "Estate charge": {"estate_charge": _section("Estate charge")},
     },
     config.MemberConfig: {
@@ -370,15 +389,19 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "member": _MEMBER,
             "base_salary_gbp": _money("Base salary", "£ per year"),
             "salary_growth_mean": _rate("Salary growth", visible=_original_pay),
-            "salary_growth_std": _spread("Salary growth variation", visible=_original_pay),
+            "salary_growth_std": _spread("Salary growth variation", visible=_has_growth),
             "growth": _section("Pay growth"),
         },
         "Bonus": {
             "bonus_target_pct": _rate("Target bonus", "% of salary", low=0),
             "bonus_variation": _switch("Vary the bonus each year", visible=_bonus_choice),
-            "bonus_std": _spread("Bonus variation", "% of salary", visible=bonus_varies),
-            "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0),
-            "bonus_month_of_year": _yearly("Bonus paid in"),
+            "bonus_std": _spread(
+                "Bonus variation",
+                "% of salary",
+                visible=lambda j: _has_bonus(j) and bonus_varies(j),
+            ),
+            "bonus_max_pct": _rate("Largest bonus", "% of salary", low=0, visible=_has_bonus),
+            "bonus_month_of_year": _yearly("Bonus paid in", visible=_has_bonus),
             "bonus_net_share": _share(
                 "Bonus kept after tax", "% of bonus", visible=lambda j: not _full(j)
             ),
@@ -391,17 +414,17 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "Parental leave": {"paid_parental_leave_weeks": _count("Fully paid leave", "weeks")},
         "Share awards (RSUs)": {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),
-            "rsu_vest_years": _count("Vesting period", "years", visible=_full),
-            "rsu_cliff_months": _count("Time before first vesting", visible=_full),
+            "rsu_vest_years": _count("Vesting period", "years", visible=_has_rsu),
+            "rsu_cliff_months": _count("Time before first vesting", visible=_has_rsu),
             "rsu_index": _choice(
                 "RSU market index",
                 {
                     "equity_us_large_cap": "US large-cap equity",
                     "equity_developed": "Developed-market equity",
                 },
-                visible=_full,
+                visible=_has_rsu,
             ),
-            "rsu_company_std": _spread("Company-specific RSU variation", visible=_full),
+            "rsu_company_std": _spread("Company-specific RSU variation", visible=_has_rsu),
         },
         "Advanced": {
             "pay_rules": _choice(
@@ -501,8 +524,30 @@ FIELDS: Mapping[type, Mapping[str, FieldDef]] = {
 }
 """The definition of each known field, by config dataclass and field name."""
 
-COLLAPSED_GROUPS = frozenset({"Estate charge", "Share awards (RSUs)", "Advanced", SURPRISES})
+COLLAPSED_GROUPS = frozenset(
+    {
+        "Current home and mortgage",
+        "Monthly spending",
+        "Emergency fund and savings pots",
+        "Starting balances",
+        "Estate charge",
+        "Share awards (RSUs)",
+        "Advanced",
+        SURPRISES,
+    }
+)
 """Groups that start collapsed."""
+
+SETUP_ORDER = (
+    "Country",
+    "People and current jobs",
+    "Current home and mortgage",
+    "Monthly spending",
+    "Emergency fund and savings pots",
+    "Starting balances",
+    "Estate charge",
+)
+"""Starting setup sections, in display order."""
 
 OTHER_GROUP = "Other settings"
 
@@ -577,14 +622,41 @@ def _fallback(name: str, value: Any) -> FieldDef:
     return FieldDef(readable(name), Kind.SECTION, "")
 
 
+def _hint_allows_none(owner: Any, name: str) -> bool:
+    """Return whether a field's type includes `None`."""
+    try:
+        hint = get_type_hints(type(owner)).get(name)
+    except (NameError, TypeError, AttributeError):
+        hint = None
+    if hint is None:
+        item = next((field for field in fields(owner) if field.name == name), None)
+        return bool(item is not None and config.is_optional(item))
+    origin = get_origin(hint)
+    return origin in (Union, UnionType) and NoneType in get_args(hint)
+
+
 def field_def(owner: Any, name: str) -> FieldDef:
     """Return the definition of a field of a config object, or a readable fallback."""
     known = FIELDS.get(type(owner), {}).get(name)
     if known is None:
-        return _fallback(name, getattr(owner, name))
+        known = _fallback(name, getattr(owner, name))
     if isinstance(owner, config.GrowthSetting) and name == "rate" and owner.mode == "linked":
-        return replace(known, label=MARGIN_LABEL)
+        known = replace(known, label=MARGIN_LABEL)
+    if (type(owner), name) in END_FIELDS:
+        return known
+    if not known.optional and _hint_allows_none(owner, name):
+        known = replace(known, optional=True)
     return known
+
+
+def job_dependent_required(owner: Any, name: str) -> bool:
+    """Return whether a job dependent is required because its main field is filled."""
+    if not isinstance(owner, JobConfig):
+        return False
+    for main, dependents in DEPENDENTS.items():
+        if name in dependents:
+            return getattr(owner, main) is not None
+    return False
 
 
 _UNSHOWN = frozenset(
@@ -597,16 +669,54 @@ _UNSHOWN = frozenset(
 """Fields that have no form control yet."""
 
 
+_DEDICATED_OPTIONAL = frozenset(
+    {
+        (config.SpendingConfig, "living_growth"),
+        (config.SpendingConfig, "fixed_bills_growth"),
+        (config.SpendingConfig, "discretionary_growth"),
+        (config.SpendingConfig, "shock_growth"),
+        (config.MemberConfig, "pension_mix"),
+        (config.LiquidBalances, "isa_mix"),
+        (config.LoanConfig, "area"),
+        (config.LoanConfig, "property_type"),
+        (config.SavingsPot, "growth"),
+        (ChildConfig, "growth"),
+        (JobConfig, "growth"),
+        (JobConfig, "bonus_variation"),
+        (JobConfig, "rsu_index"),
+        (JobConfig, "rsu_company_std"),
+    }
+)
+"""Optional fields that keep their existing on/off controls while empty."""
+
+
 def field_names(owner: Any) -> tuple[str, ...]:
     """Return a config object's field names, defined ones first in definition order."""
     names = [
         f.name
         for f in fields(owner)
-        if not (config.is_optional(f) and getattr(owner, f.name) is None)
-        and (type(owner), f.name) not in _UNSHOWN
+        if (type(owner), f.name) not in _UNSHOWN
+        and not (getattr(owner, f.name) is None and (type(owner), f.name) in _DEDICATED_OPTIONAL)
     ]
     known = [name for name in FIELDS.get(type(owner), {}) if name in names]
     return (*known, *(name for name in names if name not in known))
+
+
+JOB_DEPENDENTS = DEPENDENTS
+"""Job settings that appear once their main optional field is filled."""
+
+
+def dependent_defaults(job: JobConfig, main: str) -> dict[str, Any]:
+    """Return values for job settings that become required with `main`."""
+    if main == "salary_growth_mean":
+        return {"salary_growth_std": 0.0}
+    if main == "bonus_target_pct":
+        target = job.bonus_target_pct or 0.0
+        return {"bonus_std": 0.0, "bonus_max_pct": target, "bonus_month_of_year": 0}
+    if main == "rsu_total_usd":
+        years = 1 if not job.rsu_total_usd else 4
+        return {"rsu_vest_years": years, "rsu_cliff_months": 0}
+    return {}
 
 
 def is_visible(definition: FieldDef, owner: Any) -> bool:

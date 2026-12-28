@@ -10,14 +10,85 @@ from weakref import WeakKeyDictionary
 from nicegui import ui
 
 from app.inputs import household, period, scenarios, timeline
-from app.style import box, dot, text
+from app.style import box, button, dot, text
 
 if TYPE_CHECKING:
     from app.layout import Shell
 
 
+SETUP, EVENTS = "setup", "events"
+_TABS: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
+"""The Shared setup tab of each shell: Starting setup or Shared events."""
+
+CSS = """
+.hp-setup-tabs { display: flex; gap: 6px; }
+.hp-setup-tabs .hp-btn { flex: 1 1 0; min-width: 0; }
+.hp-setup-tabs .hp-btn[aria-selected=true] {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+}
+"""
+
+
+def shared_tab(shell: Shell) -> str:
+    """Return the open Shared setup tab."""
+    return _TABS.get(shell, SETUP)
+
+
+def show_shared_tab(shell: Shell, tab: str) -> None:
+    """Open Starting setup or Shared events."""
+    _TABS[shell] = EVENTS if tab == EVENTS else SETUP
+
+
 def _period(shell: Shell) -> None:
+    if shell.state.selected is None and shared_tab(shell) != SETUP:
+        return
     period.render(shell, lambda s: redraw_around(s, _period))
+
+
+def _tabs(shell: Shell) -> None:
+    """Draw the Starting setup and Shared events tabs."""
+    if shell.state.selected is not None or shell.state.config is None:
+        return
+    ui.add_css(CSS)
+    current = shared_tab(shell)
+    count = len(shell.state.config.household.shared_events)
+    with box("hp-setup-tabs").props("role=tablist"):
+        for tab, label in ((SETUP, "Starting setup"), (EVENTS, f"Shared events ({count})")):
+            choice = button(label, partial(_choose_tab, shell, tab))
+            choice.props["role"] = "tab"
+            choice.props["aria-selected"] = "true" if current == tab else "false"
+            choice.mark(f"setup-tab:{tab}")
+
+
+def _choose_tab(shell: Shell, tab: str) -> None:
+    show_shared_tab(shell, tab)
+    shell.refresh_inputs()
+
+
+def _timeline(shell: Shell) -> None:
+    if shell.state.selected is None and shared_tab(shell) != EVENTS:
+        return
+    timeline.render(shell)
+
+
+def _household(shell: Shell) -> None:
+    if shell.state.selected is None and shared_tab(shell) != SETUP:
+        return
+    household.render(shell)
+
+
+def _market(shell: Shell) -> None:
+    if shell.state.selected is None and shared_tab(shell) == SETUP:
+        household.render_market(shell)
+
+
+def sections(shell: Shell) -> list[Callable[[Shell], None]]:
+    """Return the input sections for the current selection and Shared setup tab."""
+    if shell.state.selected is None:
+        if shared_tab(shell) == EVENTS:
+            return [scenarios.render, _tabs, _timeline]
+        return [scenarios.render, _tabs, _household, _period, _market]
+    return [scenarios.render, timeline.render, _period, household.render]
 
 
 SECTIONS: list[Callable[[Shell], None]] = [
@@ -26,7 +97,7 @@ SECTIONS: list[Callable[[Shell], None]] = [
     _period,
     household.render,
 ]
-"""Builders of the sections shown below the scenario list for the selected scenario."""
+"""Builders of the sections shown below the scenario list for a scenario."""
 
 
 _DRAWN: WeakKeyDictionary[Any, list[tuple[Callable[[Shell], None], list[ui.element]]]] = (
@@ -70,7 +141,7 @@ def render(shell: Shell) -> None:
     if not SECTIONS:
         chosen = "Shared setup" if state.selected is None else state.selected
         text(f"{chosen} is selected. Editing inputs is not available yet.", "hp-muted")
-    _DRAWN[shell] = [(section, _draw(shell, section)) for section in SECTIONS]
+    _DRAWN[shell] = [(section, _draw(shell, section)) for section in sections(shell)]
 
 
 def _draw(shell: Shell, section: Callable[[Shell], None]) -> list[ui.element]:

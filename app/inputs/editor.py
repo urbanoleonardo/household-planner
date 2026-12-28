@@ -162,6 +162,10 @@ def open_event(shell: Shell, event_id: str | None) -> None:
     if event_id is None:
         _OPEN.pop(shell, None)
     else:
+        if shell.state.selected is None:
+            from app.inputs import EVENTS, show_shared_tab
+
+            show_shared_tab(shell, EVENTS)
         _OPEN[shell] = (shell.state.selected, event_id)
     shell.refresh_inputs()
     if event_id is not None:
@@ -281,6 +285,7 @@ class _EventForm(EditableForm):
                     self._check(self._controls[other], loaded)
                     self._display(other, loaded)
             self._check(self._controls[path], value)
+            self.value = self._sync_dependents(path)
             self._refresh_visibility()
             self._changed(self.value)
             return

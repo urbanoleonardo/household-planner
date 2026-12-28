@@ -656,8 +656,12 @@ class Validation:
     def open(self, problem: Problem) -> None:
         """Open the section and field that fix a problem."""
         shell, state = self.shell, self.shell.state
+        from app.inputs import EVENTS, SETUP, show_shared_tab
+
         shell.show("inputs")
         state.selected = problem.scope
+        if problem.scope is None:
+            show_shared_tab(shell, EVENTS if problem.area == EVENT else SETUP)
         editor.open_event(shell, problem.event_id)
         if problem.area == PERIOD and problem.path is not None:
             target = period.field_of(shell, str(problem.path[0]))

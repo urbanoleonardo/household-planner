@@ -11,12 +11,13 @@ from weakref import WeakKeyDictionary
 from nicegui import ui
 
 from app.edits import Path, edited_paths, replace_at, value_at
-from app.inputs.fields import FieldDef, Kind
-from app.inputs.form import Form
+from app.inputs.fields import JOB_DEPENDENTS, FieldDef, Kind
+from app.inputs.form import Form, month_label
 from app.inputs.mixes import MixForm, can_hedge
 from app.style import box, button, text
 from household_planner.calendar import Calendar
 from household_planner.config import ConfigSet, MarketPriors, MemberConfig
+from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -32,10 +33,12 @@ CSS = """
 .hp-results.hp-dim > * { opacity: .55; }
 .hp-inputs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .hp-field.hp-edited { background: #fff4dc; box-shadow: 0 0 0 5px #fff4dc; border-radius: 4px; }
-.hp button.hp-reset {
-  align-self: flex-start; border: 0; background: none; color: #8a5a00; font-weight: 600;
+.hp button.hp-reset, .hp button.hp-clear {
+  align-self: flex-start; border: 0; background: none; font-weight: 600;
   font-size: 13px; padding: 4px 6px; min-height: 32px; cursor: pointer; text-decoration: underline;
 }
+.hp button.hp-reset { color: #8a5a00; }
+.hp button.hp-clear { color: var(--muted); }
 .hp-count {
   margin-left: 8px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 99px;
   background: #fff4dc; color: #8a5a00; white-space: nowrap;
@@ -54,7 +57,7 @@ CSS = """
 @media (max-width: 860px) {
   .hp-banner.hp-stale { flex-wrap: nowrap; padding: 6px 12px; font-size: 13px; line-height: 1.3; }
   .hp-banner.hp-stale .hp-btn { flex: none; padding: 6px 10px; }
-  .hp button.hp-reset { min-height: 40px; }
+  .hp button.hp-reset, .hp button.hp-clear { min-height: 40px; }
   .hp-form .q-field__native, .hp-form .q-field__input { font-size: 16px; }
   .q-menu .q-item { min-height: 40px; }
   html { scroll-padding-top: 140px; scroll-padding-bottom: 90px; }
@@ -130,6 +133,7 @@ class EditableForm(MixForm):
         calendar: Calendar,
         on_change: Callable[[Any], None],
         notes: dict[str, str] | None = None,
+        summaries: dict[str, str] | None = None,
         **options: Any,
     ) -> None:
         self._baseline = baseline
@@ -137,7 +141,7 @@ class EditableForm(MixForm):
         self._counts: dict[str, ui.label] = {}
         self._notify = on_change
         self._start_growth(shell)
-        super().__init__(value, calendar, on_change=self._changed, **options)
+        super().__init__(value, calendar, on_change=self._changed, summaries=summaries, **options)
         for name, (details, _) in self._group_elements.items():
             summary, body = list(details)
             with summary:
@@ -209,7 +213,8 @@ class EditableForm(MixForm):
         if (
             control.definition.kind is Kind.TEXT
             and not self._is_area(control.path)
-            and not str(value).strip()
+            and not control.definition.optional
+            and not str(value or "").strip()
         ):
             self._flag(control, "Enter a value.")
             return
@@ -219,6 +224,11 @@ class EditableForm(MixForm):
         """Return the value a field that no longer applies should hold."""
         if self._panel_of(path) is not None or self._mix_of(path) is not None:
             return value
+        owner = value_at(self.value, path[:-1])
+        if isinstance(owner, JobConfig):
+            for main, names in JOB_DEPENDENTS.items():
+                if path[-1] in names and getattr(owner, main) is None:
+                    return None
         return value_at(self._baseline, path)
 
     def _changed(self, value: Any) -> None:
@@ -280,7 +290,8 @@ class EditableForm(MixForm):
         widget = list(control.element)[1]
         if isinstance(widget, ui.input):
             kind = self._kind(control.definition)
-            widget.set_value(self._show(control.definition, kind, value))
+            shown = "" if value is None else self._show(control.definition, kind, value)
+            widget.set_value(shown)
         elif isinstance(widget, ui.select | ui.checkbox):
             widget.set_value(value)
 
@@ -291,6 +302,61 @@ def _set_household(config: ConfigSet, household: Any) -> ConfigSet:
 
 def _set_market(config: ConfigSet, market: Any) -> ConfigSet:
     return replace(config, market=market)
+
+
+def _money(value: float) -> str:
+    return f"£{value:,.0f}"
+
+
+def setup_summaries(household: Any, calendar: Calendar) -> dict[str, str]:
+    """Return the one-line summary of each Starting setup section."""
+    from household_planner.jurisdictions import COUNTRY_NAMES
+
+    people = len(household.members)
+    jobs = sum(member.current_job is not None for member in household.members)
+    home = household.mortgage
+    remortgage = home.remortgage
+    until = (
+        f" · fixed until {month_label(calendar.month_at(remortgage.fixed_until))}"
+        if remortgage is not None
+        else ""
+    )
+    monthly = (
+        household.spending.living_monthly_gbp
+        + household.spending.fixed_bills_monthly_gbp
+        + household.spending.discretionary_monthly_gbp
+        + sum(item.monthly_gbp for item in household.spending.items)
+    )
+    items = len(household.spending.items)
+    pots = len(household.savings_pots)
+    return {
+        "Country": COUNTRY_NAMES.get(household.country, household.country),
+        "People and current jobs": (
+            f"{people} {'person' if people == 1 else 'people'} · "
+            f"{jobs} current job{'s' if jobs != 1 else ''}"
+        ),
+        "Current home and mortgage": (
+            f"{_money(home.current_balance_gbp)} mortgage at {home.initial_rate * 100:.2f}%{until}"
+        ),
+        "Monthly spending": (
+            f"{_money(monthly)} a month · {items} spending item{'s' if items != 1 else ''}"
+        ),
+        "Emergency fund and savings pots": (
+            f"{_money(household.emergency_fund.initial_target_gbp)} target · "
+            f"{pots} savings pot{'s' if pots != 1 else ''}"
+        ),
+        "Starting balances": (
+            f"{_money(household.starting_balances.cash_gbp)} cash · "
+            f"{_money(household.starting_balances.isa_gbp)} ISA"
+        ),
+        "Estate charge": "Off",
+    }
+
+
+def market_summary(market: Any) -> str:
+    """Return the Market assumptions header summary."""
+    cpi = market.cpi_path[0] * 100 if market.cpi_path else 0.0
+    return f"£{market.usd_to_gbp:.2f} per US$ · CPI {cpi:.2f}% in year 1"
 
 
 def render(shell: Shell) -> None:
@@ -308,7 +374,7 @@ def render(shell: Shell) -> None:
         shell.refresh_banner()
 
     with box("hp-inputs-head") as head:
-        text("Household" if state.selected is None else "Inputs edited", tag="h3")
+        text("Starting setup" if state.selected is None else "Inputs edited", tag="h3")
         reset = button("Reset all edits", reset_all).mark("reset-all")
     _toggle(reset, state.edited)
     if state.selected is not None:
@@ -316,35 +382,81 @@ def render(shell: Shell) -> None:
         return
 
     calendar = Calendar(state.period.start)
+    text(
+        "Describe the household as it is today. Use life events for what changes later.", "hp-muted"
+    )
 
-    def update(setter: Callable[[ConfigSet, Any], ConfigSet], value: Any) -> None:
+    def update(value: Any) -> None:
         if state.config is None:
             return
-        state.config = setter(state.config, value)
+        state.config = _set_household(state.config, value)
         state.error = None
-        if setter is _set_market:
-            household._sync_growth()
-        else:
-            market._refresh_visibility()
+        household_form = next(form for form in reversed(FORMS[shell]) if form.key == "household")
+        market_form = next((form for form in reversed(FORMS[shell]) if form.key == "market"), None)
+        if market_form is not None:
+            market_form._refresh_visibility()
             multiplier = ("fixed_bills_cpi_multiplier",)
-            loaded = value_at(market._baseline, multiplier)
-            if not market._applies(multiplier) and value_at(market.value, multiplier) != loaded:
-                market.reset(multiplier)
-        advanced_count.set_text(_count_label(market.edit_count))
+            loaded = value_at(market_form._baseline, multiplier)
+            if (
+                not market_form._applies(multiplier)
+                and value_at(market_form.value, multiplier) != loaded
+            ):
+                market_form.reset(multiplier)
+        for name, summary in setup_summaries(
+            state.config.household.household, Calendar(state.period.start)
+        ).items():
+            label = household_form._summary_labels.get(name)
+            if label is not None:
+                label.set_text(summary)
         _toggle(reset, state.edited)
         shell.refresh_banner()
 
-    household = EditableForm(
+    EditableForm(
         shell,
         "household",
         baseline.household.household,
         config.household.household,
         calendar,
-        partial(update, _set_household),
+        update,
         notes={"Estate charge": ESTATE_NOTE},
+        summaries=setup_summaries(config.household.household, calendar),
     )
+    ui.run_javascript(KEEP_IN_PLACE)
+
+
+def render_market(shell: Shell) -> None:
+    """Draw Market assumptions after the simulation period."""
+    state = shell.state
+    config, baseline = state.config, state.baseline
+    if config is None or baseline is None or state.selected is not None:
+        return
+    calendar = Calendar(state.period.start)
+
+    def update(value: Any) -> None:
+        if state.config is None:
+            return
+        state.config = _set_market(state.config, value)
+        state.error = None
+        for form in FORMS.get(shell, []):
+            if form.key == "household":
+                form._sync_growth()
+        advanced_count.set_text(_count_label(market.edit_count))
+        market_note.set_text(market_summary(state.config.market))
+        reset = next(
+            (
+                element
+                for element in shell.inputs.descendants()
+                if "reset-all" in getattr(element, "_markers", ())
+            ),
+            None,
+        )
+        if reset is not None:
+            _toggle(reset, state.edited)
+        shell.refresh_banner()
+
     with box("hp-advanced", "details") as advanced:
         with text(ADVANCED, tag="summary"):
+            market_note = text(market_summary(config.market), "hp-summary", "span")
             advanced_count = text("", "hp-count", "span")
         with box("hp-advanced-body"):
             text("Market assumptions used by every scenario.", "hp-muted")
@@ -354,8 +466,7 @@ def render(shell: Shell) -> None:
                 baseline.market,
                 config.market,
                 calendar,
-                partial(update, _set_market),
+                update,
             )
     advanced_count.set_text(_count_label(market.edit_count))
     _remember(shell, "advanced", advanced, False)
-    ui.run_javascript(KEEP_IN_PLACE)
