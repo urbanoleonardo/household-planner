@@ -20,6 +20,7 @@ from household_planner.events.base import MonthContext, Phase, RunContext
 from household_planner.events.child import child_savings
 from household_planner.events.scenario import ResolvedScenario
 from household_planner.events.timeline import Timeline
+from household_planner.house_prices import home_growth
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Fits, Inflation, Macro, cash_isa_monthly_rate
@@ -144,6 +145,7 @@ def run_10y_sim(
     )
 
     macro = Macro(priors, draws, n_paths, fits, scenario.calendar)
+    house_prices = home_growth(macro, mortgage)
     r_cash_isa_m = cash_isa_monthly_rate(priors)
 
     run = RunState(state, draws, priors, macro, None, emergency)
@@ -155,6 +157,8 @@ def run_10y_sim(
         ledger = Ledger()
         inflation = macro.inflation(m)
         cpi_cum = inflation.cumulative
+        if house_prices is not None:
+            state.home_value = state.home_value * (1.0 + house_prices.step(m, inflation))
         context = MonthContext(m, MonthState(ledger, inflation))
 
         timeline.step(Phase.HOME_VALUE, context)

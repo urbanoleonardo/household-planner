@@ -429,15 +429,24 @@ class LiquidBalances:
     isa_gbp: float
 
 
+PROPERTY_TYPES = ("all", "detached", "semi_detached", "terraced", "flat")
+"""Property types that house price growth can follow."""
+
+
 @dataclass(frozen=True)
 class LoanConfig:
-    """The existing mortgage at the start of the simulation."""
+    """The existing mortgage at the start of the simulation.
+
+    `area` and `property_type` optionally choose the saved house price fit the home follows.
+    """
 
     purchase_price_gbp: float
     current_balance_gbp: float
     initial_rate: float
     remaining_months: int
     monthly_payment_gbp: float
+    area: str | None = None
+    property_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -814,7 +823,18 @@ def check_starting_household(
             "mortgage",
             household.mortgage,
             _non_negative(LoanConfig)
-            | {"purchase_price_gbp": POSITIVE, "remaining_months": POSITIVE},
+            | {
+                "purchase_price_gbp": POSITIVE,
+                "remaining_months": POSITIVE,
+                "area": (
+                    lambda v: v is None or (bool(v.strip()) and "." not in v),
+                    "must be an area code without dots.",
+                ),
+                "property_type": (
+                    lambda v: v is None or v in PROPERTY_TYPES,
+                    f"must be one of: {', '.join(PROPERTY_TYPES)}.",
+                ),
+            },
         ),
     ]
     sections += [
