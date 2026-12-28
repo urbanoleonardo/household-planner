@@ -13,7 +13,7 @@ from nicegui import ui
 from app.edits import Path, edited_paths, replace_at, value_at
 from app.inputs.fields import FieldDef, Kind
 from app.inputs.form import Form
-from app.inputs.growth import GrowthForm
+from app.inputs.mixes import MixForm, can_hedge
 from app.style import box, button, text
 from household_planner.calendar import Calendar
 from household_planner.config import ConfigSet, MarketPriors, MemberConfig
@@ -118,7 +118,7 @@ ON_RESET_ALL: WeakKeyDictionary[Any, Callable[[], None]] = WeakKeyDictionary()
 """The edit forms drawn for each shell, including ones since removed."""
 
 
-class EditableForm(GrowthForm):
+class EditableForm(MixForm):
     """A form that highlights edited fields and offers Reset for each."""
 
     def __init__(
@@ -156,6 +156,10 @@ class EditableForm(GrowthForm):
     def _render_field(self, path: Path, definition: FieldDef, label: str) -> Any:
         if self._slot(path) is not None:
             return self._render_growth(path, definition, label)
+        if self._mix_default(path) is not None:
+            return self._render_mix(path, definition, label)
+        if self._is_area(path):
+            return self._render_home(path, definition)
         control = self._plain_field(path, definition, label)
         if self._panel_of(path) is not None and path[-1] in ("mode", "variation_std"):
             control.element.classes("hp-wide")
@@ -197,22 +201,29 @@ class EditableForm(GrowthForm):
                 return False
         if isinstance(owner, MemberConfig) and path[-1] == "id":
             return False
+        if path[-1] == "hedged" and self._mix_of(path) is not None:
+            return can_hedge(owner.index)
         return super()._applies(path)
 
     def _check(self, control: Any, value: Any) -> None:
-        if control.definition.kind is Kind.TEXT and not str(value).strip():
+        if (
+            control.definition.kind is Kind.TEXT
+            and not self._is_area(control.path)
+            and not str(value).strip()
+        ):
             self._flag(control, "Enter a value.")
             return
         super()._check(control, value)
 
     def _settle(self, path: Path, value: Any) -> Any:
         """Return the value a field that no longer applies should hold."""
-        if self._panel_of(path) is not None:
+        if self._panel_of(path) is not None or self._mix_of(path) is not None:
             return value
         return value_at(self._baseline, path)
 
     def _changed(self, value: Any) -> None:
         self._sync_growth()
+        self._sync_mixes()
         for path, control in self._controls.items():
             if self._applies(path):
                 continue
@@ -264,7 +275,7 @@ class EditableForm(GrowthForm):
         control = self._controls[path]
         if self.on_display is not None:
             self.on_display(path, value)
-        if self._show_growth(path, value):
+        if self._show_growth(path, value) or self._show_mix(path):
             return
         widget = list(control.element)[1]
         if isinstance(widget, ui.input):
