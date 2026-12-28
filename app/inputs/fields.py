@@ -292,7 +292,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "home_value_growth_std": _spread("Home value growth variation"),
             "home_value_growth_bounds": _growth("Home value growth limit", items=_BOUNDS),
             "mortgage_rate_triangle": _rate(
-                "Remortgage rate (Refinance every)", items=("low", "most likely", "high")
+                "Remortgage rate", items=("low", "most likely", "high")
             ),
             "mortgage_rate_mapping_slope": _factor("Remortgage rate sensitivity", "slope"),
             "mortgage_rate_mapping_bounds": _factor(
