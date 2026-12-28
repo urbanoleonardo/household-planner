@@ -1,64 +1,113 @@
-# Project: Household Planner (`household-planner`)
+# Household Planner conventions
+
+This guide describes the architecture and conventions of Household Planner for contributors and
+coding agents. For setup and the pull request process, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Goal
 
-Build and maintain a general simulator of household wealth under specified scenarios and their
-comparison. A scenario is a household's starting situation plus a series of life events, and the
-simulator shows the range of outcomes that could follow.
+Household Planner simulates household wealth under specified scenarios and compares them. A
+scenario is a household's starting situation plus a series of life events, and the simulator
+shows the range of outcomes that could follow.
 
-The current scenarios cover a UK household, its UK taxes, and its life events, such as childcare
-and a planned house move. Other households, countries, and life events fit in by reconfiguring
-life-event primitives or adding new ones. Country rules plug in via
-`src/household_planner/jurisdictions/`.
+The current examples cover a UK household and its UK taxes. Other households, countries, and life
+events fit in by reconfiguring life-event primitives or adding new ones. Keep the tool generic to
+any user and scenario.
 
-## Architecture (two-stage hybrid)
+## Architecture
 
-Keep the two stages separate. Do not merge them into one MCMC loop.
+Fitting economic models and simulating households are separate stages.
 
-- **Stage 1 (`calibration_pymc.py`):** Bayesian inference with `PyMC` and `ArviZ` to estimate
-  posterior distributions (mu, sigma, fat-tail nu, correlations) for market and macro inputs.
-  For the current scenarios these are UK CPI, the RPI-CPI wedge before and after the RPI reform,
-  housing-price drift, and GBP equity returns. Export posterior draws to NetCDF or JSON.
-- **Stage 2 (`engine.py`):** Vectorized `NumPy` forward Monte Carlo with a deterministic seed,
-  consuming Stage 1 draws. The current scenarios use 50,000 paths over 120 months with seed
-  `2026`. Keep discontinuous rules out of MCMC, such as tax cliffs, LTV gates, and annual
-  estate-charge steps.
+1. **Fitting.** The `*_model.py` modules fit economic drivers to historical data, using
+   closed-form models where possible, and validate the results. Each fit is saved as a JSON file
+   of parameter draws through `fits.py`. `calibration_pymc.py` provides optional PyMC and ArviZ
+   fitting, such as the fat-tailed comparison for inflation.
+2. **Simulation.** `engine.py` runs a vectorized NumPy forward Monte Carlo with a deterministic
+   seed. It defaults to 50,000 paths and seed `2026`, and takes the simulation period from the
+   scenario. It uses the fixed market assumptions in config unless saved fits are supplied.
+   Discontinuous rules, such as tax cliffs and loan-to-value gates, belong in this stage.
+
+Each simulated month, the engine advances the market processes, lets life events act in the
+fixed order of `Phase`, records flows in a ledger, and settles the ledger into household
+balances. All random draws come from `DrawSource`, which derives an independent stream from the
+seed, a source name, and the month, so scenarios share the same futures.
+
+The web app in `app/` runs locally with NiceGUI. It loads configs and runs the engine through
+`app/adapter.py`.
 
 ## Repository layout
 
-- Pure domain modules live under `src/household_planner/`:
-  - `config.py`
-  - `inflation.py`
-  - `jurisdictions/base.py` (country-agnostic `Jurisdiction` protocol)
-  - `jurisdictions/uk.py` (UK tax, NI, pension, and SDLT rules)
-  - `tax_and_mortgage.py` (generic mortgage amortization, LTV spreads, house-budget solver)
-  - `engine.py` (vectorized forward Monte Carlo core loop)
-  - `draws.py` (named random draws)
-  - `macro.py` (inflation and investment returns)
-  - `spending.py` (baseline household spending)
-  - `ledger.py` (household balances and the monthly ledger)
-  - `settlement.py` (monthly settlement of the ledger)
-  - `result.py` (typed simulation result)
-  - `events/` (life-event primitives, their registry, timing, timeline, and scenarios)
-  - `calibration_pymc.py` (Stage 1 Bayesian calibration)
-- All parameters live in YAML and load into frozen dataclasses. No magic numbers inside
-  `engine.py`. `configs/*.yaml` holds synthetic examples only.
-- External tracking ledgers stay outside the simulator. Python reads their snapshots one way.
+| Path | Contents |
+| --- | --- |
+| `src/household_planner/` | The simulator and the economic models |
+| `app/` | The local web app |
+| `configs/` | Synthetic example configs and an example fit |
+| `data/` | Openly licensed historical series with their provenance |
+| `docs/modeling/` | Modeling notes for the assumptions |
+| `tests/` | Engine, model, and config tests; app tests in `tests/app/` |
 
-## Scenario-driven design
+The simulator modules under `src/household_planner/` are:
 
-- Keep the simulation core general.
+- **Config and time:** `config.py` (frozen config dataclasses and YAML loaders), `config_io.py`
+  (YAML export), `calendar.py` (calendar months and the simulation period).
+- **Simulation core:** `engine.py` (the monthly loop), `draws.py` (named random draws),
+  `macro.py` (inflation and investment returns), `inflation.py` (inflation indices and estate
+  charge escalation), `growth.py` (fixed and driver-linked growth), `spending.py` (baseline
+  spending), `ledger.py` (balances and monthly flows), `settlement.py` (monthly settlement).
+- **Life events:** `events/` holds the primitives (`country`, `job`, `child`, `housing`,
+  `spending_goal`), their registry, timing, timeline, and scenario resolution.
+- **Country rules and mortgages:** `jurisdictions/base.py` (the `Jurisdiction` protocol),
+  `jurisdictions/uk.py` (UK tax, National Insurance, pension, and SDLT rules),
+  `tax_and_mortgage.py` (mortgage amortization, loan-to-value spreads, and the house-budget
+  solver).
+- **Results:** `result.py` (the typed result), `monthly.py` (month-by-month summaries),
+  `comparison.py` (per-path results and paired differences).
+- **Economic models:** `fits.py` (the saved-fit format), `inflation_model.py`,
+  `investment_model.py`, `interest_rates_model.py`, `house_prices_model.py`, and
+  `calibration_pymc.py`.
+
+The app modules under `app/` are `main.py` (entry point), `layout.py` (shell), `state.py`
+(session state), `adapter.py` (engine access), `run.py` (run controls), `edits.py`, `outputs.py`,
+`storage.py` and `save_dialog.py` (saved sets and exports), `style.py`, `inputs/` (editing), and
+`results/` (comparison views).
+
+## Design rules
+
+- Keep the simulation core general and independent of the app.
 - Put country rules behind the `Jurisdiction` interface.
-- Model each kind of life event as a reusable primitive with its own config, and build scenarios
-  by combining configured events. For example, two job scenarios use the same job primitive with
+- Model each kind of life event as a reusable primitive with its own config. Build scenarios by
+  combining configured events; for example, two job scenarios use the same job primitive with
   different configs.
+- Keep household and market inputs in YAML and load them into frozen dataclasses. Keep model
+  parameters out of `engine.py`.
+- Request every random draw from `DrawSource` with a stable source name.
+- Keep saved fits readable without the `calibration` extra.
 - Build only the rules the current scenarios need.
+- Treat external tracking ledgers as read-only snapshots kept outside the simulator.
 
-## Tooling
+## Modeling
 
-- Python 3.12, `uv` for environments, `ruff` for lint and format, `pytest` for tests, and marimo
-  for notebooks.
-- Keep the ruff settings from the original handoff, including the line length of 100.
+- Start each new or changed assumption with a modeling note in `docs/modeling/`. Give the rule,
+  sources, parameters, worked examples, expected direction and size, and limits.
+- Get the note accepted by a maintainer before building the assumption.
+- Turn the worked examples into unit tests.
+- Model economic drivers with data-based distributions, and keep user-specific values, such as
+  pay and raises, as inputs.
+- Prefer simple, understandable models with clear limits, and avoid overfitting.
+
+## Tooling and dependencies
+
+Use Python 3.12, `uv` for environments, `ruff` for lint and formatting, `pytest` for tests, and
+`marimo` for notebooks. `ruff` uses a line length of 100.
+
+| Group in `pyproject.toml` | Packages |
+| --- | --- |
+| Core | `numpy`, `pyyaml` |
+| `app` | `nicegui`, `matplotlib`, `seaborn` |
+| `dev` | `pytest`, `ruff`, `marimo` |
+| `calibration` | `pymc`, `arviz` |
+| Build backend | `hatchling` |
+
+Agree on any new dependency with a maintainer before adding it.
 
 ## Python style
 
@@ -69,136 +118,33 @@ Keep the two stages separate. Do not merge them into one MCMC loop.
 - Raise clear errors and never swallow exceptions.
 - Prefer readable vectorized NumPy operations.
 
-## Plotting
-
-- Use seaborn for statistical, categorical, and distribution plots, and matplotlib for layout and
-  annotations.
-- Use the `CB_SOFT` palette and a stable color for each scenario:
-
-  ```python
-  from matplotlib.colors import to_hex, to_rgb
-  import seaborn as sns
-
-
-  def _soften(c, f=0.35):
-      r, g, b = to_rgb(c)
-      return to_hex((r + (1 - r) * f, g + (1 - g) * f, b + (1 - b) * f))
-
-
-  CB_SOFT = [_soften(c) for c in sns.color_palette("colorblind")]
-  ```
-
-- Give each chart one takeaway title and axis labels with units.
-- Show rates as percentages with 2 decimals or proportions with 4.
-- Ask before using any other visualization package, including ArviZ's plotting helpers and Plotly.
-- Use the `plotting` skill from agent-kit for its named chart types.
-- App charts follow the same conventions.
-
-## Modeling
-
-- Each new or changed assumption starts with a modeling note that gives the rule, source,
-  parameters, worked examples, and expected direction and size.
-- The user approves the note before the assumption is built.
-- Turn the worked examples into unit tests.
-- Keep modeling notes and the list of approved assumptions in `docs/modeling/`.
-
-## Evaluation
-
-- Once the evaluation suite exists, check modeling changes with it and report the scorecard
-  result in the PR.
-
-## Verification and baseline
-
-- Before committing any refactor, run `uv run pytest` and compare `engine.py` against
-  `tests/golden_baseline.json`, using the path count and seed recorded there.
-- The golden baseline uses the synthetic example configs. Refactors match it.
-- A rebaseline PR reports before and after values for all golden fields and the change in the
-  gaps between the example scenarios.
-
-## Personal data and secrets
-
-- Never commit personal data. Load it from an external path outside the repository.
-- Code, defaults, examples, tests, notebooks, and PR descriptions use generic names and synthetic
-  values.
-- Never commit secrets, credentials, or `.env` contents.
-
-## App
+## App and charts
 
 - Every core app flow works on mobile.
+- Use seaborn for statistical, categorical, and distribution plots, and matplotlib for layout and
+  annotations. Agree on any other visualization package with a maintainer first.
+- Use the `CB_SOFT` palette in `app/style.py` and keep a stable color for each scenario.
+- Give each chart one takeaway title and axis labels with units.
+- Show rates as percentages with 2 decimals or as proportions with 4.
 
-## Agent guidelines
+## Testing and baseline
 
-These come from agent-kit commit `46a8878`. This file takes precedence where the
-two conflict.
+- Add or update tests with every behavior change.
+- Before opening a pull request, run `uv run ruff check .`, `uv run ruff format --check .`, and
+  `uv run pytest` with the `dev` and `app` extras installed. App tests are skipped without the
+  `app` extra, and PyMC tests are skipped without the `calibration` extra.
+- `tests/golden_baseline.json` records the engine's outputs for the synthetic example configs.
+  `tests/test_golden_baseline.py` checks that they match exactly with the recorded path count,
+  period, seed, and NumPy version. Refactors keep it unchanged.
+- A pull request that intentionally changes the baseline reports the before and after values for
+  all golden fields and the change in the gaps between the example scenarios.
 
-- Follow the approved plan in small, verifiable increments. Pause and ask if the plan is unclear,
-  work starts to drift, or a change is large or ambiguous.
-- Stay within the requested scope. Leave out unrelated refactors, renames, and cleanup.
-- Use the simplest approach that meets the goal, and mention tradeoffs that would change the
-  recommendation.
-- Ask before adding any dependency beyond the original set: `numpy`, `pyyaml`, `pymc`, `arviz`,
-  `pytest`, `ruff`, `marimo`, and the `hatchling` build backend.
-- Ask before rewriting docs outside a workstream's owned files. After a substantive change, ask
-  whether docs should be updated.
-- Agents may commit, push, and open PRs. Merge a PR without asking when its reviewer did not need
-  to ping the user and the PR is mergeable, following the PR review rules below. If the reviewer
-  needed to ping the user, the user decides whether to merge.
+## Privacy and data
 
-## Communication
-
-- English only. Reply briefly and lead with the outcome.
-
-## PR rules
-
-- Each PR covers one concern, includes its tests, and leaves `main` working. Aim for about 100
-  lines and split well before 1,000.
-- Each branch starts with its Linear issue id, such as `hou-38-golden-baseline`. Cloud agents
-  set `skip_branch_prefix_check` when opening the PR.
-- PR descriptions do not include a `Resolves` line.
-- A workstream edits only the files it owns. A change needed elsewhere becomes a separate issue
-  for that owner.
-- Shared files (`src/household_planner/config.py`, `configs/*.yaml`, `pyproject.toml`, `uv.lock`,
-  `tests/golden_baseline.json`) have one open PR at a time.
-- Dependent PRs are stacked on the PR they need, foundation first, and each stays independently
-  reviewable. Independent PRs branch from `main`.
-- Every PR passes `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pytest`.
-
-## PR review
-
-- The author finishes local checks and any browser verification before opening the PR. As soon
-  as the PR opens, the author reports the PR link, the handoff path, and the model it ran on to
-  the coordinator, without waiting for CI. After pushing fixes, the author reports again right
-  away.
-- The coordinator picks the review lane from the changed files and starts every review at the
-  same time, while CI runs.
-  - **Routine:** only `app/`, `tests/app/`, or docs outside `docs/modeling/`. One reviewer does a
-    combined product and code review. A UX agent reviews alongside it when the PR changes the
-    user experience.
-  - **High risk:** anything else, including `src/`, `configs/`, `data/`, `docs/modeling/`, the
-    engine tests, `tests/golden_baseline.json`, tooling, CI, and dependency files. A product
-    manager agent and the code reviewer review separately. Add the data scientist for a
-    rebaseline, the tester for rebaselines, tax and pension logic, and calibration, and the UX
-    agent when the PR changes the user experience.
-- Prototypes without a PR get product manager and UX reviews.
-- Every PR is reviewed by a fresh reviewer on a different, low-cost model family from its author.
-  Check which model the author actually ran on before choosing the reviewer's model.
-- The reviewer checks that the PR meets its Linear issue, follows this file and the agent-kit
-  guidelines, keeps personal data out of the repository, and is consistent with
-  `tests/golden_baseline.json`. The reviewer also reads any tester, product manager, and UX
-  reports already available.
-- On a routine PR, the combined reviewer also checks the intended product outcome and that the
-  change remains generic to any user and scenario. It relies on CI for lint and the test suite
-  and leaves the browser walkthrough to the UX agent. It checks the app in a browser only when
-  no UX review runs.
-- The author fixes all clear findings in one round. The agents that raised them recheck in
-  parallel. Any other reviewer checks only the new changes when those touch its area; otherwise
-  its approval stands.
-- Ping the user only when the PR changes the baseline or a modeling assumption, touches tax or
-  pension logic, adds a dependency, or leaves an unresolved disagreement. Do not ping when
-  existing tax logic is only moved and both the golden baseline and private v3 results match
-  exactly. Otherwise mark the PR ready to merge.
-- Merge only after every review has passed and CI is green on the final head. When the reviewer
-  did not need to ping the user and the PR is mergeable, merge it without asking. The coordinator
-  merges it or tells the author to merge it. If the reviewer needed to ping the user, the user
-  decides whether to merge.
-- The reviewer, product manager, UX, and tester agents do not push or merge.
+- Never commit personal data. Load it from a folder outside the repository.
+- Use generic names and synthetic values in code, defaults, examples, tests, notebooks, issues,
+  screenshots, and pull requests. `configs/` holds synthetic examples only.
+- Write exported configs, saved sets, and saved fits outside the repository.
+- Never commit secrets, credentials, or `.env` contents.
+- Store only openly licensed data in `data/`, with its source, version, checksum, and licence in
+  the folder's `metadata.yaml`. Keep datasets with restrictive terms outside the repository.

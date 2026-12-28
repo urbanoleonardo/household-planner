@@ -4,7 +4,7 @@
 
 ## Why
 
-<!-- Why this change is needed. The branch name starts with the Linear issue id, so leave out any Resolves line. -->
+<!-- Why this change is needed. -->
 
 ## How to review
 
