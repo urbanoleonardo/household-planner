@@ -388,7 +388,7 @@ def _load_value(field_type: Any, raw: object, where: str) -> Any:
     raise TypeError(f"No config parser for type {field_type}.")
 
 
-def _load_section[T](cls: type[T], raw: object, where: str) -> T:
+def _load_section(cls: Any, raw: object, where: str) -> Any:
     """Build a dataclass from a mapping whose keys match its fields.
 
     Nested dataclasses are read from nested mappings and tuples from lists.

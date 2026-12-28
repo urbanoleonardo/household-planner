@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -78,7 +78,7 @@ class Mortgage:
         )
 
 
-def _total(amounts: list[Amount]) -> Amount:
+def _total(amounts: Sequence[Amount]) -> Amount:
     """Add amounts in order, returning a single amount unchanged."""
     if len(amounts) == 1:
         return amounts[0]
@@ -170,11 +170,14 @@ class HouseholdState:
 
     def liquid_wealth(self) -> np.ndarray:
         """Return cash plus every liquid account."""
-        return _total([self.cash, *(a.balance for a in self.accounts.values() if a.liquid)])
+        return cast(
+            np.ndarray,
+            _total([self.cash, *(a.balance for a in self.accounts.values() if a.liquid)]),
+        )
 
     def total_pension(self) -> np.ndarray:
         """Return the pensions of all members added in member order."""
-        return _total(list(self.pensions.values()))
+        return cast(np.ndarray, _total(list(self.pensions.values())))
 
     def pay_down_mortgage(self, amount: np.ndarray, pot: str) -> None:
         """Pay down the mortgage from the named pot, then the ISA, and sweep the pot into the ISA.
@@ -240,6 +243,6 @@ def channel_total(channel: Mapping[Any, list[Amount]], key: Any) -> Amount:
     return _total(entries) if entries else 0.0
 
 
-def entries_total(entries: list[Amount]) -> Amount:
+def entries_total(entries: Sequence[Amount]) -> Amount:
     """Return the total of a list of entries, or 0.0 if it is empty."""
     return _total(entries) if entries else 0.0

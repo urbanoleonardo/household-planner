@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import arviz as az
 import numpy as np
 import pymc as pm
@@ -82,7 +84,7 @@ def fit_fat_tailed_ar1(
             progressbar=False,
         )
     names = ["mean", "persistence", "shock_scale", "tail_df"]
-    summary = az.summary(idata, var_names=names, round_to="none")
+    summary: Any = az.summary(idata, var_names=names, round_to="none")
     diagnostics = Diagnostics(
         max_r_hat=float(summary["r_hat"].max()),
         min_effective_sample_size=float(summary["ess_bulk"].min()),

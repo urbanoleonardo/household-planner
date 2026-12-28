@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 import numpy as np
 
@@ -55,7 +56,7 @@ class RunState:
     draws: DrawSource
     priors: MarketPriors
     macro: Macro
-    jurisdiction: Jurisdiction | None
+    jurisdiction: Jurisdiction
     emergency: EmergencyFundConfig
     reports: dict[str, float] = field(default_factory=dict)
 
@@ -68,7 +69,7 @@ class MonthState:
     inflation: Inflation
 
 
-def _housing_outputs(reports: dict[str, float]) -> dict[str, float]:
+def _housing_outputs(reports: dict[str, float]) -> dict[str, Any]:
     """Round the recorded housing reports. Missing reports stay empty."""
     return {
         name: round(value, 1) if name == "ltv_within_threshold_pct" else round(value)
@@ -170,7 +171,8 @@ def run_simulation(
     if supplied_paths is not None:
         supplied = SuppliedPaths(supplied_paths, macro, draws, household, n_paths, months)
 
-    run = RunState(state, draws, priors, macro, None, emergency)
+    # The country event starting at month 0 sets the jurisdiction while the timeline binds.
+    run = RunState(state, draws, priors, macro, cast(Jurisdiction, None), emergency)
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
     recorder = MonthlyRecorder() if monthly else None
     market = None
@@ -178,6 +180,7 @@ def run_simulation(
         market = MarketPathRecorder(market_paths, macro, priors, draws, household, n_paths, months)
     tracer = None if trace is None else Tracer(state, trace)
 
+    cpi_cum = np.ones(n_paths)
     for m in range(months):
         draws.set_month(m)
         if tracer is not None:

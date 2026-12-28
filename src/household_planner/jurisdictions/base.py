@@ -10,11 +10,20 @@ import numpy as np
 class Jurisdiction(Protocol):
     """Contract that every country tax/pension module must implement."""
 
-    code: str
-    currency: str
-    pension_access_age: int
-    state_pension_age: int
-    annual_pension_allowance: float
+    @property
+    def code(self) -> str: ...
+
+    @property
+    def currency(self) -> str: ...
+
+    @property
+    def pension_access_age(self) -> int: ...
+
+    @property
+    def state_pension_age(self) -> int: ...
+
+    @property
+    def annual_pension_allowance(self) -> float: ...
 
     def net_pay(
         self,

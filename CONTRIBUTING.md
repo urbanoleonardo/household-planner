@@ -41,10 +41,12 @@ uv run --extra app python -m app.main ~/household-planner-data
 ```bash
 uv run ruff check .
 uv run ruff format --check .
+uv run pyright
 uv run pytest
 ```
 
-Use `uv run ruff format .` to apply formatting. CI runs the same checks on every pull request.
+Use `uv run ruff format .` to apply formatting. `pyright` checks the types in
+`src/household_planner/`. CI runs the same checks on every pull request.
 
 A separate `calibration` CI job also installs the `calibration` extra and runs the PyMC tests
 that the default checks skip.
