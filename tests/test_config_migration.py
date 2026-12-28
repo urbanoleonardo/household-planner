@@ -13,12 +13,17 @@ from household_planner.calendar import CalendarMonth
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
+    ConfigSet,
     EventSchema,
     event_household_from_mapping,
     load_market_priors,
     market_priors_from_mapping,
 )
-from household_planner.config_io import event_household_to_mapping, market_priors_to_mapping
+from household_planner.config_io import (
+    event_household_to_mapping,
+    market_priors_to_mapping,
+    write_config_set,
+)
 from household_planner.config_migration import (
     CONVERT_COMMAND,
     convert_config_folder,
@@ -808,6 +813,63 @@ def test_command_main_writes_the_converted_folder(tmp_path: Any) -> None:
     assert (destination / "household.yaml").is_file()
     assert (destination / "market.yaml").is_file()
     assert CONVERT_COMMAND.endswith("config_migration")
+
+
+def _dotted_member(raw: dict[str, Any]) -> None:
+    """Give the partner a member id that contains a dot."""
+    raw["members"][1]["id"] = "part.ner"
+    _shared(raw, "partner_job")["config"]["member"] = "part.ner"
+
+
+@pytest.mark.parametrize(
+    ("setup", "match"),
+    [
+        ("missing", "config folder not found"),
+        ("overwrite", "already exists"),
+        ("current", "already in the current format"),
+        ("dotted", "part.ner"),
+        ("rate", "must be supplied"),
+        ("yaml", "invalid YAML"),
+    ],
+)
+def test_command_main_prints_errors_without_a_traceback(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str], setup: str, match: str
+) -> None:
+    """Check that a failed command prints the error and exits with status 1."""
+    source = tmp_path / "earlier"
+    destination = tmp_path / "converted"
+    _write_earlier(source)
+    if setup == "missing":
+        source = tmp_path / "missing"
+    elif setup == "overwrite":
+        convert_config_folder(source, destination)
+    elif setup == "current":
+        write_config_set(
+            ConfigSet(event_household_from_mapping(_example(), SCHEMA), MARKET), source
+        )
+    elif setup == "dotted":
+        raw = _earlier()
+        _dotted_member(raw)
+        (source / "household.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), "utf-8")
+    elif setup == "rate":
+        raw = _earlier()
+        raw["shared_events"] = [event for event in raw["shared_events"] if event["type"] != "job"]
+        for scenario in raw["scenarios"]:
+            scenario["events"] = [event for event in scenario["events"] if event["type"] != "job"]
+        (source / "household.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), "utf-8")
+    else:
+        (source / "household.yaml").write_text("a: [", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as caught:
+        main([str(source), str(destination)])
+
+    captured = capsys.readouterr()
+    assert caught.value.code == 1
+    assert match in captured.err
+    assert "Traceback" not in captured.err
+    assert "Traceback" not in captured.out
+    if setup == "yaml":
+        assert str(source / "household.yaml") in captured.err
 
 
 def test_member_id_with_a_dot_is_refused() -> None:

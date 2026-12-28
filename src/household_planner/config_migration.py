@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, fields, is_dataclass, replace
 from pathlib import Path
@@ -1191,7 +1192,16 @@ def _folder_file(folder: Path, kind: str) -> Path:
 
 def _read_mapping(path: Path) -> dict[Any, Any]:
     """Read a YAML file whose top level is a mapping."""
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ConfigError(f"{path}: {error.strerror or error}.") from error
+    except UnicodeDecodeError as error:
+        raise ConfigError(f"{path}: expected UTF-8 text.") from error
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ConfigError(f"{path}: invalid YAML.") from error
     if not isinstance(raw, dict):
         raise ConfigError(f"{path}: expected a mapping of config keys.")
     return raw
@@ -1304,7 +1314,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Pounds per US dollar, needed when the household has no jobs.",
     )
     args = parser.parse_args(argv)
-    household, market = convert_config_folder(args.source, args.destination, args.usd_to_gbp)
+    try:
+        household, market = convert_config_folder(args.source, args.destination, args.usd_to_gbp)
+    except (ConfigError, yaml.YAMLError, OSError, UnicodeDecodeError) as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1) from error
     print(f"Wrote {household} and {market}")
 
 
