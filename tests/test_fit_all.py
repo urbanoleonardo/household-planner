@@ -52,7 +52,9 @@ def test_covers_every_fit_command(tmp_path: Path, calls: list[tuple[str, list[st
     """Check that every module that saves fits from the command line is run."""
     source = REPOSITORY_ROOT / "src" / "household_planner"
     texts = {path.stem: path.read_text(encoding="utf-8") for path in source.glob("*.py")}
-    savers = {name for name, text in texts.items() if "write_fit(" in text and "def main(" in text}
+    savers = {
+        name for name, text in texts.items() if "save_and_report(" in text and "def main(" in text
+    }
 
     fit_all.fit_all(tmp_path)
 

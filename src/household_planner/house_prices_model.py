@@ -7,7 +7,6 @@ decimals. See `docs/modeling/house-prices.md`.
 
 from __future__ import annotations
 
-import argparse
 import csv
 import math
 from collections.abc import Callable, Mapping
@@ -18,36 +17,49 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from household_planner import inflation_model
-from household_planner.calendar import CalendarMonth
-from household_planner.config import MarketPriors, load_market_priors
+from household_planner.config import MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
-from household_planner.fits import DataSource, SavedFit, ValidationResult, write_fit
-from household_planner.inflation_model import (
-    AR1_NORMAL,
+from household_planner.fits import SavedFit, ValidationResult
+from household_planner.inflation_model import AR1_NORMAL, INDEPENDENT, Series, load_series
+from household_planner.macro import Macro
+from household_planner.model_helpers import (
     BACKTEST_START,
     HORIZONS,
-    INDEPENDENT,
     LONG_RECORD_START_YEAR,
     START_YEAR,
     Backtest,
     Draws,
     Fitter,
     Prior,
-    Series,
+    Scores,
+    add_score,
     average_rate,
+    average_scores,
+    calibration_checks,
+    check_result,
     crps,
+    data_source,
+    draw_means,
+    example_priors,
     fit_ar1,
     fit_independent,
+    fit_parser,
+    format_range,
+    history_checks,
     history_statistics,
-    load_series,
+    inside_interval,
+    median_check,
+    parse_fit_args,
+    print_backtests,
     prior_draws,
+    range_percentiles,
+    rolling_rate,
+    save_and_report,
+    saved_fit,
 )
-from household_planner.macro import Macro
 
 DATA_FOLDER = REPOSITORY_ROOT / "data" / "house_prices"
-MEDIAN_TOLERANCE = 0.015
 WIDTH_BOUNDS = (0.7, 1.4)
 PERSISTENCE_TOLERANCE = 0.2
 MIN_GROWTH = -0.99
@@ -283,21 +295,6 @@ def simulate_growth(
     return paths
 
 
-def _rolling(rates: np.ndarray, years: int) -> np.ndarray:
-    logs = np.concatenate([np.zeros((1, *rates.shape[1:])), np.cumsum(np.log1p(rates), axis=0)])
-    return np.expm1((logs[years:] - logs[:-years]) / years)
-
-
-def _check(
-    name: str, ok: bool, detail: str, value: float, threshold: float | None = None
-) -> ValidationResult:
-    return ValidationResult(name, "pass" if ok else "fail", detail, float(value), threshold)
-
-
-def _span(values: np.ndarray) -> str:
-    return " / ".join(f"{v:.2%}" for v in values)
-
-
 def prior_check(prior: Prior, seed: int, n_draws: int = 4_000) -> ValidationResult:
     """Check that the prior implies plausible growth before fitting."""
     draws = prior_draws(prior, n_draws, seed)
@@ -309,7 +306,7 @@ def prior_check(prior: Prior, seed: int, n_draws: int = 4_000) -> ValidationResu
         fmt = ".2f" if name == "persistence" else ".2%"
         parts.append(f"{name} {a:{fmt}} to {b:{fmt}}")
     detail = f"95% prior ranges: {'; '.join(parts)}; one-year real growth {low:.2%} to {high:.2%}."
-    return _check("Prior check", -0.5 < low and high < 0.6, detail, float(high - low))
+    return check_result("Prior check", -0.5 < low and high < 0.6, detail, float(high - low))
 
 
 def recovery_check(seed: int) -> ValidationResult:
@@ -323,31 +320,30 @@ def recovery_check(seed: int) -> ValidationResult:
         low, high = np.percentile(draws[name], [5, 95])
         inside.append(low <= value <= high)
     detail = f"{sum(inside)} of 3 known parameters inside their 90% interval."
-    return _check("Parameter recovery", all(inside), detail, sum(inside), 3)
+    return check_result("Parameter recovery", all(inside), detail, sum(inside), 3)
 
 
 def predictive_checks(rates: np.ndarray, draws: Draws, seed: int) -> list[ValidationResult]:
     """Compare observed statistics with simulated histories of the same length."""
-    simulated = history_statistics(simulate_growth(draws, rates[0], rates.size, seed))
+    return growth_history_checks(rates, simulate_growth(draws, rates[0], rates.size, seed))
+
+
+def growth_history_checks(rates: np.ndarray, histories: np.ndarray) -> list[ValidationResult]:
+    """Compare observed growth statistics with simulated `histories` shaped (years, paths)."""
+    simulated = history_statistics(histories)
     observed = history_statistics(rates[:, None])
     results = []
-    for name, value in observed.items():
-        low, high = np.percentile(simulated[name], [2.5, 97.5])
-        value = float(value[0])
-        detail = f"Observed {value:.4f}; 95% of simulated histories {low:.4f} to {high:.4f}."
-        ok = bool(low <= value <= high)
-        if "width" in name:
-            status = "pass" if ok else "warn"
-            label = f"{name} in simulated histories"
-            results.append(ValidationResult(label, status, detail, value, None))
-        else:
-            results.append(_check(name, ok, detail, value))
+    for check in history_checks(observed, simulated):
+        if "width" in check.name:
+            status = "pass" if check.status == "pass" else "warn"
+            check = replace(check, name=f"{check.name} in simulated histories", status=status)
+        results.append(check)
     model = float(np.median(simulated["Persistence"]))
     seen = float(observed["Persistence"][0])
     gap = abs(model - seen)
     detail = f"Median simulated persistence {model:.2f}; observed {seen:.2f}."
     results.append(
-        _check(
+        check_result(
             "Persistence against history",
             gap <= PERSISTENCE_TOLERANCE,
             detail,
@@ -381,12 +377,6 @@ def fixed_assumption_paths(priors: MarketPriors, years: int, n_paths: int, seed:
     return np.array(growth)
 
 
-def _inside(sample: np.ndarray, observed: float, level: float) -> bool:
-    tail = 50.0 * (1.0 - level)
-    low, high = np.percentile(sample, [tail, 100.0 - tail])
-    return bool(low <= observed <= high)
-
-
 def backtest(
     rates: np.ndarray, fitter: Fitter, fixed: np.ndarray, seed: int, n_paths: int = 2_000
 ) -> tuple[Backtest, dict[str, float]]:
@@ -397,7 +387,7 @@ def backtest(
     """
     if rates.size < BACKTEST_START + max(HORIZONS):
         raise ValueError("The backtest needs at least 15 yearly values.")
-    scores: dict[str, dict[int, list[float]]] = {}
+    scores: Scores = {}
     errors: dict[str, list[float]] = {}
     coverage = {0.5: 0, 0.8: 0}
     ranks = []
@@ -423,20 +413,18 @@ def backtest(
             observed = float(average_rate(rates[t : t + horizon]))
             for name, paths in forecasts.items():
                 sample = average_rate(paths[:horizon])
-                scores.setdefault(name, {}).setdefault(horizon, []).append(crps(sample, observed))
+                add_score(scores, name, horizon, crps(sample, observed))
                 if horizon == 1:
                     errors.setdefault(name, []).append(observed - float(np.median(sample)))
                     if name == "model":
                         ranks.append(float(np.mean(sample <= observed)))
                         for level in coverage:
-                            coverage[level] += _inside(sample, observed, level)
+                            coverage[level] += inside_interval(sample, observed, level)
         if t + 10 <= rates.size:
             observed = float(average_rate(rates[t : t + 10]))
-            decade_hits += _inside(average_rate(model), observed, 0.8)
+            decade_hits += inside_interval(average_rate(model), observed, 0.8)
             decade_windows += 1
-    averaged = {
-        name: float(np.mean([np.mean(v) for v in by.values()])) for name, by in scores.items()
-    }
+    averaged = average_scores(scores)
     if not all(math.isfinite(v) for v in averaged.values()):
         raise ValueError(f"The backtest produced an invalid forecast score: {averaged}.")
     rmse = {name: float(np.sqrt(np.mean(np.square(v)))) for name, v in errors.items()}
@@ -455,23 +443,17 @@ def backtest_checks(result: Backtest, errors: Mapping[str, float]) -> list[Valid
             f"{errors['model']:.2%} against {errors[name]:.2%}."
         )
         if name == "historical distribution":
-            checks.append(_check(label, ratio < 1.0, detail, ratio, 1.0))
+            checks.append(check_result(label, ratio < 1.0, detail, ratio, 1.0))
         else:
             status = "pass" if ratio < 1.0 else "warn"
             text = f"{detail} Reported for comparison."
             checks.append(ValidationResult(label, status, text, ratio, None))
-    for check in inflation_model.backtest_checks(result):
-        if check.name.startswith("Backtest against"):
-            continue
+    for check in calibration_checks(result):
         if check.name in ACCEPTED_LIMITS and check.status == "fail":
             detail = f"{check.detail} Accepted as a stated limit of the model."
             check = replace(check, status="warn", detail=detail)
         checks.append(check)
     return checks
-
-
-def _range(values: np.ndarray) -> np.ndarray:
-    return np.percentile(values, [10, 50, 90])
 
 
 def range_checks(
@@ -481,17 +463,14 @@ def range_checks(
     paths = simulate_growth(draws, float(np.mean(draws["mean"])), 20, seed)[10:]
     checks = []
     for years in (1, 5, 10):
-        simulated = _range(average_rate(paths[:years]))
-        recent = _range(_rolling(rates, years))
-        record = _range(_rolling(long_record, years))
+        simulated = range_percentiles(average_rate(paths[:years]))
+        recent = range_percentiles(rolling_rate(rates, years))
+        record = range_percentiles(rolling_rate(long_record, years))
         detail = (
-            f"p10 / p50 / p90: model {_span(simulated)}; since {START_YEAR} {_span(recent)}; "
-            f"long record {_span(record)}."
+            f"p10 / p50 / p90: model {format_range(simulated)}; since {START_YEAR} {format_range(recent)}; "
+            f"long record {format_range(record)}."
         )
-        gap = abs(simulated[1] - recent[1])
-        checks.append(
-            _check(f"{years}-year median", gap <= MEDIAN_TOLERANCE, detail, gap, MEDIAN_TOLERANCE)
-        )
+        checks.append(median_check(years, abs(simulated[1] - recent[1]), detail))
         width = simulated[2] - simulated[0]
         ratio = width / (recent[2] - recent[0])
         if years == 10:
@@ -501,7 +480,7 @@ def range_checks(
         else:
             ok = WIDTH_BOUNDS[0] <= ratio <= WIDTH_BOUNDS[1]
             text = f"Width is {ratio:.2f} times history; allowed 0.7 to 1.4."
-            checks.append(_check(f"{years}-year width", ok, text, ratio))
+            checks.append(check_result(f"{years}-year width", ok, text, ratio))
     return checks
 
 
@@ -514,21 +493,6 @@ def evidence_strength(years: int, weight: float | None, checks: list[ValidationR
         for check in checks
     )
     return "strong" if years >= 30 and weight is None and not missed else "moderate"
-
-
-def _month(text: str) -> CalendarMonth:
-    return CalendarMonth(*map(int, text.split("-")))
-
-
-def _source(item: HouseSeries | Series, months: tuple[str, ...]) -> DataSource:
-    return DataSource(
-        item.source,
-        _month(months[0]),
-        _month(months[-1]),
-        item.release_date,
-        item.version,
-        len(months),
-    )
 
 
 def _fitter(
@@ -591,7 +555,7 @@ def fit_house_prices(
     months, rates = real_growth(item, cpi)
     fixed = fixed_assumption_paths(fixed_priors, max(HORIZONS), backtest_paths, seed)
     prior = HOUSE_PRICE_PRIOR
-    sources = [_source(item, months), _source(cpi, months)]
+    sources = [data_source(item, months), data_source(cpi, months)]
     weight = None
     if item.broader_group is not None:
         group = series[item.broader_group]
@@ -599,7 +563,7 @@ def fit_house_prices(
         group_draws = _fitter(series, group.key, cpi, fit_ar1, n_draws)(group_rates, seed + 1_000)
         prior = blend_prior(group_draws)
         weight = local_weight(rates.size - 1)
-        sources.append(_source(group, group_months))
+        sources.append(data_source(group, group_months))
 
     checks = [prior_check(prior, seed), recovery_check(seed)]
     backtests: dict[str, Backtest] = {}
@@ -621,31 +585,29 @@ def fit_house_prices(
     if weight is not None:
         detail = f"About {weight:.0%} of the fitted mean comes from this series' own data."
         checks.append(ValidationResult("Blend weight", "pass", detail, weight, None))
-    saved = SavedFit(
-        driver=f"house_prices.{key}",
-        model=model,
-        data=tuple(sources),
-        seed=seed,
-        diagnostics=None,
-        draws=draws,
-        evidence_strength=evidence_strength(rates.size, weight, checks),
-        validation=tuple(checks),
-        initial_state={"real_growth": float(rates[-1])},
+    saved = saved_fit(
+        f"house_prices.{key}",
+        model,
+        tuple(sources),
+        draws,
+        checks,
+        {"real_growth": float(rates[-1])},
+        seed,
+        evidence_strength(rates.size, weight, checks),
     )
     return saved, backtests
 
 
 def main(argv: list[str] | None = None) -> None:
     """Fit the house price model and save it outside the repository."""
-    parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("output", type=Path, help="Folder outside the repository for the fit.")
+    parser = fit_parser(main.__doc__, "fit")
     parser.add_argument("--area", default=UNITED_KINGDOM, help="ONS area code.")
     parser.add_argument("--type", default="all", choices=PROPERTY_TYPES)
     parser.add_argument("--hpi-file", type=Path, help="Downloaded UK HPI full file.")
     parser.add_argument("--broader-group", help="Stored area code to blend a local area with.")
     parser.add_argument("--release-date", type=date.fromisoformat)
     parser.add_argument("--version")
-    args = parser.parse_args(argv)
+    args = parse_fit_args(parser, argv)
     series = load_house_prices()
     if args.hpi_file:
         if not (args.broader_group and args.release_date and args.version):
@@ -661,16 +623,13 @@ def main(argv: list[str] | None = None) -> None:
     if key not in series:
         parser.error(f"No house price series {key}.")
     inflation = load_series()
-    priors = load_market_priors(REPOSITORY_ROOT / "configs" / "example_market.yaml")
+    priors = example_priors()
     long_record = load_long_record(inflation["CDKO"])
     fit, backtests = fit_house_prices(series, inflation["D7BT"], long_record, priors, key)
-    for model, result in backtests.items():
-        print(model, {k: round(v * 100, 3) for k, v in result.scores.items()})
-    write_fit(fit, args.output / f"{fit.driver}.json")
-    print(fit.driver, fit.model, fit.evidence_strength)
-    print({k: round(float(v.mean()), 4) for k, v in fit.draws.items()})
-    for check in fit.validation:
-        print(f"  {check.status}: {check.name}. {check.detail}")
+    print_backtests(backtests)
+    save_and_report(
+        fit, args.output, (fit.driver, fit.model, fit.evidence_strength), (draw_means(fit),)
+    )
 
 
 if __name__ == "__main__":
