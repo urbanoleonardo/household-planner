@@ -200,11 +200,12 @@ class EditableForm(MixForm):
                 widget.props('placeholder="Until the end"')
             if isinstance(owner, SavingsPot) and path[-1] == "start":
                 widget.props('placeholder="From the start"')
-        hint = self._month_hint(path, value_at(self.value, path))
-        if hint is not None:
+        if self._has_month_hint(path):
+            hint = self._month_hint(path, value_at(self.value, path)) or ""
             with control.element:
                 control.hint = text(hint, "hp-muted")
                 control.hint.mark(f"hint:{'.'.join(map(str, path))}")
+                control.hint.set_visibility(bool(hint))
         with control.element:
             reset = button("Reset", partial(self.reset, path)).classes(replace="hp-reset")
             reset.props["aria-label"] = f"Reset {label}"
@@ -265,9 +266,18 @@ class EditableForm(MixForm):
         self._mark_edits()
         self._notify(self.value)
 
+    def _has_month_hint(self, path: Path) -> bool:
+        """Return whether a Stops or Starts field shows a month hint."""
+        if not path or path[-1] not in ("start", "end"):
+            return False
+        owner = value_at(self.value, path[:-1]) if path[:-1] else self.value
+        if path[-1] == "end" and isinstance(owner, SpendingItem | SavingsPot):
+            return True
+        return path[-1] == "start" and isinstance(owner, SavingsPot)
+
     def _month_hint(self, path: Path, value: Any) -> str | None:
         """Return the visible empty-month or last-active-month hint, if this field has one."""
-        if not path or path[-1] not in ("start", "end"):
+        if not self._has_month_hint(path):
             return None
         owner = value_at(self.value, path[:-1]) if path[:-1] else self.value
         if path[-1] == "end" and isinstance(owner, SpendingItem | SavingsPot):
@@ -282,10 +292,11 @@ class EditableForm(MixForm):
     def _refresh_month_hints(self) -> None:
         """Update Stops and Starts hints after an edit."""
         for path, control in self._controls.items():
-            hint = self._month_hint(path, value_at(self.value, path))
-            if hint is None or control.hint is None:
+            if not self._has_month_hint(path) or control.hint is None:
                 continue
+            hint = self._month_hint(path, value_at(self.value, path)) or ""
             control.hint.set_text(hint)
+            control.hint.set_visibility(bool(hint))
 
     def _mark_edits(self) -> None:
         """Highlight edited fields and update the section counts."""

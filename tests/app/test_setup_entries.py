@@ -14,6 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
 from app.inputs.entries import ITEM_EMPTY, POT_EMPTY, POT_NOTE, item_summary, pot_summary
+from app.inputs.household import FORMS
 from app.inputs.mixes import REMORTGAGE_NOTE
 from app.inputs.validation import check
 from app.layout import Shell
@@ -30,14 +31,22 @@ CALENDAR = Calendar(CalendarMonth(2030, 1))
 
 def _visit(check: Callable[[User, AppState], Awaitable[None]], config: ConfigSet = CONFIG) -> None:
     state = AppState(config, "Example", n_paths=5)
+    shells: list[Shell] = []
 
     async def visit() -> None:
-        async with user_simulation(lambda: Shell(state)) as user:
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
             await user.open("/")
             user.find(marker="Shared setup").click()
+            state.shell = shells[-1]  # type: ignore[attr-defined]
             await check(user, state)
 
     asyncio.run(visit())
+
+
+def _start_hint(state: AppState) -> Any:
+    """Return the Starts hint of the first savings pot."""
+    form = next(form for form in reversed(FORMS[state.shell]) if form.key == "household")  # type: ignore[attr-defined]
+    return form._controls[("savings_pots", 0, "start")].hint
 
 
 def _find(user: User, marker: str) -> Any:
@@ -213,6 +222,28 @@ def test_item_edits_reset_stale_and_saved_sets(tmp_path: Any) -> None:
     asyncio.run(run())
 
 
+def test_loaded_start_creates_the_hint_before_clear() -> None:
+    """Check a pot loaded with Starts set can show From the start after Clear."""
+    household = CONFIG.household.household
+    pot = replace(household.savings_pots[0], start=2)
+    config = replace(
+        CONFIG,
+        household=replace(CONFIG.household, household=replace(household, savings_pots=(pot,))),
+    )
+
+    async def visit(user: User, state: AppState) -> None:
+        hint = _start_hint(state)
+        assert hint.text != "From the start"
+        assert not hint.visible
+        user.find(marker="clear:savings_pots.0.start").click()
+        assert _household(state).savings_pots[0].start is None
+        hint = _start_hint(state)
+        assert hint.text == "From the start"
+        assert hint.visible
+
+    _visit(visit, config)
+
+
 def test_links_and_range_note_include_spending_items() -> None:
     """Check How this is modeled and the results range note for a spending item."""
     household = CONFIG.household.household
@@ -277,6 +308,16 @@ def test_summaries_hints_and_remortgage_edits_stay_current() -> None:
     async def visit(user: User, state: AppState) -> None:
         await user.should_see("Last active month: Jun 2030.")
         await user.should_see("From the start")
+        _set(user, "savings_pots.0.start", "2030-03")
+        assert _household(state).savings_pots[0].start == 2
+        hint = _start_hint(state)
+        assert hint.text != "From the start"
+        assert not hint.visible
+        user.find(marker="clear:savings_pots.0.start").click()
+        assert _household(state).savings_pots[0].start is None
+        hint = _start_hint(state)
+        assert hint.text == "From the start"
+        assert hint.visible
         _set(user, "spending.items.0.monthly_gbp", "175")
         await user.should_see(item_summary(replace(holiday, monthly_gbp=175.0), CALENDAR))
         _set(user, "spending.items.0.name", "Trips")
