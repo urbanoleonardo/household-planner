@@ -35,3 +35,31 @@ jobs:
 
       - name: Test
         run: uv run --locked --extra dev --extra app pytest
+
+  calibration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --locked --extra dev --extra calibration
+
+      # The calibration tests skip when PyMC or ArviZ is missing, so check the import first.
+      - name: Check calibration import
+        run: uv run --locked --extra dev --extra calibration python -c "import household_planner.calibration_pymc"
+
+      - name: Test calibration
+        run: >-
+          uv run --locked --extra dev --extra calibration pytest
+          tests/test_calibration.py
+          tests/test_inflation_model.py::test_fat_tailed_fit_returns_draws_and_diagnostics
