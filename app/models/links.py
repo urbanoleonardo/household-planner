@@ -12,6 +12,7 @@ from app.inputs.fields import MODELED_FIELDS, field_def
 from app.inputs.household import FORMS, EditableForm
 from app.models import catalog
 from app.models.driver import InputLink
+from app.models.investments import investment_users
 from app.style import text
 from household_planner.config import ConfigSet, EstateChargeSettings, GrowthSetting
 
@@ -35,7 +36,7 @@ _FOCUS = """
     field.scrollIntoView({block: 'center'});
     const link = field.querySelector('.hp-model-link:not(.hidden)')
       || field.nextElementSibling?.querySelector('.hp-driver-link')
-      || field.querySelector('input');
+      || field.querySelector('input, [role=checkbox]');
     link?.focus({preventScroll: true});
   };
   setTimeout(focus, 150);
@@ -164,6 +165,7 @@ def users_of(config: ConfigSet, driver: str) -> list[InputLink]:
     for scope, events in scopes:
         for event in events:
             found += _walk(event, (), scope, event, f"event.{scope}.{event.id}")
+    found += investment_users(config, driver)
     through = THROUGH.get(driver, {})
     return [
         replace(link, label=f"{link.label} (through {through[link.driver]})", driver=driver)

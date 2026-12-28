@@ -16,8 +16,9 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app import adapter
 from app.fits import FITS_FOLDER
+from app.inputs.household import FORMS
 from app.layout import Shell
-from app.models import catalog, charts, page
+from app.models import catalog, charts, links, page
 from app.models.driver import Futures, FuturesRequest
 from app.models.inflation import EXAMPLE_NOTE, EngineFutures
 from app.models.investments import (
@@ -25,6 +26,7 @@ from app.models.investments import (
     INVESTMENTS,
     NOTE,
     InvestmentFutures,
+    investment_users,
     read_investments,
 )
 from app.models.licences import SYNTHETIC, licence_of
@@ -32,7 +34,7 @@ from app.models.saved import example_fits
 from app.state import AppState
 from household_planner import correlations
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
-from household_planner.config import BOND_INDEX, ConfigSet
+from household_planner.config import BOND_INDEX, ConfigSet, Holding
 from household_planner.draws import DrawSource
 from household_planner.fits import DataSource, FitError, SavedFit, ValidationResult, write_fit
 from household_planner.investment_model import Series
@@ -251,6 +253,74 @@ def test_catalog_and_charts(config: ConfigSet, fits: dict[str, SavedFit]) -> Non
     assert fixed[BOND_INDEX] is None and fixed[USD_GBP] is not None
 
 
+def _household(config: ConfigSet, **changes: object) -> ConfigSet:
+    household = replace(config.household.household, **changes)
+    return replace(config, household=replace(config.household, household=household))
+
+
+def test_default_mixes_and_rsus(config: ConfigSet) -> None:
+    """Check the accounts and share awards that follow each driver by default."""
+    world = [user.label for user in links.users_of(config, WORLD)]
+    assert "ISA (100.00% of the account, default mix)" in world
+    assert "Primary earner's pension (70.00% of the account, default mix)" in world
+    assert "Offer A: Share awards (RSUs), default index" in world
+    assert any("Child savings" in label for label in world)
+    assert not any(label.startswith("Offer B") for label in world)
+    assert investment_users(config, US) == []
+    bonds = [user.label for user in investment_users(config, BOND_INDEX)]
+    assert bonds == [
+        "Primary earner's pension (30.00% of the account, default mix)",
+        "Partner's pension (30.00% of the account, default mix)",
+    ]
+    fx = investment_users(config, USD_GBP)
+    assert fx[0].label == "ISA (100.00% of the account unhedged in US dollars)"
+    assert any(user.path == ("config", "usd_to_gbp") for user in fx)
+    assert investment_users(config, "cpi") == []
+
+
+def test_chosen_mixes_and_rsu_index(config: ConfigSet, tmp_path: Path) -> None:
+    """Check that chosen holdings, fees, hedging, and RSU indices are listed."""
+    household = config.household.household
+    balances = replace(
+        household.starting_balances,
+        isa_mix=(Holding(US, 0.6, 0.002, True), Holding(BOND_INDEX, 0.4)),
+    )
+    members = tuple(replace(m, pension_mix=(Holding(BOND_INDEX, 1.0),)) for m in household.members)
+    changed = _household(config, starting_balances=balances, members=members)
+    scenario = changed.household.scenarios[0]
+    job = next(e for e in scenario.events if e.type == "job")
+    events = tuple(
+        replace(e, config=replace(e.config, rsu_index=US)) if e is job else e
+        for e in scenario.events
+    )
+    scenarios = (replace(scenario, events=events), *changed.household.scenarios[1:])
+    changed = replace(changed, household=replace(changed.household, scenarios=scenarios))
+
+    us = investment_users(changed, US)
+    assert us[0].label == "ISA (60.00% of the account, currency-hedged, 0.20% yearly fee)"
+    assert us[0].path == ("starting_balances", "isa_mix", 0, "index")
+    rsu = next(user for user in us if user.scope == scenario.name)
+    assert rsu.label == f"{job.name}: Share awards (RSUs)"
+    assert rsu.path == ("config", "rsu_index")
+    assert investment_users(changed, BOND_INDEX)[1].path == (
+        "members",
+        0,
+        "pension_mix",
+        0,
+        "index",
+    )
+    assert all(user.event_id is not None for user in investment_users(changed, USD_GBP))
+
+    async def check(user: User, shell: Shell) -> None:
+        for driver in DRIVERS:
+            for target in investment_users(changed, driver.id):
+                links.return_to(shell, target)
+                form = next(f for f in FORMS[shell] if f.key == target.form)
+                assert target.path in form._controls
+
+    _visit(changed, check, tmp_path)
+
+
 def _visit(
     config: ConfigSet, check: Callable[[User, Shell], Awaitable[None]], folder: Path
 ) -> None:
@@ -266,7 +336,7 @@ def _visit(
 
 
 def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path: Path) -> None:
-    """Check the fitted Overview and each investment page."""
+    """Check the fitted Overview, each investment page, and the way back to an input."""
     for name, fit in fits.items():
         write_fit(fit, tmp_path / FITS_FOLDER / f"{name}.json")
 
@@ -281,6 +351,11 @@ def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path:
                 user.find(marker=f"section:{section}")
             await user.should_see("Pessimistic is the 10th percentile")
             await user.should_see("Based on 100 simulated futures.")
+            for target in links.users_of(config, driver.id):
+                links.return_to(shell, target)
+                form = next(f for f in FORMS[shell] if f.key == target.form)
+                assert target.path in form._controls
+            shell.show("models")
         user.find(marker=f"driver:{US}").click()
         await user.should_see("No inputs follow US large-cap equity.")
         shell.state.n_paths = 50
@@ -301,6 +376,8 @@ def test_investments_without_fits(config: ConfigSet, tmp_path: Path) -> None:
         await user.should_see("This driver uses fixed values.")
         await user.should_see("from the ISA return assumption.")
         await user.should_see("pensions use the Pension return")
+        await user.should_see("These inputs would follow developed-market equity")
+        await user.should_see("· would follow developed-market equity")
         user.find(marker=f"driver:{BOND_INDEX}").click()
         await user.should_see("Without a saved fit, pensions use the Pension return")
         user.find(marker=f"driver:{USD_GBP}").click()

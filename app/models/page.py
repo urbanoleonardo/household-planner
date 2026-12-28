@@ -262,17 +262,27 @@ def _checks(fitted: Fitted | None) -> None:
 
 
 def _used_by(
-    driver: Driver, users: Sequence[InputLink], open_input: Callable[[InputLink], None]
+    driver: Driver,
+    users: Sequence[InputLink],
+    open_input: Callable[[InputLink], None],
+    unfitted: bool = False,
 ) -> None:
     with _section("Used by"):
         if not users:
             text(f"No inputs follow {driver.phrase}.", "hp-muted")
             return
+        verb = "follows"
+        if unfitted and driver.needs_fit:
+            verb = "would follow"
+            text(
+                f"These inputs would follow {driver.phrase} once a saved fit is available.",
+                "hp-muted",
+            )
         with box("hp-mlist", "ul"):
             for user in users:
                 with box("hp-mused", "li"):
                     where = "" if user.scope is None else f" ({user.scope})"
-                    text(f"{user.label}{where} · follows {driver.phrase}", tag="span")
+                    text(f"{user.label}{where} · {verb} {driver.phrase}", tag="span")
                     link = text("Edit in Inputs", "hp-model-link", "button")
                     link.props["aria-label"] = f"Edit {user.label} in Inputs"
                     link.on("click", partial(open_input, user))
@@ -311,4 +321,4 @@ def render(
     with box("hp-mgrid"):
         _parameters(fitted)
         _checks(fitted)
-    _used_by(driver, users, open_input)
+    _used_by(driver, users, open_input, fitted is None)

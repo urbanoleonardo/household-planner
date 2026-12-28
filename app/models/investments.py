@@ -18,6 +18,7 @@ from app.models.driver import (
     FuturesRequest,
     FuturesSource,
     History,
+    InputLink,
     Parameter,
     Range,
     bands,
@@ -30,19 +31,25 @@ from app.models.driver import (
 from app.models.inflation import EXAMPLE_FOLDER, EXAMPLE_NOTE, EngineFutures
 from household_planner import correlations
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, SimulationPeriod
-from household_planner.config import BOND_INDEX, EQUITY_INDICES, ConfigSet
+from household_planner.config import BOND_INDEX, EQUITY_INDICES, ConfigSet, Holding
 from household_planner.draws import DrawSource
+from household_planner.events.child import ChildConfig
+from household_planner.events.job import JobConfig
 from household_planner.fits import DataSource, SavedFit, ValidationResult
 from household_planner.investment_model import Series, bond_returns, load_gilt_yield
 from household_planner.investments import (
     BOND_WALK,
     DEFAULT_INDEX,
+    DEFAULT_ISA_MIX,
+    DEFAULT_PENSION_MIX,
     EQUITY_CORRELATION,
     FAT_MODELS,
+    HOME_CURRENCY,
     INDEX_CURRENCIES,
     USD_GBP,
     InvestmentMonth,
     InvestmentProcess,
+    Mix,
 )
 from household_planner.macro import InflationProcess, build_processes
 from household_planner.rates import InterestRatesProcess
@@ -153,7 +160,9 @@ FX_DRIVER = Driver(
     fixed_basis="as an unchanged exchange rate",
     fixed_detail=_fixed_fx,
 )
-DRIVERS = (*EQUITY_DRIVERS, BOND_DRIVER, FX_DRIVER)
+DRIVERS = tuple(
+    replace(driver, needs_fit=True) for driver in (*EQUITY_DRIVERS, BOND_DRIVER, FX_DRIVER)
+)
 _NAMES = {driver.id: driver.name for driver in DRIVERS}
 _PHRASES = {driver.id: driver.phrase for driver in DRIVERS}
 
@@ -427,6 +436,98 @@ def read_investments(
             "monthly readings" if len(fit.data) == 1 else "readings",
         )
     return pages
+
+
+def _exposed(holding: Holding) -> bool:
+    return INDEX_CURRENCIES[holding.index] != HOME_CURRENCY and not holding.hedged
+
+
+def _holding_text(holding: Holding, default: bool) -> str:
+    parts = [f"{rate(holding.weight)} of the account"]
+    if holding.hedged and INDEX_CURRENCIES[holding.index] != HOME_CURRENCY:
+        parts.append("currency-hedged")
+    if holding.annual_fee:
+        parts.append(f"{rate(holding.annual_fee)} yearly fee")
+    if default:
+        parts.append("default mix")
+    return ", ".join(parts)
+
+
+def _account(
+    label: str,
+    chosen: Mix | None,
+    fallback: Mix,
+    mix: tuple[str | int, ...],
+    driver: str,
+) -> list[InputLink]:
+    """Return an account's links to a driver, pointing at the holding or the mix."""
+    holdings = list(enumerate(chosen or fallback))
+
+    def path(i: int) -> tuple[str | int, ...]:
+        return (*mix, i, "index") if chosen else mix
+
+    if driver == USD_GBP:
+        exposed = [(i, h) for i, h in holdings if _exposed(h)]
+        if not exposed:
+            return []
+        share = rate(sum(h.weight for _, h in exposed))
+        text = f"{label} ({share} of the account unhedged in US dollars)"
+        return [InputLink(text, driver, None, None, "household", path(exposed[0][0]))]
+    return [
+        InputLink(
+            f"{label} ({_holding_text(h, not chosen)})", driver, None, None, "household", path(i)
+        )
+        for i, h in holdings
+        if h.index == driver
+    ]
+
+
+def investment_users(config: ConfigSet, driver: str) -> list[InputLink]:
+    """Return the accounts and share awards of a config set that follow an investment driver."""
+    if driver not in _NAMES:
+        return []
+    household = config.household.household
+    isa = household.starting_balances.isa_mix
+    found = _account(
+        "ISA",
+        isa,
+        DEFAULT_ISA_MIX,
+        ("starting_balances", "isa_mix"),
+        driver,
+    )
+    isa_follows = bool(found)
+    for m, member in enumerate(household.members):
+        found += _account(
+            f"{member.name}'s pension",
+            member.pension_mix,
+            DEFAULT_PENSION_MIX,
+            ("members", m, "pension_mix"),
+            driver,
+        )
+    setup = config.household
+    scopes = [(None, setup.shared_events), *((s.name, s.events) for s in setup.scenarios)]
+    for scope, events in scopes:
+        for event in events:
+            form = f"event.{scope}.{event.id}"
+            settings = event.config
+            if isinstance(settings, ChildConfig):
+                if isa_follows and settings.savings_monthly_gbp > 0:
+                    label = f"{event.name}: Child savings (same mix as the ISA)"
+                    path = ("config", "savings_monthly_gbp")
+                    found.append(InputLink(label, driver, scope, event.id, form, path))
+            elif isinstance(settings, JobConfig):
+                if settings.pay_rules != "full" or settings.rsu_total_usd <= 0:
+                    continue
+                index = settings.rsu_index or DEFAULT_INDEX
+                if driver not in (index, USD_GBP):
+                    continue
+                field = "usd_to_gbp" if driver == USD_GBP else "rsu_total_usd"
+                if driver == index and settings.rsu_index:
+                    field = "rsu_index"
+                default = "" if settings.rsu_index or driver == USD_GBP else ", default index"
+                label = f"{event.name}: Share awards (RSUs){default}"
+                found.append(InputLink(label, driver, scope, event.id, form, ("config", field)))
+    return found
 
 
 INVESTMENTS = DriverTab(
