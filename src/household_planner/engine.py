@@ -24,7 +24,12 @@ from household_planner.house_prices import home_growth
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Fits, Inflation, Macro, cash_isa_monthly_rate
-from household_planner.market_paths import MarketPathRecorder, MarketPathsMode
+from household_planner.market_paths import (
+    MarketPathRecorder,
+    MarketPathsMode,
+    SuppliedPathMap,
+    SuppliedPaths,
+)
 from household_planner.monthly import MonthlyRecorder
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
@@ -95,6 +100,7 @@ def run_10y_sim(
     per_path: bool = False,
     fits: Fits | None = None,
     market_paths: MarketPathsMode | str | None = None,
+    supplied_paths: SuppliedPathMap | None = None,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
 
@@ -111,6 +117,9 @@ def run_10y_sim(
         fits: Saved fits by economic driver. Without them the fixed assumptions apply.
         market_paths: Whether to also return the market drivers of each month: `paths` for
             every future's values or `percentiles` for their 10th, 50th, and 90th percentiles.
+        supplied_paths: Market drivers to use in place of simulated ones, by driver name. Each
+            is a `MarketPath` or an array of shape (months, futures) in the driver's unit.
+            Drivers left out are simulated.
 
     Returns:
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
@@ -153,6 +162,9 @@ def run_10y_sim(
         macro.investments.follow(household)
     house_prices = home_growth(macro, mortgage)
     r_cash_isa_m = cash_isa_monthly_rate(priors)
+    supplied = None
+    if supplied_paths is not None:
+        supplied = SuppliedPaths(supplied_paths, macro, draws, household, n_paths, months)
 
     run = RunState(state, draws, priors, macro, None, emergency)
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
@@ -168,6 +180,8 @@ def run_10y_sim(
         cpi_cum = inflation.cumulative
         if macro.interest_rates is not None:
             r_cash_isa_m = macro.interest_rates.savings_monthly
+        elif supplied is not None:
+            r_cash_isa_m = supplied.cash_isa_rate(r_cash_isa_m)
         if house_prices is not None:
             state.home_value = state.home_value * (1.0 + house_prices.step(m, inflation))
         context = MonthContext(m, MonthState(ledger, inflation))
