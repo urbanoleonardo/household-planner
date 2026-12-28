@@ -9,10 +9,15 @@ import pytest
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
+    CurrentJob,
+    EventSchema,
     MarketPriors,
+    Override,
+    load_event_household,
     load_market_priors,
     load_value,
 )
+from household_planner.config_io import event_household_from_mapping, event_household_to_mapping
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import (
@@ -32,6 +37,7 @@ from household_planner.events.job import (
     LeaveFact,
     extra_sacrifice,
 )
+from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import Ledger, channel_total
@@ -134,10 +140,48 @@ def test_leave_example() -> None:
         )
 
 
-def test_overlapping_jobs_are_rejected() -> None:
-    """Check that one member cannot hold two jobs in the same month."""
-    with pytest.raises(ConfigError, match="job:primary"):
-        _run(_job("first", OFFER_A, 0, 48), _job("second", OFFER_A, 36, None))
+STEADY = dataclasses.replace(
+    OFFER_A,
+    rsu_total_usd=0.0,
+    bonus_target_pct=0.0,
+    income_cap=NO_CAP,
+    salary_growth_mean=0.0,
+    salary_growth_std=0.0,
+)
+
+
+def _net(salary: float) -> np.ndarray:
+    """Return the monthly net pay of a salary under Offer A's pension."""
+    net, _ = UK.net_pay(np.full(N_PATHS, salary), 0.04, np.zeros(N_PATHS), True)
+    return net / 12.0
+
+
+def test_a_new_job_replaces_the_previous_one() -> None:
+    """Check that a later job takes over from its start month."""
+    second = dataclasses.replace(STEADY, base_salary_gbp=60_000.0)
+    ledgers = _run(_job("first", STEADY), _job("second", second, 6, 10), months=12)
+
+    np.testing.assert_allclose(_income(ledgers[5]), _net(90_000.0))
+    np.testing.assert_allclose(_income(ledgers[6]), _net(60_000.0))
+    assert "primary" not in ledgers[10].net_income
+
+
+def test_jobs_starting_in_the_same_month_are_rejected() -> None:
+    """Check that two new jobs of one member cannot start together."""
+    with pytest.raises(ConfigError, match="event 'second', timing.start"):
+        _run(_job("first", OFFER_A, 4), _job("second", OFFER_A, 4))
+
+
+def test_ending_a_job_forfeits_unvested_rsus_and_unpaid_bonus() -> None:
+    """Check that nothing from an ended job is paid afterwards."""
+    job = dataclasses.replace(OFFER_A, income_cap=NO_CAP)
+    ended = _run(_job("first", job, 0, 3), months=13)
+    replaced = _run(_job("first", job), _job("second", STEADY, 3), months=13)
+
+    for ledger in ended[3:]:
+        assert "primary" not in ledger.net_income
+    np.testing.assert_allclose(_income(replaced[3]), _net(90_000.0))
+    np.testing.assert_allclose(_income(replaced[12]), _net(90_000.0))
 
 
 def test_consecutive_jobs_start_at_their_own_salary() -> None:
@@ -309,3 +353,135 @@ def test_rsus_use_the_market_exchange_rate() -> None:
     rsu = _income(base[12]) - _income(plain[12])
     assert np.all(rsu > 0)
     np.testing.assert_allclose(_income(doubled[12]) - _income(plain[12]), 2 * rsu)
+
+
+SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+EXAMPLE = load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", SCHEMA)
+CURRENT = "members.primary.current_job"
+
+
+def _with_current(
+    job: CurrentJob, *events: EventConfig, overrides: tuple[Override, ...] = ()
+) -> ResolvedScenario:
+    """Return a scenario in which the primary member holds a current job."""
+    primary, partner = EXAMPLE.household.members
+    household = dataclasses.replace(
+        EXAMPLE.household, members=(dataclasses.replace(primary, current_job=job), partner)
+    )
+    scenario = dataclasses.replace(EXAMPLE.scenarios[0], events=events, overrides=overrides)
+    config = dataclasses.replace(
+        EXAMPLE, household=household, shared_events=(), scenarios=(scenario,)
+    )
+    reloaded = event_household_from_mapping(event_household_to_mapping(config), SCHEMA)
+    assert reloaded == config
+    (resolved,) = resolve_scenarios(reloaded)
+    return resolved
+
+
+def _run_current(scenario: ResolvedScenario, months: int) -> list[Ledger]:
+    """Run a scenario's jobs and return each month's ledger."""
+    run = SimpleNamespace(priors=PRIORS, draws=DrawSource(1, N_PATHS), jurisdiction=UK)
+    timeline = Timeline(RunContext(scenario.view(HORIZON), N_PATHS, run), REGISTRY)
+    ledgers = []
+    for month in range(months):
+        ledger = Ledger()
+        context = MonthContext(month, SimpleNamespace(ledger=ledger))
+        for phase in (Phase.PAY_GROWTH, Phase.PLANS, Phase.INCOME):
+            timeline.step(phase, context)
+        ledgers.append(ledger)
+    return ledgers
+
+
+def test_example_partner_has_a_current_job() -> None:
+    """Check that the example's partner job is current and the offers start at month 0."""
+    primary, partner = EXAMPLE.household.members
+    assert primary.current_job is None
+    assert partner.current_job.config.member == "partner"
+    for scenario in resolve_scenarios(EXAMPLE):
+        (offer,) = [e for e in scenario.events if e.type == "job"]
+        assert offer.timing.start == 0
+
+
+def test_current_job_grows_and_vests_from_month_0() -> None:
+    """Check that a current job pays like a job event that starts at month 0."""
+    job = dataclasses.replace(OFFER_A, income_cap=NO_CAP)
+    current = _run_current(_with_current(CurrentJob(job)), 25)
+    event = _run(_job("primary_job", job), months=25)
+
+    for month in (0, 3, 12, 24):
+        np.testing.assert_array_equal(_income(current[month]), _income(event[month]))
+
+
+def test_new_job_replaces_the_current_job() -> None:
+    """Check that a new job replaces the current job, also from month 0."""
+    offer = dataclasses.replace(STEADY, base_salary_gbp=60_000.0)
+    later = _run_current(_with_current(CurrentJob(STEADY), _job("offer", offer, 4)), 6)
+    now = _run_current(_with_current(CurrentJob(STEADY), _job("offer", offer, 0)), 2)
+
+    np.testing.assert_allclose(_income(later[3]), _net(90_000.0))
+    np.testing.assert_allclose(_income(later[4]), _net(60_000.0))
+    np.testing.assert_allclose(_income(now[0]), _net(60_000.0))
+
+
+def test_current_job_end_leaves_no_job() -> None:
+    """Check that a current job stops at its end."""
+    ledgers = _run_current(_with_current(CurrentJob(STEADY, 5)), 6)
+
+    assert "primary" in ledgers[4].net_income
+    assert "primary" not in ledgers[5].net_income
+
+
+@pytest.mark.parametrize(
+    ("end", "override", "expected"),
+    [
+        (None, Override(f"{CURRENT}.base_salary_gbp", 50_000.0), (50_000.0, None)),
+        (None, Override(f"{CURRENT}.end", 12), (90_000.0, 12)),
+        (12, Override(f"{CURRENT}.end", None), (90_000.0, None)),
+        (None, Override(CURRENT, None), None),
+    ],
+)
+def test_scenarios_can_override_a_current_job(
+    end: int | None, override: Override, expected: tuple[float, int | None] | None
+) -> None:
+    """Check that a scenario can change, end, extend, or remove a current job."""
+    job = (
+        _with_current(CurrentJob(STEADY, end), overrides=(override,))
+        .household.members[0]
+        .current_job
+    )
+
+    if expected is None:
+        assert job is None
+    else:
+        assert (job.config.base_salary_gbp, job.end) == expected
+
+
+@pytest.mark.parametrize(
+    ("override", "key"),
+    [
+        (Override(CURRENT, 1.0), "overrides[0].value"),
+        (Override(f"{CURRENT}.missing", 1.0), "overrides[0].key"),
+        (Override(f"{CURRENT}.member", "partner"), "overrides[0].key"),
+        (Override(f"{CURRENT}.base_salary_gbp", None), "overrides[0].value"),
+    ],
+)
+def test_invalid_current_job_overrides_are_rejected(override: Override, key: str) -> None:
+    """Check that a bad current job override names its key."""
+    with pytest.raises(ConfigError) as caught:
+        _with_current(CurrentJob(STEADY), overrides=(override,))
+    assert caught.value.key == key
+
+
+def test_invalid_current_jobs_are_located_on_the_member() -> None:
+    """Check that errors in a current job name its household key."""
+    bad = dataclasses.replace(STEADY, base_salary_gbp=-1.0)
+    with pytest.raises(ConfigError) as caught:
+        _with_current(CurrentJob(bad)).view(HORIZON)
+    assert caught.value.key == f"{CURRENT}.base_salary_gbp"
+
+    with pytest.raises(ConfigError) as caught:
+        _with_current(CurrentJob(STEADY, 0)).view(HORIZON)
+    assert caught.value.key == f"{CURRENT}.end"
+
+    with pytest.raises(ConfigError, match=f"{CURRENT}.member"):
+        _with_current(CurrentJob(FLAT))

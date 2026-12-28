@@ -386,6 +386,9 @@ def check(
             error = _located(caught)
             event = next((e for e in resolved.events if e.id == error.event_id), None)
             if event is None:
+                if ".current_job." in (error.key or ""):
+                    checker.scenario_problem(scenario.name, "Current job", _detail(error))
+                    continue
                 checker.scenario_problem(scenario.name, "Life events", _detail(error))
                 continue
             scope = _scope_of(household, scenario.name, event.id)

@@ -71,6 +71,7 @@ def resolve_scenario(
     scenario_name: str,
     members: Sequence[str],
     registry: PrimitiveRegistry,
+    starting: frozenset[str] = frozenset(),
 ) -> ScenarioView:
     """Resolve and validate the events of one scenario.
 
@@ -80,6 +81,7 @@ def resolve_scenario(
         scenario_name: Name of the scenario.
         members: Ids of the household's members, in order.
         registry: The primitives the events may use.
+        starting: Ids of the events that stand for the household's starting situation.
 
     Returns:
         The resolved scenario.
@@ -96,16 +98,21 @@ def resolve_scenario(
         scenario_name,
         lambda event: registry.get(event.type).milestones(event),
     )
+    done_events = resolved.events
+    for type_name in dict.fromkeys(event.type for event in events):
+        arrange = getattr(registry.get(type_name), "arrange", None)
+        if arrange is not None:
+            done_events = arrange(done_events, scenario_name, starting)
     scenario = ScenarioView(
-        scenario_name, horizon, tuple(members), resolved.events, resolved.resolve_month
+        scenario_name, horizon, tuple(members), done_events, resolved.resolve_month
     )
     claims = [
         (done, claim)
-        for event, done, primitive in zip(events, resolved.events, primitives, strict=True)
+        for event, done, primitive in zip(events, done_events, primitives, strict=True)
         for claim in primitive.claims(event)
     ]
     _check_claims(scenario, claims)
-    for done, primitive in zip(resolved.events, primitives, strict=True):
+    for done, primitive in zip(done_events, primitives, strict=True):
         primitive.validate(done, scenario)
         _member_position(scenario, done)
     return scenario

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, get_type_hints
 
@@ -12,6 +12,7 @@ from household_planner.config import (
     CURRENT_MONTH,
     DEFAULT_SIMULATION_MONTHS,
     ConfigError,
+    CurrentJob,
     EventHousehold,
     EventScenario,
     EventSchema,
@@ -27,7 +28,13 @@ from household_planner.config import (
     parse_start_month,
 )
 from household_planner.events import REGISTRY, PrimitiveRegistry
-from household_planner.events.base import EventConfig, ScenarioView, Timing
+from household_planner.events.base import (
+    EventConfig,
+    Month,
+    ScenarioView,
+    Timing,
+    TimingReference,
+)
 from household_planner.events.timeline import resolve_scenario
 
 _SCALARS = (float, int, bool, str)
@@ -63,16 +70,45 @@ class ResolvedScenario:
         return tuple(member.id for member in self.household.members)
 
     def view(self, horizon: int, registry: PrimitiveRegistry = REGISTRY) -> ScenarioView:
-        """Resolve and validate the scenario's events for a horizon."""
+        """Resolve and validate the scenario's current jobs and events for a horizon."""
+        current = current_jobs(self.household)
+        starting = frozenset(event.id for event in current)
         try:
-            return resolve_scenario(self.events, horizon, self.name, self.members, registry)
+            return resolve_scenario(
+                (*current, *self.events), horizon, self.name, self.members, registry, starting
+            )
         except ConfigError as error:
             match = _EVENT_ERROR.match(str(error))
             if match is None or error.key is not None:
+                if error.event_id in starting and error.key is not None:
+                    raise _current_job_error(error, error.event_id, error.key) from error
                 raise
-            raise ConfigError(
-                str(error), match["scenario"], match["event"], match["key"]
-            ) from error
+            located = ConfigError(str(error), match["scenario"], match["event"], match["key"])
+            if match["event"] in starting:
+                raise _current_job_error(located, match["event"], match["key"]) from error
+            raise located from error
+
+
+def current_jobs(household: StartingHousehold) -> tuple[EventConfig[Any], ...]:
+    """Return the members' current jobs as `job` events that start at month 0."""
+    return tuple(
+        EventConfig(
+            f"members.{member.id}.current_job",
+            "job",
+            f"{member.name}'s current job",
+            Timing(0, member.current_job.end),
+            member.current_job.config,
+        )
+        for member in household.members
+        if member.current_job is not None
+    )
+
+
+def _current_job_error(error: ConfigError, event_id: str, key: str) -> ConfigError:
+    """Locate an error in a current job on its household key."""
+    _, _, problem = str(error).partition(f"{key}: ")
+    field = key.removeprefix("config.").removeprefix("timing.")
+    return located_error("household", f"{event_id}.{field}", problem, error.scenario)
 
 
 def _set_scalar(section: Any, name: str, value: object, key: str, where: str, scenario: str) -> Any:
@@ -95,9 +131,20 @@ def _apply_override(
             raise located_error(where, key, "use country.", scenario)
         country = load_value(str, override.value, f"overrides[{index}].value", where, scenario)
         return replace(household, country=country)
+    if parts[0] == "members" and parts[2:3] == ["current_job"]:
+        member = next((m for m in household.members if m.id == parts[1]), None)
+        if member is None:
+            raise located_error(where, key, f"unknown member '{parts[1]}'.", scenario)
+        job = _override_current_job(member, parts[3:], override.value, index, where, scenario)
+        members = tuple(
+            replace(m, current_job=job) if m is member else m for m in household.members
+        )
+        return replace(household, members=members)
     if parts[0] == "members":
         if len(parts) != 3 or parts[2] != "pension_gbp":
-            raise located_error(where, key, "use members.<id>.pension_gbp.", scenario)
+            raise located_error(
+                where, key, "use members.<id>.pension_gbp or members.<id>.current_job.", scenario
+            )
         if parts[1] not in {member.id for member in household.members}:
             raise located_error(where, key, f"unknown member '{parts[1]}'.", scenario)
         members: tuple[MemberConfig, ...] = tuple(
@@ -113,6 +160,44 @@ def _apply_override(
         getattr(household, parts[0]), parts[1], override.value, key, where, scenario
     )
     return replace(household, **{parts[0]: section})
+
+
+def _override_current_job(
+    member: MemberConfig, path: list[str], value: object, index: int, where: str, scenario: str
+) -> CurrentJob | None:
+    """Return a member's current job with one override applied."""
+    key, label = f"overrides[{index}].key", f"overrides[{index}].value"
+    job = member.current_job
+    if job is None:
+        raise located_error(where, key, f"member '{member.id}' has no current job.", scenario)
+    if not path:
+        if value is not None:
+            raise located_error(where, label, "must be null to remove the current job.", scenario)
+        return None
+    if path == ["end"]:
+        return replace(job, end=load_value(Month | None, value, label, where, scenario))
+    if path[0] == "member":
+        raise located_error(where, key, "cannot change the member of a current job.", scenario)
+    config = _override_path(job.config, path, value, key, label, where, scenario)
+    return replace(job, config=config)
+
+
+def _override_path(
+    section: Any, path: list[str], value: object, key: str, label: str, where: str, scenario: str
+) -> Any:
+    """Return a copy of a config section with the value at a path replaced."""
+    name, rest = path[0], path[1:]
+    if not is_dataclass(section) or name not in {f.name for f in fields(section)}:
+        raise located_error(where, key, "does not name a current job value.", scenario)
+    if rest:
+        inner = getattr(section, name)
+        if isinstance(inner, TimingReference):
+            raise located_error(where, key, "does not name a current job value.", scenario)
+        return replace(
+            section, **{name: _override_path(inner, rest, value, key, label, where, scenario)}
+        )
+    field_type = get_type_hints(type(section))[name]
+    return replace(section, **{name: load_value(field_type, value, label, where, scenario)})
 
 
 def _merge_events(

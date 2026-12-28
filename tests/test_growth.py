@@ -22,7 +22,7 @@ from household_planner.draws import DrawSource
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, MonthContext, Phase, RunContext, Timing
-from household_planner.events.scenario import load_scenarios
+from household_planner.events.scenario import current_jobs, load_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.growth import YearlyGrowth, around_level, growth_index
 from household_planner.jurisdictions.uk import UKJurisdiction
@@ -48,7 +48,9 @@ def _inflation(month: int, yearly: float | np.ndarray = 0.03) -> Inflation:
 
 def _event(event_id: str, **changes: Any) -> EventConfig:
     """Return an example event with changed settings."""
-    event = next(e for e in SCENARIO.events if e.id == event_id)
+    (partner,) = current_jobs(SCENARIO.household)
+    events = (*SCENARIO.events, replace(partner, id="partner_job"))
+    event = next(e for e in events if e.id == event_id)
     return replace(event, config=replace(event.config, **changes))
 
 
@@ -251,14 +253,14 @@ def test_growth_settings_round_trip() -> None:
     """Check that growth settings load from a file and export unchanged."""
     raw = _raw()
     raw["spending"]["living_growth"] = {"mode": "linked", "driver": "cpi", "rate": 0.01}
-    job = raw["shared_events"][0]["config"]
+    job = raw["scenarios"][0]["events"][0]["config"]
     job["growth"] = {"mode": "fixed", "rate": 0.03, "variation_std": 0.01}
     job["bonus_variation"] = True
 
     loaded = event_household_from_mapping(raw, SCHEMA)
 
     assert loaded.household.spending.living_growth == GrowthSetting("linked", 0.01)
-    assert loaded.shared_events[0].config.growth == GrowthSetting("fixed", 0.03, "cpi", 0.01)
+    assert loaded.scenarios[0].events[0].config.growth == GrowthSetting("fixed", 0.03, "cpi", 0.01)
     assert event_household_from_mapping(event_household_to_mapping(loaded), SCHEMA) == loaded
 
 

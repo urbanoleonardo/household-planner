@@ -83,9 +83,13 @@ def _with(
 def _both_full() -> ResolvedScenario:
     """Return a scenario in which both members' jobs use every job draw."""
     scenario = SCENARIOS[0]
-    partner = _event(scenario, "partner_job")
     config = dataclasses.replace(_event(scenario, "primary_job").config, member="partner")
-    return _with(scenario, "partner_job", dataclasses.replace(partner, config=config))
+    primary, partner = scenario.household.members
+    partner = dataclasses.replace(
+        partner, current_job=dataclasses.replace(partner.current_job, config=config)
+    )
+    household = dataclasses.replace(scenario.household, members=(primary, partner))
+    return dataclasses.replace(scenario, household=household)
 
 
 def _assert_same(first: dict[Key, _Draw], second: dict[Key, _Draw]) -> None:

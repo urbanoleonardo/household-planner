@@ -52,6 +52,20 @@ def _earlier() -> dict[str, Any]:
     raw = _example()
     del raw["country"]
     raw["shared_events"].insert(0, _country())
+    for member in raw["members"]:
+        job = member.pop("current_job", None)
+        if job is not None:
+            end = job.pop("end", None)
+            raw["shared_events"].insert(
+                1,
+                {
+                    "id": f"{member['id']}_job",
+                    "type": "job",
+                    "name": member["name"],
+                    "timing": {"start": 0, "end": end},
+                    "config": job,
+                },
+            )
     for event in _events(raw):
         if event["type"] == "job":
             event["config"]["usd_to_gbp"] = MARKET.usd_to_gbp
@@ -172,14 +186,14 @@ def test_country_event_replacing_a_shared_event_leaves_it_out() -> None:
     raw = _earlier()
     scenario = raw["scenarios"][1]
     scenario["remove_events"] = ["country"]
-    scenario["events"].append(_country("partner_job"))
+    scenario["events"].append(_country("holiday"))
 
     migrated = migrate_household(raw)
     first, second, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
 
-    assert migrated["scenarios"][1]["remove_events"] == ["partner_job"]
-    assert "partner_job" in {event.id for event in first.events}
-    assert "partner_job" not in {event.id for event in second.events}
+    assert migrated["scenarios"][1]["remove_events"] == ["holiday"]
+    assert "holiday" in {event.id for event in first.events}
+    assert "holiday" not in {event.id for event in second.events}
 
 
 def test_unused_shared_event_keeps_its_resolved_month() -> None:
@@ -296,3 +310,99 @@ def test_current_market_format_is_refused() -> None:
     """Check that market assumptions already in the current format are not converted again."""
     with pytest.raises(ConfigError, match="already in the current format"):
         migrate_market(market_priors_to_mapping(MARKET), _earlier())
+
+
+def _current_job(scenario: Any, member: str = "partner") -> Any:
+    """Return a member's current job in a resolved scenario."""
+    return next(m.current_job for m in scenario.household.members if m.id == member)
+
+
+def test_shared_job_at_month_0_becomes_the_current_job() -> None:
+    """Check that a shared job at month 0 moves and other jobs stay events."""
+    raw = _earlier()
+    _shared(raw, "partner_job")["timing"]["end"] = 60
+    later = copy.deepcopy(_shared(raw, "partner_job"))
+    later |= {"id": "later_job", "timing": {"start": 60, "end": None}}
+    raw["shared_events"].append(later)
+
+    migrated = migrate_household(raw)
+
+    assert migrated["members"][1]["current_job"]["end"] == 60
+    assert "current_job" not in migrated["members"][0]
+    ids = [event["id"] for event in migrated["shared_events"]]
+    assert "partner_job" not in ids and "later_job" in ids
+    assert migrated["scenarios"][0]["events"][0]["id"] == "primary_job"
+
+
+def test_scenario_changes_to_a_current_job_become_overrides() -> None:
+    """Check that changes and removals of a moved job become overrides."""
+    raw = _earlier()
+    shared = _shared(raw, "partner_job")
+    shared["config"] |= {"pay_rules": "full", "rsu_total_usd": 0.0}
+    changed = copy.deepcopy(shared)
+    changed["config"]["base_salary_gbp"] = 60000.0
+    changed["config"]["income_cap"] = {
+        "enabled": True,
+        "cap_gbp": 50000.0,
+        "end": _ref("childcare_end", event="child_1"),
+    }
+    changed["config"]["growth"] = {"mode": "fixed", "rate": 0.02}
+    changed["timing"]["end"] = 48
+    raw["scenarios"][1]["events"].append(changed)
+    raw["scenarios"][2]["remove_events"] = ["partner_job"]
+    later = copy.deepcopy(shared)
+    later["timing"]["start"] = 12
+    raw["scenarios"][3]["events"].append(later)
+
+    migrated = migrate_household(raw)
+    first, second, third, fourth = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    assert migrated["scenarios"][0]["overrides"] == []
+    job = _current_job(second)
+    assert job.config.base_salary_gbp == 60000.0
+    assert job.config.income_cap.enabled and job.config.growth.rate == 0.02
+    assert job.end == 48
+    assert [e.id for e in second.events if e.type == "job"] == ["primary_job"]
+    assert _current_job(third) is None
+    assert migrated["scenarios"][2]["remove_events"] == []
+    assert _current_job(fourth) is None
+    assert "partner_job" in {e.id for e in fourth.events}
+    for scenario in (first, second, third, fourth):
+        scenario.view(120)
+
+
+def test_references_to_a_moved_job_keep_their_month() -> None:
+    """Check that months linked to a moved job are fixed, also in unused shared events."""
+    raw = _earlier()
+    _shared(raw, "partner_job")["timing"]["end"] = 100
+    _shared(raw, "holiday")["timing"]["start"] = _ref("start", 3, "partner_job")
+    _shared(raw, "laptop")["timing"]["end"] = _ref("end", -10, "partner_job")
+    for scenario in raw["scenarios"]:
+        scenario["remove_events"] = ["laptop"]
+
+    migrated = migrate_household(raw)
+
+    assert _shared(migrated, "holiday")["timing"]["start"] == 3
+    assert _shared(migrated, "laptop")["timing"]["end"] == 90
+
+
+def test_unconvertible_jobs_are_refused() -> None:
+    """Check that overlapping jobs and jobs starting at month 0 only sometimes are refused."""
+    raw = _earlier()
+    scenario = raw["scenarios"][1]
+    extra = copy.deepcopy(_shared(raw, "partner_job"))
+    extra["id"] = "extra"
+    scenario["events"].append(extra)
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+    assert (caught.value.scenario, caught.value.event_id) == (scenario["name"], "extra")
+
+    raw = _earlier()
+    _shared(raw, "partner_job")["timing"]["start"] = _ref("start", event="holiday")
+    scenario = raw["scenarios"][1]
+    holiday = copy.deepcopy(_shared(raw, "holiday"))
+    holiday["timing"]["start"] = 2
+    scenario["events"].append(holiday)
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+    assert (caught.value.scenario, caught.value.event_id) == (scenario["name"], "partner_job")

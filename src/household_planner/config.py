@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import MISSING, Field, dataclass, fields, is_dataclass
+from dataclasses import MISSING, Field, dataclass, fields, is_dataclass, replace
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, Union, get_args, get_origin, get_type_hints
@@ -460,16 +460,33 @@ def _check_mix(mix: tuple[Holding, ...] | None, key: str, where: str, scenario: 
 
 
 @dataclass(frozen=True)
+class CurrentJob:
+    """The job a member holds when the simulation starts.
+
+    A config file writes the job's settings and `end` side by side.
+
+    Attributes:
+        config: The job's settings, of the `job` event's config type.
+        end: First month without this job, or `None` to keep it.
+    """
+
+    config: Any
+    end: Any = None
+
+
+@dataclass(frozen=True)
 class MemberConfig:
     """One adult in the household.
 
     `pension_mix` optionally sets the pension's investments when saved investment fits run.
+    `current_job` optionally holds the member's job at month 0.
     """
 
     id: str
     name: str
     pension_gbp: float
     pension_mix: tuple[Holding, ...] | None = None
+    current_job: CurrentJob | None = None
 
 
 @dataclass(frozen=True)
@@ -529,7 +546,7 @@ class Override:
     """A replacement for one scalar value of the starting household."""
 
     key: str
-    value: float | int | bool | str
+    value: float | int | bool | str | Mapping[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -703,6 +720,10 @@ def _load_override(raw: object, key: str, where: str, scenario: str) -> Override
     raw = _located_mapping(raw, ("key", "value"), key, where, scenario)
     target = _located_value(str, raw["key"], f"{key}.key", where, scenario)
     value = raw["value"]
+    parts = target.split(".")
+    current_job = parts[0] == "members" and parts[2:3] == ["current_job"]
+    if current_job and (value is None or isinstance(value, dict)):
+        return Override(target, value)
     if not isinstance(value, float | int | bool | str):
         raise located_error(where, f"{key}.value", "must be a single value.", scenario)
     return Override(target, value)
@@ -798,6 +819,36 @@ def load_event_household(path: str | Path, schema: EventSchema) -> EventHousehol
     return event_household_from_mapping(_read_yaml_mapping(path), schema, str(path))
 
 
+def _load_members(raw: object, schema: EventSchema, where: str) -> tuple[MemberConfig, ...]:
+    """Load the members and their current jobs."""
+    members = []
+    for i, item in enumerate(_located_list(raw, "members", where)):
+        key = f"members[{i}]"
+        job = None
+        if isinstance(item, dict) and item.get("current_job") is not None:
+            job = _load_current_job(item["current_job"], schema, f"{key}.current_job", where)
+            item = item | {"current_job": None}
+        member = _located_value(MemberConfig, item, key, where)
+        if job is not None:
+            member = replace(member, current_job=job)
+        members.append(member)
+    return tuple(members)
+
+
+def _load_current_job(raw: object, schema: EventSchema, key: str, where: str) -> CurrentJob:
+    """Load a current job from its job settings and optional end."""
+    if not isinstance(raw, dict):
+        raise located_error(where, key, "must be a mapping of config keys.")
+    if "job" not in schema.configs:
+        raise located_error(where, key, "needs the job event type.")
+    settings = {name: value for name, value in raw.items() if name != "end"}
+    end_type = get_type_hints(schema.timing)["end"]
+    return CurrentJob(
+        _located_value(schema.configs["job"], settings, key, where),
+        _located_value(end_type, raw.get("end"), f"{key}.end", where),
+    )
+
+
 def event_household_from_mapping(
     raw: object, schema: EventSchema, where: str = "household"
 ) -> EventHousehold:
@@ -826,9 +877,13 @@ def event_household_from_mapping(
     start_month = check_start_month(raw["start_month"], where)
     simulation_months = check_simulation_months(raw["simulation_months"], where)
     hints = get_type_hints(StartingHousehold)
-    household = StartingHousehold(
-        **{name: _located_value(hints[name], raw[name], name, where) for name in sections}
-    )
+    values = {
+        name: _located_value(hints[name], raw[name], name, where)
+        for name in sections
+        if name != "members"
+    }
+    values["members"] = _load_members(raw["members"], schema, where)
+    household = StartingHousehold(**values)
     if not household.members:
         raise located_error(where, "members", "must list at least one member.")
     ids = [member.id for member in household.members]
@@ -917,6 +972,14 @@ def check_starting_household(
     _check_mix(household.starting_balances.isa_mix, "starting_balances.isa_mix", where, scenario)
     for member in household.members:
         _check_mix(member.pension_mix, f"members.{member.id}.pension_mix", where, scenario)
+        job = member.current_job
+        if job is not None and getattr(job.config, "member", member.id) != member.id:
+            raise located_error(
+                where,
+                f"members.{member.id}.current_job.member",
+                f"must be '{member.id}'.",
+                scenario,
+            )
 
 
 def _non_negative(cls: type) -> dict[str, Rule]:
