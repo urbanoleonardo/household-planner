@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from enum import StrEnum
-from typing import Any
+from typing import Any, cast
 
 from household_planner import config
 from household_planner.events.base import EventConfig, Timing
@@ -76,7 +76,7 @@ class FieldDef:
 
 
 def _money(label: str, unit: str = "£", **kw: Any) -> FieldDef:
-    return FieldDef(label, Kind.NUMBER, unit, **({"low": 0} | kw))
+    return FieldDef(label, Kind.NUMBER, unit, **cast(dict[str, Any], {"low": 0} | kw))
 
 
 def _monthly(label: str, **kw: Any) -> FieldDef:
@@ -88,7 +88,7 @@ def _rate(label: str, unit: str = "% per year", **kw: Any) -> FieldDef:
 
 
 def _share(label: str, unit: str = "% of salary", **kw: Any) -> FieldDef:
-    return FieldDef(label, Kind.RATE, unit, **({"low": 0, "high": 1} | kw))
+    return FieldDef(label, Kind.RATE, unit, **cast(dict[str, Any], {"low": 0, "high": 1} | kw))
 
 
 def _spread(label: str, unit: str = "% per year", **kw: Any) -> FieldDef:
@@ -100,7 +100,7 @@ def _growth(label: str, **kw: Any) -> FieldDef:
 
 
 def _count(label: str, unit: str = "months", **kw: Any) -> FieldDef:
-    return FieldDef(label, Kind.NUMBER, unit, **({"low": 0} | kw))
+    return FieldDef(label, Kind.NUMBER, unit, **cast(dict[str, Any], {"low": 0} | kw))
 
 
 def _factor(label: str, unit: str, **kw: Any) -> FieldDef:

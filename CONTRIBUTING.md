@@ -46,7 +46,7 @@ uv run pytest
 ```
 
 Use `uv run ruff format .` to apply formatting. `pyright` checks the types in
-`src/household_planner/`. CI runs the same checks on every pull request.
+`src/household_planner/` and `app/`. CI runs the same checks on every pull request.
 
 A separate `calibration` CI job also installs the `calibration` extra and runs the PyMC tests
 that the default checks skip.

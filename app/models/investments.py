@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import cache
+from typing import cast
 
 import numpy as np
 import yaml
@@ -181,8 +182,8 @@ class _Run:
             chosen = {name: fits[name] for name in InvestmentProcess.drivers if name in fits}
         processes = build_processes(chosen, draws, Calendar(period.start))
         self.process: InvestmentProcess = processes[InvestmentProcess.name]
-        self._inflation = processes.get(InflationProcess.name)
-        self._rates = processes.get(InterestRatesProcess.name)
+        self._inflation = cast(InflationProcess, processes.get(InflationProcess.name))
+        self._rates = cast(InterestRatesProcess, processes.get(InterestRatesProcess.name))
 
     def step(self, month: int) -> InvestmentMonth:
         """Draw the investment drivers of `month`."""

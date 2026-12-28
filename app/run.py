@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from nicegui import run, ui
 from nicegui.events import GenericEventArguments
@@ -274,9 +274,11 @@ class RunControls:
             if label is None:
                 continue
             if label == shown and self.ran_paths is not None:
-                element.set_text(f"Based on {self.ran_paths:,} simulated futures per scenario")
+                cast(ui.label, element).set_text(
+                    f"Based on {self.ran_paths:,} simulated futures per scenario"
+                )
             elif label.startswith("Run the simulation to compare"):
-                self._empty_note = element
+                self._empty_note = cast(ui.label, element)
             elif label == "Run simulation" and "hp-btn" in element.classes:
                 self._empty_button = element
         self._update_empty()

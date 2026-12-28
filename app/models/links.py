@@ -504,7 +504,7 @@ def _scorecard(
     open_driver: Callable[[str], None],
 ) -> None:
     with _section("Validation scorecard"):
-        rows = [
+        rows: list[tuple[str, Fitted, str, Callable[[], None] | None]] = [
             (d.name, pages[d.id], d.id, partial(open_driver, d.id))
             for d in drivers
             if d.id in pages

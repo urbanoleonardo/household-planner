@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from functools import cache, partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import yaml
 from nicegui import ui
@@ -274,6 +274,9 @@ def _holding_def(holding: Holding, name: str) -> FieldDef:
 
 class _MixPanel:
     """The controls of one investment mix."""
+
+    fits: ui.label
+    off: ui.label
 
     def __init__(self, form: EditableForm, path: Path, default: Mix, body: ui.element) -> None:
         self.form, self.path, self.default, self.body = form, path, default, body
@@ -574,7 +577,7 @@ class MixForm(GrowthForm):
             control = self._plain_field(path, replace(definition, unit="on or off"), label)
             body = box("hp-mix-body")
             fits = text("", "hp-muted hp-mix-note").mark(f"fits:{_key(path)}")
-        panel = self._mixes[path] = _MixPanel(self, path, default, body)
+        panel = self._mixes[path] = _MixPanel(cast("EditableForm", self), path, default, body)
         panel.fits = fits
         with control.element:
             panel.off = text(f"Default mix: {describe_mix(default)}", "hp-muted")
@@ -588,7 +591,7 @@ class MixForm(GrowthForm):
         return control
 
     def _render_home(self, path: Path, definition: FieldDef) -> Any:
-        panel = self._homes[path[:-1]] = _HomePanel(self, path[:-1])
+        panel = self._homes[path[:-1]] = _HomePanel(cast("EditableForm", self), path[:-1])
         kind = field_def(panel.home, "property_type")
         with box("hp-growth"):
             text("House prices", tag="h3")
@@ -618,7 +621,7 @@ class MixForm(GrowthForm):
         for path, panel in self._mixes.items():
             head = self._controls[path]
             mix = panel.mix
-            _with_sync(self, list(head.element)[1].set_value, mix is not None)
+            _with_sync(self, cast(ui.checkbox, list(head.element)[1]).set_value, mix is not None)
             panel.off.set_visibility(mix is None)
             size = None if mix is None else len(mix)
             if size != panel.built:

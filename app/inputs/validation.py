@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, is_dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from nicegui import ui
 
@@ -152,7 +152,7 @@ def _applies(root: Any, path: Path) -> bool:
 
 def _field_label(root: Any, path: Path) -> str:
     """Return a readable label for a field."""
-    owner = root
+    owner: Any = root
     parts: list[str] = []
     definition: FieldDef | None = None
     for key in path:
@@ -601,7 +601,10 @@ class Validation:
             if p.area == EVENT
             and p.event_id != event_id
             and p.scope in (scope, None)
-            and _links_to(_root(self.shell.state.config, p.scope, EVENT, p.event_id), event.id)
+            and _links_to(
+                _root(cast(ConfigSet, self.shell.state.config), p.scope, EVENT, p.event_id),
+                event.id,
+            )
         ]
         for problem in related:
             with holder:
