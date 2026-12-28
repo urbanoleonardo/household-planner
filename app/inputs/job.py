@@ -31,7 +31,9 @@ CSS = """
 .hp-job-head .hp-btn { min-height: 40px; }
 .hp-job-editor { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .hp-inputs:has(.hp-job-editor) .hp-card,
-.hp-inputs:has(.hp-job-editor) .hp-advanced { display: none !important; }
+.hp-inputs:has(.hp-job-editor) .hp-advanced,
+.hp-job-editor ~ * { display: none !important; }
+.hp-dialog button { min-height: 40px; }
 .hp-job-warn { background: #fff4dc; color: #8a5a00; border-radius: 8px; padding: 9px 12px; font-size: 13px; }
 .hp-job-warn button { border: 0; background: none; color: inherit; font: inherit; font-weight: 650;
   text-decoration: underline; cursor: pointer; padding: 0; min-height: 32px; }
@@ -113,6 +115,11 @@ def _set_job(config: Any, member_id: str, job: CurrentJob | None) -> Any:
     return replace(config, household=replace(config.household, household=inner))
 
 
+def is_open(shell: Shell) -> bool:
+    """Return whether a current job editor is open."""
+    return shell in _OPEN
+
+
 def open_job(shell: Shell, member_id: str | None) -> None:
     """Open a current job's editor, or return to Starting setup for `None`."""
     if member_id is None:
@@ -184,7 +191,7 @@ def job_note(
         start = item.timing.start if isinstance(item.timing.start, int) else 0
         end = item.timing.end if isinstance(item.timing.end, int) else None
         jobs.append((start, item.id, item.name, end))
-    jobs.sort(key=lambda row: (row[0], row[1].startswith("members.")))
+    jobs.sort(key=lambda row: (row[0], not row[1].startswith("members.")))
     who = member.name
     if event is None:
         start = month_label(calendar.month_at(0))
@@ -396,7 +403,7 @@ class _JobEditor:
         self.shell.refresh_banner()
 
     def _confirm_remove(self) -> None:
-        with ui.dialog() as dialog, ui.card():
+        with ui.dialog() as dialog, ui.card().classes("hp-dialog"):
             text(f"Remove {self.member.name}'s current job?")
             text(f"{self.member.name} will start the simulation without a job.")
             with box("hp-dialog-actions"):

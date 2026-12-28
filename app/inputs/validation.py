@@ -346,10 +346,22 @@ class _Checker:
 
 
 _CURRENT_JOB = re.compile(r"^members\.(?P<member>[^.]+)\.current_job(?:\.(?P<field>.+))?$")
+_OVERRIDE_INDEX = re.compile(r"^overrides\[(\d+)\]")
 
 
 def _current_job_key(key: str | None) -> re.Match[str] | None:
     return _CURRENT_JOB.match(key or "")
+
+
+def _failed_override(scenario: Any, error: ConfigError) -> Any:
+    """Return the override named by a resolve error, if the key is an override."""
+    found = _OVERRIDE_INDEX.match(error.key or "")
+    if found is None:
+        return None
+    index = int(found.group(1))
+    if index >= len(scenario.overrides):
+        return None
+    return scenario.overrides[index]
 
 
 def _job_title(household: Any, member_id: str, override: bool) -> str:
@@ -469,27 +481,18 @@ def check(
         except ConfigError as error:
             key = (error.key or "").split("[")[0].split(".")[0]
             label = _SCENARIO_LABELS.get(key, _SCENARIO_LABELS["overrides"])
-            if error.key and error.key.startswith("overrides"):
-                match = _current_job_key(
-                    next(
-                        (
-                            item.key
-                            for item in scenario.overrides
-                            if item.key.startswith("members.") and "current_job" in item.key
-                        ),
-                        "",
+            override = _failed_override(scenario, error)
+            match = _current_job_key(None if override is None else override.key)
+            if match is not None:
+                checker.add(
+                    _current_job_problem(
+                        checker,
+                        scenario,
+                        household,
+                        ConfigError(str(error), scenario.name, None, match.group(0)),
                     )
                 )
-                if match is not None:
-                    checker.add(
-                        _current_job_problem(
-                            checker,
-                            scenario,
-                            household,
-                            ConfigError(str(error), scenario.name, None, match.group(0)),
-                        )
-                    )
-                    continue
+                continue
             checker.scenario_problem(scenario.name, label, _detail(error))
             continue
         for event in resolved.events:

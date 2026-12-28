@@ -9,7 +9,7 @@ from weakref import WeakKeyDictionary
 
 from nicegui import ui
 
-from app.inputs import household, period, scenarios, timeline
+from app.inputs import household, job, period, scenarios, timeline
 from app.style import box, button, dot, text
 
 if TYPE_CHECKING:
@@ -40,6 +40,8 @@ def show_shared_tab(shell: Shell, tab: str) -> None:
 
 
 def _period(shell: Shell) -> None:
+    if job.is_open(shell):
+        return
     if shell.state.selected is None and shared_tab(shell) != SETUP:
         return
     period.render(shell, lambda s: redraw_around(s, _period))
@@ -78,6 +80,8 @@ def _household(shell: Shell) -> None:
 
 
 def _market(shell: Shell) -> None:
+    if job.is_open(shell):
+        return
     if shell.state.selected is None and shared_tab(shell) == SETUP:
         household.render_market(shell)
 

@@ -14,12 +14,13 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs, run_scenarios
-from app.inputs.job import form_key, pension_empty, template_job
+from app.inputs.job import form_key, job_note, pension_empty, template_job
 from app.inputs.validation import JOB, check
 from app.layout import Shell
 from app.models import links
 from app.state import AppState
 from app.storage import Store
+from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import ConfigSet, GrowthSetting, Override
 
 CONFIG: ConfigSet = load_inputs()
@@ -211,6 +212,28 @@ def test_current_job_override_problem_names_the_field() -> None:
     assert "Base salary" in match.where
 
 
+def test_second_current_job_override_names_the_failed_field() -> None:
+    """Check that the second of two current-job overrides names the field that failed."""
+    first = CONFIG.household.scenarios[0]
+    broken = replace(
+        first,
+        overrides=(
+            Override("members.partner.current_job.bonus_target_pct", 0.1),
+            Override("members.partner.current_job.base_salary_gbp", "bad"),
+        ),
+    )
+    config = replace(
+        CONFIG,
+        household=replace(CONFIG.household, scenarios=(broken, *CONFIG.household.scenarios[1:])),
+    )
+    problems = check(config, (FIRST,), CONFIG)
+    match = next(p for p in problems if p.area == JOB)
+    assert "override" in match.where
+    assert "Base salary" in match.where
+    assert "Share of salary" not in match.where
+    assert match.path == ("config", "base_salary_gbp")
+
+
 def test_income_cap_conflict_shows_on_the_job() -> None:
     """Check that a flat-salary job shows a conflict with that person's income cap."""
     child = next(e for e in CONFIG.household.shared_events if e.id == "child_1")
@@ -277,6 +300,64 @@ def test_links_and_range_note_include_current_jobs() -> None:
     async def visit(user: User, state: AppState) -> None:
         user.find("Run simulation").click()
         await user.should_see("Personal variation was off", retries=100)
+
+    _visit(visit, config)
+
+
+def _with_primary_job(config: ConfigSet = CONFIG) -> ConfigSet:
+    job = template_job(config.household.household, "primary")
+    members = tuple(
+        replace(member, current_job=job) if member.id == "primary" else member
+        for member in config.household.household.members
+    )
+    household = replace(
+        config.household, household=replace(config.household.household, members=members)
+    )
+    return replace(config, household=household)
+
+
+def test_month_zero_new_job_replaces_the_current_job() -> None:
+    """Check that a month-0 New job says it replaces the current job."""
+    config = _with_primary_job()
+    calendar = Calendar(CalendarMonth(2030, 1))
+    offer = next(
+        event for event in config.household.scenarios[0].events if event.id == "primary_job"
+    )
+    note = job_note(config.household, FIRST, "primary", event=offer, calendar=calendar)
+    assert "Replaces Primary earner's current job from Jan 2030." in note
+    assert "current job replaces it" not in note
+
+    partner_offer = replace(offer, config=replace(offer.config, member="partner"))
+    first = config.household.scenarios[0]
+    moved = replace(
+        config,
+        household=replace(
+            config.household,
+            scenarios=(
+                replace(
+                    first,
+                    events=tuple(
+                        partner_offer if event.id == "primary_job" else event
+                        for event in first.events
+                    ),
+                ),
+                *config.household.scenarios[1:],
+            ),
+        ),
+    )
+    partner_note = job_note(
+        moved.household, FIRST, "partner", event=partner_offer, calendar=calendar
+    )
+    assert "Replaces Partner's current job from Jan 2030." in partner_note
+
+    async def visit(user: User, state: AppState) -> None:
+        user.find(marker=FIRST).click()
+        user.find(marker="event:primary_job").click()
+        await user.should_see("Replaces Primary earner's current job from Jan 2030.")
+        user.find(marker="close-editor").click()
+        user.find(marker="Shared setup").click()
+        user.find(marker="edit-job:partner").click()
+        await user.should_not_see("Simulation period")
 
     _visit(visit, config)
 
