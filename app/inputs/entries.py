@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from functools import cache, partial
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 from nicegui import ui
 
@@ -44,6 +45,7 @@ ITEM_EMPTY = "No spending items. Add one for a named cost such as holidays or gi
 POT_EMPTY = "No savings pots. Add one to save toward a target."
 POT_NOTE = "Savings pots set money aside and keep it as savings. They earn no return."
 _IS_OPEN = "(e) => emit(e.currentTarget.open)"
+_ROWS: WeakKeyDictionary[Any, dict[tuple[str, str], tuple[Any, Any]]] = WeakKeyDictionary()
 
 
 def _money(value: float) -> str:
@@ -296,10 +298,11 @@ def _wrap_list(
             prefix = (*path, index)
             details = box("hp-entry", "details").mark(f"{kind}:{entry.id}")
             with details:
-                with text(entry.name or heading, tag="summary"):
-                    text(summary_of(entry), "hp-summary", "span")
+                with text(entry.name or heading, tag="summary") as title:
+                    summary = text(summary_of(entry), "hp-summary", "span")
                     if entry.id not in loaded:
                         text("New", "hp-badge hp-own", "span")
+                _ROWS.setdefault(form, {})[(kind, entry.id)] = (title, summary)
                 with box("hp-entry-body") as entry_body:
                     fields = box("hp-entry-fields")
                     for control in _controls(form, prefix):
@@ -321,9 +324,27 @@ def _wrap_list(
         button(add_label, partial(add, shell)).mark(add_marker)
 
 
+def refresh(form: EditableForm, household: Any, calendar: Calendar) -> None:
+    """Update collapsed item and pot titles and summaries after an edit."""
+    rows = _ROWS.get(form, {})
+    for item in household.spending.items:
+        row = rows.get(("item", item.id))
+        if row is None:
+            continue
+        row[0].set_text(item.name or "Spending items")
+        row[1].set_text(item_summary(item, calendar))
+    for pot in household.savings_pots:
+        row = rows.get(("pot", pot.id))
+        if row is None:
+            continue
+        row[0].set_text(pot.name or "Savings pots")
+        row[1].set_text(pot_summary(pot))
+
+
 def attach(shell: Shell, form: EditableForm) -> None:
     """Show spending items and savings pots as collapsed entries."""
     ui.add_css(CSS)
+    _ROWS[form] = {}
     state = shell.state
     assert state.config is not None
     household = state.config.household.household

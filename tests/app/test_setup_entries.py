@@ -236,3 +236,67 @@ def test_links_and_range_note_include_spending_items() -> None:
         await user.should_see(marker="range-note")
 
     _visit(visit, config)
+
+
+def test_pot_growth_follows_the_entry_after_add_and_remove() -> None:
+    """Check pot growth can be turned on after the list changes."""
+    pot = CONFIG.household.household.savings_pots[0]
+    first = replace(pot, growth=GrowthSetting("fixed", 0.05))
+    second = replace(pot, id="second_pot", name="Second pot", growth=None)
+    household = replace(CONFIG.household.household, savings_pots=(first, second))
+    two = replace(CONFIG, household=replace(CONFIG.household, household=household))
+
+    async def added(user: User, state: AppState) -> None:
+        user.find(marker="add-pot").click()
+        pots = _household(state).savings_pots
+        assert pots[-1].growth is None
+        _set(user, f"savings_pots.{len(pots) - 1}.growth", True)
+        grown = _household(state).savings_pots[-1]
+        assert grown.growth is not None
+        await user.should_see(marker=f"savings_pots.{len(pots) - 1}.growth.rate")
+
+    _visit(added)
+
+    async def removed(user: User, state: AppState) -> None:
+        user.find(marker="remove-pot:savings_pot").click()
+        user.find(marker="confirm-remove-pot:savings_pot").click()
+        remaining = _household(state).savings_pots
+        assert [item.id for item in remaining] == ["second_pot"]
+        _set(user, "savings_pots.0.growth", True)
+        grown = _household(state).savings_pots[0]
+        assert grown.growth is not None
+        assert grown.growth.rate != 0.05
+
+    _visit(removed, two)
+
+
+def test_summaries_hints_and_remortgage_edits_stay_current() -> None:
+    """Check live summaries, month hints, and remortgage edits across the switch."""
+    holiday = CONFIG.household.household.spending.items[0]
+
+    async def visit(user: User, state: AppState) -> None:
+        await user.should_see("Last active month: Jun 2030.")
+        await user.should_see("From the start")
+        _set(user, "spending.items.0.monthly_gbp", "175")
+        await user.should_see(item_summary(replace(holiday, monthly_gbp=175.0), CALENDAR))
+        _set(user, "spending.items.0.name", "Trips")
+        await user.should_see("Trips")
+        _set(user, "savings_pots.0.monthly_gbp", "650")
+        await user.should_see("£650 a month up to £4,000")
+        user.find(marker="clear:spending.items.0.end").click()
+        await user.should_see("Until the end")
+        _set(user, "mortgage.remortgage.interval_months", "48")
+        _find(user, "remortgage-on").set_value(False)
+        assert _household(state).mortgage.remortgage is None
+        _find(user, "remortgage-on").set_value(True)
+        remortgage = _household(state).mortgage.remortgage
+        assert remortgage is not None
+        assert remortgage.interval_months == 48
+        _set(user, "savings_pots.0.growth", True)
+        note = "Grows from the start of the simulation. The target balance stays as entered."
+        await user.should_see(note)
+        assert note + " The target balance stays as entered." not in " ".join(
+            element.text or "" for element in user.find(note).elements if hasattr(element, "text")
+        )
+
+    _visit(visit)

@@ -200,6 +200,11 @@ class EditableForm(MixForm):
                 widget.props('placeholder="Until the end"')
             if isinstance(owner, SavingsPot) and path[-1] == "start":
                 widget.props('placeholder="From the start"')
+        hint = self._month_hint(path, value_at(self.value, path))
+        if hint is not None:
+            with control.element:
+                control.hint = text(hint, "hp-muted")
+                control.hint.mark(f"hint:{'.'.join(map(str, path))}")
         with control.element:
             reset = button("Reset", partial(self.reset, path)).classes(replace="hp-reset")
             reset.props["aria-label"] = f"Reset {label}"
@@ -256,8 +261,31 @@ class EditableForm(MixForm):
                 self._check(control, settled)
                 self._display(path, settled)
         self._sync_growth()
+        self._refresh_month_hints()
         self._mark_edits()
         self._notify(self.value)
+
+    def _month_hint(self, path: Path, value: Any) -> str | None:
+        """Return the visible empty-month or last-active-month hint, if this field has one."""
+        if not path or path[-1] not in ("start", "end"):
+            return None
+        owner = value_at(self.value, path[:-1]) if path[:-1] else self.value
+        if path[-1] == "end" and isinstance(owner, SpendingItem | SavingsPot):
+            if value is None:
+                return "Until the end"
+            last = month_label(self._calendar.month_at(int(value) - 1))
+            return f"Last active month: {last}."
+        if path[-1] == "start" and isinstance(owner, SavingsPot) and value is None:
+            return "From the start"
+        return None
+
+    def _refresh_month_hints(self) -> None:
+        """Update Stops and Starts hints after an edit."""
+        for path, control in self._controls.items():
+            hint = self._month_hint(path, value_at(self.value, path))
+            if hint is None or control.hint is None:
+                continue
+            control.hint.set_text(hint)
 
     def _mark_edits(self) -> None:
         """Highlight edited fields and update the section counts."""
@@ -427,6 +455,9 @@ def render(shell: Shell) -> None:
 
     def reset_all() -> None:
         ON_RESET_ALL.get(shell, lambda: None)()
+        from app.inputs.mixes import clear_home_switches
+
+        clear_home_switches(shell)
         state.reset_edits()
         state.error = None
         shell.refresh_inputs()
@@ -472,6 +503,13 @@ def render(shell: Shell) -> None:
             label = household_form._summary_labels.get(name)
             if label is not None:
                 label.set_text(summary)
+        from app.inputs.entries import refresh
+
+        refresh(
+            household_form,
+            state.config.household.household,
+            Calendar(state.period.start),
+        )
         _toggle(reset, state.edited)
         shell.refresh_banner()
 

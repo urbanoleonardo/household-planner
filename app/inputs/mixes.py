@@ -88,6 +88,8 @@ PAYDOWN_FIELDS = (
 )
 _PAYDOWN: WeakKeyDictionary[Any, RemortgageConfig] = WeakKeyDictionary()
 """Paydown settings kept while the paydown switch is off."""
+_REMORTGAGE: WeakKeyDictionary[Any, RemortgageConfig] = WeakKeyDictionary()
+"""Remortgage settings kept while remortgaging is switched off."""
 
 NO_INVESTMENT_FITS = (
     "No saved investment fits are loaded, so results use the fixed returns in "
@@ -739,11 +741,21 @@ def _toggle_remortgage(shell: Any, on: bool) -> None:
     if on == (mortgage.remortgage is not None):
         return
     if on:
-        loaded = state.baseline.household.household.mortgage.remortgage
-        remortgage = loaded if loaded is not None else _example_remortgage()
+        remortgage = _REMORTGAGE.pop(shell, None)
+        if remortgage is None:
+            loaded = state.baseline.household.household.mortgage.remortgage
+            remortgage = loaded if loaded is not None else _example_remortgage()
     else:
+        if mortgage.remortgage is not None:
+            _REMORTGAGE[shell] = mortgage.remortgage
         remortgage = None
     _set_mortgage(shell, replace(mortgage, remortgage=remortgage))
+
+
+def clear_home_switches(shell: Any) -> None:
+    """Forget remortgage and paydown values kept while those switches were off."""
+    _REMORTGAGE.pop(shell, None)
+    _PAYDOWN.pop(shell, None)
 
 
 def _toggle_paydown(shell: Any, form: Any, on: bool) -> None:
