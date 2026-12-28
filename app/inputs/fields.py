@@ -502,7 +502,7 @@ COLLAPSED_GROUPS = frozenset({"Estate charge", "Share awards (RSUs)", "Advanced"
 
 OTHER_GROUP = "Other settings"
 
-HIDDEN_VALUES: Mapping[tuple[type, str], Any] = {
+HIDDEN_VALUES: Mapping[tuple[type, str | int], Any] = {
     (SpendingGoalConfig, "target_gbp"): 0.0,
     (JobConfig, "rsu_total_usd"): 0.0,
     (IncomeCap, "enabled"): False,
