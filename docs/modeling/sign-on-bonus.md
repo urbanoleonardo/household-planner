@@ -1,6 +1,6 @@
 # Sign-on bonus
 
-Status: proposed.
+Status: accepted.
 
 ## Rule
 
