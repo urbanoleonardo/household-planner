@@ -86,17 +86,20 @@ def _texts(element: ui.element) -> list[str]:
 def test_outputs_are_grouped_by_question(runs: tuple[ScenarioResult, ...]) -> None:
     """Check the order, labels, and group headings of the outputs."""
     outputs = runs[0].outputs
-    assert [o.label for o in outputs[:6]] == [
+    assert [o.label for o in outputs[:4]] == [
         "Total wealth",
         "Accessible savings",
         "Pension",
         "Child savings (not in total wealth)",
-        "Pessimistic (10th percentile)",
-        "Optimistic (90th percentile)",
     ]
+    swing = [o.label for o in outputs if o.group is Group.SWING]
+    assert swing == ["Pessimistic (10th percentile)", "Optimistic (90th percentile)"]
     assert [o.group for o in outputs] == sorted((o.group for o in outputs), key=list(Group).index)
     headings = {o.group: group_heading(o) for o in outputs}
     assert headings[Group.TYPICAL] == ("Typical outcome in Dec 2039", "median, today's money")
+    assert headings[Group.PENSION_PERSON][0] == "Typical pension by person"
+    assert headings[Group.SAVINGS_ACCOUNT][0] == "Typical savings, by account"
+    assert headings[Group.WEALTH_PERSON][0] == "Typical wealth by person"
     assert headings[Group.SWING][0] == "How far total wealth could swing"
     assert headings[Group.HOUSING][0] == "Typical housing costs and budget"
     assert headings[Group.RISKS] == ("Risks and chances", "share of simulated futures")

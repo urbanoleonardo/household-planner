@@ -10,7 +10,15 @@ import pytest
 
 from app import adapter
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
-from app.outputs import BASIS_HEADINGS, Basis, Output
+from app.outputs import (
+    BASIS_HEADINGS,
+    SAVINGS_CASH,
+    SAVINGS_ISA,
+    SAVINGS_OTHER,
+    Basis,
+    Output,
+    member_output_key,
+)
 from household_planner.calendar import CalendarMonth, SimulationPeriod
 from household_planner.config import (
     CURRENT_MONTH,
@@ -22,6 +30,32 @@ from household_planner.engine import run_simulation
 from household_planner.events.base import Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.result import OUTPUT_BASIS, SimulationResult
+
+
+def _reported_value(result: SimulationResult, key: str) -> int | float | None:
+    """Return the engine figure behind one labeled output."""
+    if key in OUTPUT_BASIS:
+        return getattr(result, key)
+    if result.savings is not None:
+        savings = {
+            SAVINGS_CASH: result.savings.emergency_cash,
+            SAVINGS_ISA: result.savings.isa,
+            SAVINGS_OTHER: result.savings.other_savings,
+        }
+        if key in savings:
+            return savings[key]
+    for member in result.members:
+        figures = {
+            member_output_key(member.member, "pension"): member.end_pension,
+            member_output_key(member.member, "pension_added"): member.pension_added,
+            member_output_key(member.member, "wealth"): member.end_wealth,
+            member_output_key(member.member, "savings_share"): member.savings_share,
+            member_output_key(member.member, "wealth_added"): member.wealth_added,
+        }
+        if key in figures:
+            return figures[key]
+    raise AssertionError(f"No reported value for '{key}'.")
+
 
 HOUSING = (
     "ltv_within_threshold_pct",
@@ -108,7 +142,7 @@ def test_results_equal_engine(config: ConfigSet) -> None:
         expected = run_simulation(scenario, config.market, n_paths=20, seed=7, monthly=True)
         assert run.result == expected
         for output in run.outputs:
-            assert output.value == getattr(run.result, output.key)
+            assert output.value == _reported_value(run.result, output.key)
 
 
 def test_results_arrive_one_at_a_time(config: ConfigSet, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,14 +184,21 @@ def test_outputs_have_labels_and_bases(config: ConfigSet) -> None:
     """Check that every output has a generic label and a basis."""
     outputs = _run_first(config)
 
-    assert set(outputs) == set(OUTPUT_BASIS)
-    for key, output in outputs.items():
+    household = {key: output for key, output in outputs.items() if key in OUTPUT_BASIS}
+    assert set(household) == set(OUTPUT_BASIS)
+    assert set(outputs) > set(OUTPUT_BASIS)
+    for key, output in household.items():
         assert output.label and key not in output.label
         assert output.basis in BASIS_HEADINGS
         if key in BUDGETS:
             assert output.basis is Basis.MIXED
         else:
             assert output.basis.value == OUTPUT_BASIS[key].value
+    for key, output in outputs.items():
+        if key in OUTPUT_BASIS:
+            continue
+        assert output.label and key not in output.label
+        assert output.basis is Basis.TODAYS_MONEY
     assert "Mixed basis" in BASIS_HEADINGS[Basis.MIXED]
 
 

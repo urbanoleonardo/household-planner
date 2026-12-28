@@ -33,6 +33,13 @@ def format_value(output: Output) -> str:
     return f"{sign}£{abs(value):,.0f}"
 
 
+def share_note(output: Output) -> str | None:
+    """Return the savings-share percentage note, or `None` when the row has none."""
+    if output.share_of_wealth is None:
+        return None
+    return f"{output.share_of_wealth:.2f}% of household total wealth"
+
+
 def _budget_shown(outputs: Sequence[Output]) -> bool:
     """Whether a budget check is present for at least one scenario."""
     return any(output.value is not None or output.after_end for output in outputs)
@@ -71,6 +78,10 @@ CSS = """
 .hp-delta.hp-better { color: #1d6b4f; }
 .hp-delta.hp-worse { color: var(--err); }
 .hp-delta.hp-late { white-space: normal; max-width: 110px; margin-left: auto; }
+.hp-share {
+  display: block; font-size: 12px; font-weight: 400; color: var(--muted);
+  white-space: normal; max-width: 148px; margin-left: auto;
+}
 .hp-cards { display: none; }
 @media (max-width: 860px) {
   .hp-ref-pick { flex-direction: column; align-items: stretch; gap: 4px; width: 100%; }
@@ -103,6 +114,14 @@ CSS = """
     align-self: flex-start; border: 0; padding: 0; background: none; color: var(--accent);
     text-decoration: underline;
   }
+  .hp-measures .hp-share { white-space: normal; }
+}
+@media (max-width: 400px) {
+  .hp-measures dl { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .hp-measures dt { margin-top: 6px; }
+  .hp-measures dd { text-align: left; white-space: normal; }
+  .hp-measures .hp-share { margin-left: 0; max-width: none; }
+  .hp-measures .hp-delta { display: inline; margin-left: 6px; }
 }
 """
 
@@ -183,6 +202,9 @@ def _table(state: AppState, base: ScenarioResult) -> None:
                     for run, output in zip(runs, outputs, strict=True):
                         classes = "hp-ref" if run is base else ""
                         with text(format_value(output), classes, "td"):
+                            note = share_note(output)
+                            if note is not None:
+                                text(note, "hp-share")
                             if (output.value is not None or output.after_end) and (
                                 output.label != label
                             ):
@@ -229,6 +251,9 @@ def _measures(
         with measures:
             text(_card_label(output, runs, check), tag="dt")
             with text(format_value(output), tag="dd"):
+                note = share_note(output)
+                if note is not None:
+                    text(note, "hp-share")
                 if output.after_end:
                     text(AFTER_END, "hp-delta hp-late")
                 elif run is not base:

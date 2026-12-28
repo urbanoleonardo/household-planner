@@ -39,6 +39,9 @@ class Group(StrEnum):
     """The question a group of outputs answers."""
 
     TYPICAL = "typical"
+    PENSION_PERSON = "pension_person"
+    SAVINGS_ACCOUNT = "savings_account"
+    WEALTH_PERSON = "wealth_person"
     SWING = "swing"
     HOUSING = "housing"
     RISKS = "risks"
@@ -51,12 +54,30 @@ BUDGET_NOTE = (
 AFTER_END = "After the simulation ends"
 """The note shown for a housing output whose month falls after the simulation ends."""
 
+PENSION_PERSON_NOTE = (
+    "Each pension belongs to the person who holds it. Adults can reach pension access at "
+    "different times. Drawdown tax is not modeled yet. The household Pension row stays the "
+    "combined figure."
+)
+SAVINGS_ACCOUNT_NOTE = (
+    "Emergency cash, the household ISA, and other savings are household accounts. These parts "
+    "are separate medians, so they need not add up to accessible savings."
+)
+WEALTH_PERSON_NOTE = (
+    "Savings are split equally among adults. Pensions stay with the person who holds them. "
+    "Child savings are listed separately. The parts are separate medians, so they need not add "
+    "up to household total wealth."
+)
+
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
     {
         Group.TYPICAL: (
             "Total wealth is accessible savings plus pension. It leaves out home equity and "
             "child savings. The parts are separate medians, so they need not add up to the total."
         ),
+        Group.PENSION_PERSON: PENSION_PERSON_NOTE,
+        Group.SAVINGS_ACCOUNT: SAVINGS_ACCOUNT_NOTE,
+        Group.WEALTH_PERSON: WEALTH_PERSON_NOTE,
         Group.SWING: (
             "Only 1 in 10 simulated futures ends below the pessimistic outcome, and only 1 in 10 "
             "ends above the optimistic one."
@@ -69,6 +90,9 @@ GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
 _GROUPS: Mapping[Group, tuple[str, str]] = MappingProxyType(
     {
         Group.TYPICAL: ("Typical outcome in {end}", "median, today's money"),
+        Group.PENSION_PERSON: ("Typical pension by person", "median, today's money"),
+        Group.SAVINGS_ACCOUNT: ("Typical savings, by account", "median, today's money"),
+        Group.WEALTH_PERSON: ("Typical wealth by person", "median, today's money"),
         Group.SWING: ("How far total wealth could swing", "today's money"),
         Group.HOUSING: ("Typical housing costs and budget", "median"),
         Group.RISKS: ("Risks and chances", "share of simulated futures"),
@@ -106,7 +130,31 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
 )
 """Each output's result field, label, basis, and group, in display order."""
 
-_GROUP_OF = {key: group for key, _, _, group in _OUTPUTS}
+SAVINGS_CASH = "savings_emergency_cash"
+SAVINGS_ISA = "savings_isa"
+SAVINGS_OTHER = "savings_other"
+"""Keys of the household savings-account rows."""
+
+_GROUP_OF = {key: group for key, _, _, group in _OUTPUTS} | {
+    SAVINGS_CASH: Group.SAVINGS_ACCOUNT,
+    SAVINGS_ISA: Group.SAVINGS_ACCOUNT,
+    SAVINGS_OTHER: Group.SAVINGS_ACCOUNT,
+}
+
+
+def member_output_key(member_id: str, field: str) -> str:
+    """Return the output key for one person's reporting figure."""
+    return f"member:{member_id}:{field}"
+
+
+def share_of_wealth_pct(share: int, household_wealth: int) -> float | None:
+    """Return a savings share as a percentage of household total wealth, with 2 decimals.
+
+    Returns `None` when household total wealth is zero, so a percentage cannot be formed.
+    """
+    if household_wealth == 0:
+        return None
+    return round(share / household_wealth * 100.0, 2)
 
 
 @dataclass(frozen=True)
@@ -114,7 +162,8 @@ class Output:
     """One labeled output of a scenario.
 
     Attributes:
-        key: Name of the field in `SimulationResult`.
+        key: Name of the household field in `SimulationResult`, or a person or savings-account
+            reporting key.
         label: Generic label for display.
         basis: What the value measures.
         value: The engine's value, or `None` when the output is empty.
@@ -126,6 +175,8 @@ class Output:
         period: The first and last calendar months of the simulation.
         after_end: Whether the output is empty because its month falls after the simulation
             ends.
+        in_group: The group to show the output in, or `None` to use the household output map.
+        share_of_wealth: A savings share as a percentage of household total wealth, or `None`.
     """
 
     key: str
@@ -137,10 +188,14 @@ class Output:
     threshold: float | None = None
     period: tuple[str, str] = ("", "")
     after_end: bool = False
+    in_group: Group | None = None
+    share_of_wealth: float | None = None
 
     @property
     def group(self) -> Group:
         """The group the output is shown in."""
+        if self.in_group is not None:
+            return self.in_group
         return _GROUP_OF[self.key]
 
 
@@ -193,7 +248,7 @@ def describe_outputs(
     thresholds = {"ltv_within_threshold_pct": ltv, "low_cash_pct": cash}
     checks = {key: f"(check {i})" for i, key in enumerate(HOUSE_REPORTS, start=1)}
     outputs = []
-    for key, label, basis, _ in _OUTPUTS:
+    for key, label, basis, group in _OUTPUTS:
         month = months.get(key) if key in checks else None
         date = None if month is None else month_label(calendar.month_at(month))
         when = checks.get(key, "") if date is None else f"in {date}"
@@ -201,5 +256,107 @@ def describe_outputs(
         value = getattr(result, key)
         late = value is None and key in months and months[key] >= horizon
         threshold = thresholds.get(key)
-        outputs.append(Output(key, text, basis, value, month, date, threshold, period, late))
+        outputs.append(Output(key, text, basis, value, month, date, threshold, period, late, group))
+        if key == "end_child_savings":
+            outputs.extend(_reporting_outputs(result, scenario, period))
     return tuple(outputs)
+
+
+def _member_names(scenario: ResolvedScenario) -> dict[str, str]:
+    """Return each member's display name, keyed by member id."""
+    return {member.id: member.name for member in scenario.household.members}
+
+
+def _reporting_outputs(
+    result: SimulationResult, scenario: ResolvedScenario, period: tuple[str, str]
+) -> list[Output]:
+    """Return the person and savings-account rows that follow the household totals."""
+    names = _member_names(scenario)
+    outputs: list[Output] = []
+    for member in result.members:
+        name = names.get(member.member, member.member)
+        outputs.append(
+            Output(
+                member_output_key(member.member, "pension"),
+                f"{name}: pension",
+                Basis.TODAYS_MONEY,
+                member.end_pension,
+                period=period,
+                in_group=Group.PENSION_PERSON,
+            )
+        )
+        outputs.append(
+            Output(
+                member_output_key(member.member, "pension_added"),
+                f"{name}: pension added",
+                Basis.TODAYS_MONEY,
+                member.pension_added,
+                period=period,
+                in_group=Group.PENSION_PERSON,
+            )
+        )
+    if result.savings is not None:
+        savings = result.savings
+        outputs.extend(
+            (
+                Output(
+                    SAVINGS_CASH,
+                    "Emergency cash",
+                    Basis.TODAYS_MONEY,
+                    savings.emergency_cash,
+                    period=period,
+                    in_group=Group.SAVINGS_ACCOUNT,
+                ),
+                Output(
+                    SAVINGS_ISA,
+                    "ISA",
+                    Basis.TODAYS_MONEY,
+                    savings.isa,
+                    period=period,
+                    in_group=Group.SAVINGS_ACCOUNT,
+                ),
+                Output(
+                    SAVINGS_OTHER,
+                    "Other savings",
+                    Basis.TODAYS_MONEY,
+                    savings.other_savings,
+                    period=period,
+                    in_group=Group.SAVINGS_ACCOUNT,
+                ),
+            )
+        )
+    for member in result.members:
+        name = names.get(member.member, member.member)
+        share = share_of_wealth_pct(member.savings_share, result.end_wealth_p50)
+        outputs.append(
+            Output(
+                member_output_key(member.member, "wealth"),
+                f"{name}: wealth",
+                Basis.TODAYS_MONEY,
+                member.end_wealth,
+                period=period,
+                in_group=Group.WEALTH_PERSON,
+            )
+        )
+        outputs.append(
+            Output(
+                member_output_key(member.member, "savings_share"),
+                f"{name}: share of savings",
+                Basis.TODAYS_MONEY,
+                member.savings_share,
+                period=period,
+                in_group=Group.WEALTH_PERSON,
+                share_of_wealth=share,
+            )
+        )
+        outputs.append(
+            Output(
+                member_output_key(member.member, "wealth_added"),
+                f"{name}: wealth added",
+                Basis.TODAYS_MONEY,
+                member.wealth_added,
+                period=period,
+                in_group=Group.WEALTH_PERSON,
+            )
+        )
+    return outputs
