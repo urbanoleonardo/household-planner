@@ -505,7 +505,8 @@ def test_engine_runs_every_fitted_process_together(monkeypatch: pytest.MonkeyPat
     result = run_10y_sim(SCENARIO, PRIORS, n_paths=8, months=25, fits=fits)
 
     assert np.isfinite(result.y10_p50)
-    assert seen[0]["processes"] == {process.name for process in macro.FITTED_PROCESSES}
+    expected = {process.name for process in macro.FITTED_PROCESSES} - {"driver_correlations"}
+    assert seen[0]["processes"] == expected
     start = SCENARIO.household.mortgage.purchase_price_gbp
     equity = np.expm1(0.05 / 12)
     pension = 0.7 * equity + 0.3 * 0.04 / 12

@@ -147,12 +147,39 @@ No blocking check fails.
 | 5 years | -0.86% / 3.54% / 6.81% | -3.42% / 4.53% / 7.10% |
 | 10 years | 0.24% / 3.58% / 5.85% | -0.24% / 5.10% / 6.06% |
 
+## In the engine
+
+`run_10y_sim` uses this model when `fits` holds `driver_correlations` beside the inflation,
+investment, house price, and interest rate fits. Without it, each process keeps its own
+independent shocks and bonds keep the unlinked gilt yield.
+
+- Each path takes one correlation matrix and one set of bond yield parameters.
+- The seven drivers' shocks are drawn together for each simulation year. Other drivers keep
+  their own shocks.
+- Developed-market equity leads the equity shocks, and the other equity index follows it
+  through the existing equity correlation.
+- Every house price series uses the correlations fitted on the United Kingdom.
+- The bond yield follows each year's Bank Rate. Its starting yield and duration come from the
+  `bond_returns` fit.
+- The shared macro shock is not drawn.
+- The linked drivers need fits with normal shocks.
+
 ## Expected effect
 
 Correlated shocks mostly narrow the range of outcomes. When equity falls, the dollar tends to
 rise against the pound, which cushions unhedged equity in pounds. The mortgage spread tends to
 widen when Bank Rate falls, which narrows the mortgage rate range. The linked bond yield gives
 bond returns close to those of the unlinked yield.
+
+On the first synthetic example scenario with the saved fits, 20,000 paths, 120 months, and seed
+2026:
+
+| Output | Without correlations | With correlations |
+| --- | --- | --- |
+| Year-10 wealth, p10 / p50 / p90 | £637k / £976k / £1,535k | £681k / £981k / £1,402k |
+| 10-year ISA return a year | 0.59% / 8.20% / 16.46% | 2.62% / 8.28% / 14.29% |
+| 10-year bond return a year | 4.10% / 5.30% / 6.50% | 4.12% / 5.33% / 6.54% |
+| 75% LTV mortgage rate in year 10 | 1.23% / 4.18% / 7.63% | 1.65% / 4.15% / 7.11% |
 
 Since 1997, the yearly volatility of developed-market equity was 18.06% in dollars and 14.17% in
 pounds. Treating the two shocks as independent would imply 19.96%.

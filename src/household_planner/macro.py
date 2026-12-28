@@ -10,6 +10,7 @@ import numpy as np
 
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
 from household_planner.config import MarketPriors
+from household_planner.correlations import CorrelationProcess
 from household_planner.draws import DrawSource
 from household_planner.fits import FitError, SavedFit
 from household_planner.house_prices import HousePriceProcess
@@ -178,6 +179,7 @@ class InflationProcess:
 
 # Processes that saved fits can drive. Each names the drivers it needs.
 FITTED_PROCESSES: tuple[type[Any], ...] = (
+    CorrelationProcess,
     InflationProcess,
     InvestmentProcess,
     HousePriceProcess,
@@ -221,6 +223,10 @@ def build_processes(fits: Fits, draws: DrawSource, calendar: Calendar | None) ->
         if missing:
             raise FitError(f"The {process.name} process also needs {', '.join(missing)}.")
         processes[process.name] = process(fits, draws, calendar)
+        if process is CorrelationProcess:
+            draws = processes[process.name].draws
+    if CorrelationProcess.name in processes:
+        processes[CorrelationProcess.name].link(processes)
     return processes
 
 
@@ -247,9 +253,13 @@ class Macro:
     ) -> None:
         self._priors = priors
         self._draws = draws
-        self.shared_shock = draws.normal("macro.shared", 0.0, 1.0)
         self._cumulative = np.ones(n_paths)
         self.processes = build_processes(fits or {}, draws, calendar)
+        self.correlations: CorrelationProcess | None = self.processes.get(CorrelationProcess.name)
+        if self.correlations is None:
+            self.shared_shock = draws.normal("macro.shared", 0.0, 1.0)
+        else:
+            self.shared_shock = np.zeros(n_paths)
         self._inflation_process: InflationProcess | None = self.processes.get(InflationProcess.name)
         self.investments: InvestmentProcess | None = self.processes.get(InvestmentProcess.name)
         self.interest_rates: InterestRatesProcess | None = self.processes.get(

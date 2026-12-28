@@ -168,6 +168,34 @@ class _Yield(_Driver):
         return result
 
 
+class _LinkedYield(_Yield):
+    """A mean-reverting yield whose level moves with Bank Rate, stepped monthly."""
+
+    def __init__(
+        self, fit: SavedFit, draws: DrawSource, parameters: Mapping[str, np.ndarray], rates: Any
+    ) -> None:
+        super().__init__(fit, draws)
+        self.parameters = dict(parameters) | {"duration": self.parameters["duration"]}
+        yearly = self.parameters["persistence"]
+        self._monthly = yearly ** (1.0 / MONTHS_PER_YEAR)
+        spread = (1.0 - yearly**2) / np.maximum(1.0 - self._monthly**2, 1e-12)
+        self._scale = self.parameters["shock_scale"] / np.sqrt(spread)
+        from household_planner.correlations import yield_level
+
+        self._rates = rates
+        self._level = yield_level
+
+    def advance(self) -> np.ndarray:
+        """Draw next month's yield toward this year's level and return the bond return."""
+        start = self.value
+        level = self._level(self.parameters, self._rates.bank_rate)
+        self.value = level + self._monthly * (start - level) + self._scale * self.shock()
+        result = bond_return(start, self.value, self.parameters["duration"])
+        if np.any(result <= -1.0):
+            raise FitError("The bond return fell to -100% or below. Check the saved bond fit.")
+        return result
+
+
 @dataclass(frozen=True)
 class InvestmentMonth:
     """The investment drivers of one simulated month.
@@ -213,7 +241,8 @@ class InvestmentProcess:
         self.correlation = correlation.draws["correlation"][joint]
         self._root = np.linalg.cholesky(self.correlation)
 
-        self.bonds = _Yield(fits[BOND_INDEX], draws)
+        self._bond_fit = fits[BOND_INDEX]
+        self.bonds = _Yield(self._bond_fit, draws)
 
         fx = fits[USD_GBP]
         _check_fit(fx, (FX_WALK, FX_FAT), ("mean", "shock_scale"))
@@ -233,6 +262,20 @@ class InvestmentProcess:
         self._month: InvestmentMonth | None = None
         self._isa: Mix = DEFAULT_ISA_MIX
         self._pensions: dict[str, Mix] = {}
+
+    def follow_rates(self, rates: Any, parameters: Mapping[str, np.ndarray]) -> None:
+        """Drive the bond yield from Bank Rate and lead the equity shocks with `DEFAULT_INDEX`.
+
+        `parameters` holds each path's `mean`, `persistence`, `shock_scale`, and `pass_through`
+        of the linked yield. `rates.bank_rate` must be current before each month is drawn.
+        """
+        self.bonds = _LinkedYield(self._bond_fit, self._draws, parameters, rates)
+        order = [DEFAULT_INDEX, *(name for name in self.order if name != DEFAULT_INDEX)]
+        index = [self.order.index(name) for name in order]
+        self.correlation = self.correlation[:, index][:, :, index]
+        self._root = np.linalg.cholesky(self.correlation)
+        self.equity = {name: self.equity[name] for name in order}
+        self.order = order
 
     def follow(self, household: StartingHousehold) -> None:
         """Use the household's ISA and pension mixes. Unset mixes use the defaults."""
