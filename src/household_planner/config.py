@@ -549,11 +549,38 @@ PROPERTY_TYPES = ("all", "detached", "semi_detached", "terraced", "flat")
 """Property types that house price growth can follow."""
 
 
+LTV_MODES = ("lump_always", "lump_if_under_trigger")
+"""Ways the first remortgage can pay the loan down toward the target loan-to-value."""
+
+
+@dataclass(frozen=True)
+class RemortgageConfig:
+    """How the current home's mortgage is refinanced.
+
+    Attributes:
+        fixed_until: Month when the current fixed rate ends and the first remortgage happens.
+        ltv_pot_monthly_gbp: Monthly saving toward the remortgage paydown.
+        target_ltv: Loan-to-value aimed for at the first remortgage.
+        interval_months: Months later fixed rates last.
+        ltv_mode: `lump_always` or `lump_if_under_trigger`.
+        lump_trigger_gbp: Largest paydown that `lump_if_under_trigger` makes.
+    """
+
+    fixed_until: int
+    ltv_pot_monthly_gbp: float
+    target_ltv: float
+    interval_months: int
+    ltv_mode: str
+    lump_trigger_gbp: float
+
+
 @dataclass(frozen=True)
 class LoanConfig:
-    """The existing mortgage at the start of the simulation.
+    """The current home and mortgage at the start of the simulation.
 
     `area` and `property_type` optionally choose the saved house price fit the home follows.
+    `remortgage` optionally refinances the mortgage. Without it, the loan keeps its initial
+    rate and payment. The home's value starts from `purchase_price_gbp`.
     """
 
     purchase_price_gbp: float
@@ -563,6 +590,7 @@ class LoanConfig:
     monthly_payment_gbp: float
     area: str | None = None
     property_type: str | None = None
+    remortgage: RemortgageConfig | None = None
 
 
 COUNTRIES = ("uk",)
@@ -770,7 +798,8 @@ def _load_override(raw: object, key: str, where: str, scenario: str) -> Override
     goal = (parts[0] == "spending" and parts[1:2] == ["items"] and len(parts) >= 3) or (
         parts[0] == "savings_pots" and len(parts) >= 2
     )
-    if (current_job or goal) and (value is None or isinstance(value, dict)):
+    home = parts[:2] == ["mortgage", "remortgage"]
+    if (current_job or goal or home) and (value is None or isinstance(value, dict)):
         return Override(target, value)
     if not isinstance(value, float | int | bool | str):
         raise located_error(where, f"{key}.value", "must be a single value.", scenario)
@@ -993,7 +1022,7 @@ def check_starting_household(
         (
             "mortgage",
             household.mortgage,
-            _non_negative(LoanConfig)
+            {name: rule for name, rule in _non_negative(LoanConfig).items() if name != "remortgage"}
             | {
                 "purchase_price_gbp": POSITIVE,
                 "remaining_months": POSITIVE,
@@ -1008,6 +1037,25 @@ def check_starting_household(
             },
         ),
     ]
+    remortgage = household.mortgage.remortgage
+    if remortgage is not None:
+        sections.append(
+            (
+                "mortgage.remortgage",
+                remortgage,
+                {
+                    "fixed_until": NON_NEGATIVE,
+                    "ltv_pot_monthly_gbp": NON_NEGATIVE,
+                    "target_ltv": SHARE,
+                    "interval_months": POSITIVE,
+                    "lump_trigger_gbp": NON_NEGATIVE,
+                    "ltv_mode": (
+                        lambda v: v in LTV_MODES,
+                        "must be lump_always or lump_if_under_trigger.",
+                    ),
+                },
+            )
+        )
     sections += [
         (f"spending.{f.name}", growth, GROWTH_RULES)
         for f in fields(SpendingConfig)

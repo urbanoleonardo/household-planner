@@ -1,4 +1,4 @@
-"""Tests for the `housing` primitive."""
+"""Tests for current-home remortgaging and the `new_home` primitive."""
 
 import dataclasses
 from types import SimpleNamespace
@@ -11,8 +11,13 @@ from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
     EmergencyFundConfig,
+    EventSchema,
+    RemortgageConfig,
+    event_household_from_mapping,
+    load_event_household,
     load_market_priors,
 )
+from household_planner.config_io import event_household_to_mapping
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import (
@@ -23,14 +28,8 @@ from household_planner.events.base import (
     ScenarioView,
     Timing,
 )
-from household_planner.events.housing import (
-    HOUSE_REPORTS,
-    LTV_POT,
-    HousingConfig,
-    HousingGoalConfig,
-    RemortgageConfig,
-)
-from household_planner.events.scenario import load_scenarios
+from household_planner.events.housing import HOUSE_REPORTS, LTV_POT, NewHomeConfig, bind_home
+from household_planner.events.scenario import load_scenarios, resolve_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage
@@ -38,39 +37,40 @@ from household_planner.macro import Macro
 
 HORIZON = 120
 N_PATHS = 5
-HOUSING = HousingConfig(
-    remortgage=RemortgageConfig(
-        offset_months=24,
-        ltv_pot_monthly_gbp=400.0,
-        target_ltv=0.80,
-        interval_months=36,
-        ltv_mode="lump_if_under_trigger",
-        lump_trigger_gbp=8_000.0,
-    ),
-    goal=HousingGoalConfig(
-        contingency_gbp=15_000.0,
-        max_monthly_mortgage_gbp=2_500.0,
-        mortgage_term_months=300,
-        move_fees_gbp=8_000.0,
-        report_offsets_months=(72, 84, 108),
-    ),
+REMORTGAGE = RemortgageConfig(
+    fixed_until=24,
+    ltv_pot_monthly_gbp=400.0,
+    target_ltv=0.80,
+    interval_months=36,
+    ltv_mode="lump_if_under_trigger",
+    lump_trigger_gbp=8_000.0,
+)
+NEW_HOME = NewHomeConfig(
+    contingency_gbp=15_000.0,
+    max_monthly_mortgage_gbp=2_500.0,
+    mortgage_term_months=300,
+    move_fees_gbp=8_000.0,
+    earlier_checks=(72, 84),
 )
 
 
-def _housing(
-    event_id: str = "home", config: HousingConfig = HOUSING, start: int = 0, end: int | None = None
+def _home(
+    event_id: str = "home",
+    config: NewHomeConfig = NEW_HOME,
+    start: int = 108,
+    end: int | None = None,
 ) -> EventConfig:
-    """Return a housing event."""
-    return EventConfig(event_id, "housing", event_id, Timing(start, end), config)
+    """Return a new home event."""
+    return EventConfig(event_id, "new_home", event_id, Timing(start, end), config)
 
 
 def _resolve(*events: EventConfig) -> ScenarioView:
-    """Resolve housing events."""
+    """Resolve new home events."""
     return resolve_scenario(events, HORIZON, "Example", ("primary",), REGISTRY)
 
 
-def test_remortgage_schedule_example() -> None:
-    """Check refinancing at months 24, 60, and 96 and LTV pot saving in months 0 to 23."""
+def _run_state() -> tuple[HouseholdState, SimpleNamespace]:
+    """Return a household and run state for remortgaging."""
     priors = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     draws = DrawSource(3, N_PATHS)
     mortgage = Mortgage(
@@ -89,11 +89,23 @@ def test_remortgage_schedule_example() -> None:
         jurisdiction=UKJurisdiction(),
         emergency=EmergencyFundConfig(20_000.0, 25_000.0, 60, 3_000.0),
     )
-    view = _resolve(_housing())
-    assert view.events[0].timing.milestones["remortgage"] == 24
-    timeline = Timeline(RunContext(view, N_PATHS, run), REGISTRY)
+    return state, run
+
+
+def test_remortgage_schedule_example() -> None:
+    """Check refinancing at months 24, 60, and 96 and LTV pot saving in months 0 to 23."""
+    state, run = _run_state()
+    example = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0].household
+    household = dataclasses.replace(
+        example,
+        mortgage=dataclasses.replace(example.mortgage, remortgage=REMORTGAGE),
+        savings_pots=(),
+    )
+    view = _resolve(_home())
+    timeline = Timeline(RunContext(view, N_PATHS, run), REGISTRY, household)
 
     refinanced, saved, reports = [], [], {}
+    mortgage = state.mortgage
     for month in range(HORIZON):
         ledger = Ledger()
         context = MonthContext(
@@ -115,63 +127,75 @@ def test_remortgage_schedule_example() -> None:
     assert list(state.accounts) == [LTV_POT, ISA]
 
 
-def test_only_one_housing_event_is_allowed() -> None:
-    """Check that a second housing event is rejected even when the two do not overlap."""
-    early = dataclasses.replace(
-        HOUSING, goal=dataclasses.replace(HOUSING.goal, report_offsets_months=(30, 31, 32))
+def test_remortgage_runs_without_a_new_home() -> None:
+    """Check that remortgaging still runs when the scenario has no New home event."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    events = tuple(event for event in scenario.events if event.type != "new_home")
+
+    result = engine.run_simulation(
+        dataclasses.replace(scenario, events=events), market, n_paths=N_PATHS
     )
-    late = dataclasses.replace(
-        early, remortgage=dataclasses.replace(HOUSING.remortgage, offset_months=10)
-    )
-    with pytest.raises(ConfigError, match="only one housing event"):
-        _resolve(_housing("a", early, 0, 40), _housing("b", late, 40))
+
+    assert result.remortgage_payment_p50 is not None
+    assert result.ltv_within_threshold_pct is not None
+    for name in HOUSE_REPORTS:
+        assert getattr(result, name) is None, name
+
+
+def test_only_one_new_home_is_allowed() -> None:
+    """Check that a second new home event is rejected even when the two do not overlap."""
+    with pytest.raises(ConfigError, match="only one new home event"):
+        _resolve(_home("a", start=80, end=100), _home("b", start=108))
+
+
+def test_budget_checks_run_before_the_new_home_starts() -> None:
+    """Check that earlier budget checks are reported before the event starts."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    result = engine.run_simulation(scenario, market, n_paths=N_PATHS, months=85)
+
+    assert result.home_budget_1 is not None
+    assert result.home_budget_2 is not None
+    assert result.home_budget_3 is None
 
 
 @pytest.mark.parametrize(
     ("event", "message"),
     [
-        (_housing(end=100), "report months"),
-        (_housing(end=20), "the remortgage"),
-        (_housing(start=HORIZON, end=HORIZON + 100), "report months"),
         (
-            _housing(
-                config=dataclasses.replace(
-                    HOUSING,
-                    goal=dataclasses.replace(HOUSING.goal, report_offsets_months=(-1, 84, 108)),
-                )
-            ),
-            "report months",
+            _home(config=dataclasses.replace(NEW_HOME, earlier_checks=(108,))),
+            "before the new home starts",
         ),
         (
-            _housing(
-                config=dataclasses.replace(
-                    HOUSING, remortgage=dataclasses.replace(HOUSING.remortgage, ltv_mode="x")
-                )
-            ),
-            "ltv_mode",
+            _home(config=dataclasses.replace(NEW_HOME, earlier_checks=(72, 84, 90))),
+            "at most two",
         ),
         (
-            _housing(
-                config=dataclasses.replace(
-                    HOUSING, goal=dataclasses.replace(HOUSING.goal, report_offsets_months=(72,))
-                )
-            ),
-            "three months",
+            _home(config=dataclasses.replace(NEW_HOME, earlier_checks=(72, 72))),
+            "unique",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, mortgage_term_months=0)),
+            "mortgage_term_months",
         ),
     ],
 )
-def test_invalid_housing_is_rejected(event: EventConfig, message: str) -> None:
-    """Check that out-of-range months and invalid settings are rejected."""
+def test_invalid_new_home_is_rejected(event: EventConfig, message: str) -> None:
+    """Check that invalid new home settings are rejected."""
     with pytest.raises(ConfigError, match=message):
         _resolve(event)
 
 
 @pytest.mark.parametrize("start", [20, HORIZON, HORIZON + 12])
-def test_housing_months_may_fall_after_the_horizon(start: int) -> None:
-    """Check that the remortgage and budget checks may fall after the horizon."""
-    (event,) = _resolve(_housing(start=start)).events
+def test_new_home_months_may_fall_after_the_horizon(start: int) -> None:
+    """Check that the new home and its earlier checks may fall after the horizon."""
+    earlier = () if start < 2 else (start - 2,)
+    (event,) = _resolve(
+        _home(start=start, config=dataclasses.replace(NEW_HOME, earlier_checks=earlier))
+    ).events
 
-    assert event.timing.milestones["remortgage"] == start + 24
+    assert event.timing.start == start
 
 
 @pytest.mark.parametrize(
@@ -194,21 +218,22 @@ def test_housing_outputs_after_the_horizon_are_empty(months: int, present: tuple
     """Check that only housing outputs whose month is simulated are filled."""
     scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
-    events = (*[e for e in scenario.events if e.type != "housing"], _housing())
 
-    result = engine.run_simulation(
-        dataclasses.replace(scenario, events=events), market, n_paths=N_PATHS, months=months
-    )
+    result = engine.run_simulation(scenario, market, n_paths=N_PATHS, months=months)
 
     for name in ("ltv_within_threshold_pct", "remortgage_payment_p50", *HOUSE_REPORTS):
         assert (getattr(result, name) is not None) == (name in present), name
 
 
-def test_without_housing_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Check that a scenario without housing keeps its mortgage terms and has no housing outputs."""
+def test_without_remortgage_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that a home without remortgaging keeps its mortgage terms and has no remortgage outputs."""
     scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
-    events = tuple(event for event in scenario.events if event.type != "housing")
+    household = dataclasses.replace(
+        scenario.household,
+        mortgage=dataclasses.replace(scenario.household.mortgage, remortgage=None),
+    )
+    events = tuple(event for event in scenario.events if event.type != "new_home")
     states: list[HouseholdState] = []
     settle = engine.settle
 
@@ -219,12 +244,42 @@ def test_without_housing_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(engine, "settle", record)
 
     result = engine.run_simulation(
-        dataclasses.replace(scenario, events=events), market, n_paths=N_PATHS
+        dataclasses.replace(scenario, household=household, events=events), market, n_paths=N_PATHS
     )
 
-    mortgage = scenario.household.mortgage
+    mortgage = household.mortgage
     loan = states[-1].mortgage
     np.testing.assert_array_equal(loan.rate, np.full(N_PATHS, mortgage.initial_rate))
     np.testing.assert_array_equal(loan.payment, np.full(N_PATHS, mortgage.monthly_payment_gbp))
     for name in ("ltv_within_threshold_pct", "remortgage_payment_p50", *HOUSE_REPORTS):
         assert getattr(result, name) is None, name
+
+
+def test_current_home_overrides() -> None:
+    """Check that a scenario can override or remove the current home's remortgage."""
+    schema = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+    raw = event_household_to_mapping(
+        load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", schema)
+    )
+    raw["scenarios"][0]["overrides"] = [
+        {"key": "mortgage.remortgage.fixed_until", "value": 18},
+        {"key": "mortgage.purchase_price_gbp", "value": 410_000.0},
+    ]
+    raw["scenarios"][1]["overrides"] = [{"key": "mortgage.remortgage", "value": None}]
+    first, second, *_ = resolve_scenarios(event_household_from_mapping(raw, schema))
+
+    assert first.household.mortgage.remortgage is not None
+    assert first.household.mortgage.remortgage.fixed_until == 18
+    assert first.household.mortgage.purchase_price_gbp == 410_000.0
+    assert second.household.mortgage.remortgage is None
+
+
+def test_bind_home_is_absent_without_remortgage() -> None:
+    """Check that remortgaging is not bound when the current home has none."""
+    _, run = _run_state()
+    household = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0].household
+    assert bind_home(household, run) is not None
+    bare = dataclasses.replace(
+        household, mortgage=dataclasses.replace(household.mortgage, remortgage=None)
+    )
+    assert bind_home(bare, run) is None

@@ -16,6 +16,7 @@ from household_planner.config import (
     EventSchema,
     GrowthSetting,
     Override,
+    RemortgageConfig,
     SavingsPot,
     SpendingItem,
     event_household_from_mapping,
@@ -36,6 +37,7 @@ from household_planner.events.base import (
     TimingReference,
 )
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
+from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.events.timing import ResolvedEvents, TimingError, resolve_timing
@@ -44,6 +46,8 @@ _COUNTRY = "country"
 _JOB = "job"
 _CHILD = "child"
 _GOAL = "spending_goal"
+_HOUSING = "housing"
+_NEW_HOME = "new_home"
 _RATE = "usd_to_gbp"
 _FLAT = GrowthSetting("fixed", 0.0)
 _TIMING_ERROR = re.compile(
@@ -123,6 +127,37 @@ class _LegacySpendingGoal:
     growth: GrowthSetting | None = None
 
 
+@dataclass(frozen=True)
+class _LegacyRemortgage:
+    """Remortgage settings of a `housing` event in the earlier format."""
+
+    offset_months: int
+    ltv_pot_monthly_gbp: float
+    target_ltv: float
+    interval_months: int
+    ltv_mode: str
+    lump_trigger_gbp: float
+
+
+@dataclass(frozen=True)
+class _LegacyHousingGoal:
+    """House-budget settings of a `housing` event in the earlier format."""
+
+    contingency_gbp: float
+    max_monthly_mortgage_gbp: float
+    mortgage_term_months: int
+    move_fees_gbp: float
+    report_offsets_months: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class _LegacyHousing:
+    """Settings of a `housing` event in the earlier format."""
+
+    remortgage: _LegacyRemortgage
+    goal: _LegacyHousingGoal
+
+
 def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     """Convert an earlier household mapping to the current format.
 
@@ -132,7 +167,8 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     the market assumptions. Shared jobs that start at month 0 become their members' current
     jobs, and scenario changes to them become overrides. Each job's income cap moves to the
     child its end refers to, or else to the scenario's earliest child. Shared spending goals
-    become spending items and savings pots.
+    become spending items and savings pots. A housing event's remortgage moves onto the current
+    home, and its budget becomes a New home.
 
     Args:
         raw: The mapping of an earlier household file. It is left unchanged.
@@ -154,7 +190,7 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
                     "does not name a scalar household value.",
                     scenario.name,
                 )
-    moved = _move_country(config, where)
+    moved = _move_housing(_move_country(config, where), where)
     _job_rate(config, where)
     capped = _move_income_caps(moved, where)
     moved_goals = _move_spending_goals(_move_current_jobs(_convert_jobs(capped), where), where)
@@ -213,6 +249,7 @@ def _load_legacy(raw: object, where: str) -> EventHousehold:
         _JOB: _LegacyJob,
         _CHILD: _LegacyChild,
         _GOAL: _LegacySpendingGoal,
+        _HOUSING: _LegacyHousing,
     }
     legacy = EventSchema(EventConfig, Timing, configs)
     placeholder = next(iter(jurisdictions.JURISDICTIONS))
@@ -225,6 +262,9 @@ def _load_legacy(raw: object, where: str) -> EventHousehold:
         raise located_error(where, "spending.items", "unknown key.")
     if "savings_pots" in raw:
         raise located_error(where, "savings_pots", "unknown key.")
+    mortgage = raw.get("mortgage")
+    if isinstance(mortgage, dict) and "remortgage" in mortgage:
+        raise located_error(where, "mortgage.remortgage", "unknown key.")
     filled = raw | {_COUNTRY: placeholder, "savings_pots": []}
     if isinstance(spending, dict):
         filled["spending"] = spending | {"items": []}
@@ -707,6 +747,187 @@ def _goal_differences(
     return [override for override in found if not override.key.endswith(".id")]
 
 
+def _is_housing(event: EventConfig[Any]) -> bool:
+    """Return whether an earlier event is a `housing` event."""
+    return event.type == _HOUSING
+
+
+def _move_housing(config: EventHousehold, where: str) -> EventHousehold:
+    """Move housing remortgaging onto the current home and budgets onto New home."""
+    resolved = resolve_scenarios(config, where)
+    shared_homes = [event for event in config.shared_events if event.type == _HOUSING]
+    if len(shared_homes) > 1:
+        raise located_error(
+            where, "type", "only one housing event is allowed.", "shared_events", shared_homes[1].id
+        )
+    rewritten: list[dict[str, EventConfig[Any]]] = []
+    remortgages: list[RemortgageConfig | None] = []
+    homes: list[EventConfig[Any] | None] = []
+    for scenario in resolved:
+        timing = _timing(scenario.events, scenario.simulation_months, scenario.name, where)
+        found = [event for event in scenario.events if event.type == _HOUSING]
+        if len(found) > 1:
+            raise located_error(
+                where, "type", "only one housing event is allowed.", scenario.name, found[1].id
+            )
+        converted_home = None
+        remortgage = None
+        if found:
+            event = found[0]
+            done = next(item for item in timing.events if item.id == event.id)
+            _check_legacy_housing(event, done.timing.start, done.timing.end, where, scenario.name)
+            remortgage = _converted_remortgage(event, done.timing.start)
+            converted_home = _new_home(event, done.timing.start)
+        kept = {}
+        for event in scenario.events:
+            if event.type == _HOUSING:
+                continue
+            fixed = event
+            for home in found:
+                fixed = _fixed(fixed, timing, home.id, where, scenario.name)
+            kept[event.id] = fixed
+        if converted_home is not None:
+            kept[converted_home.id] = converted_home
+        rewritten.append(kept)
+        remortgages.append(remortgage)
+        homes.append(converted_home)
+
+    shared_remortgage = None
+    shared_new = None
+    if shared_homes:
+        users = [
+            i for i, home in enumerate(homes) if home is not None and home.id == shared_homes[0].id
+        ]
+        if users:
+            shared_remortgage = remortgages[users[0]]
+            shared_new = homes[users[0]]
+        else:
+            timing = _timing(
+                (*config.shared_events,), config.simulation_months, "shared_events", where
+            )
+            event = shared_homes[0]
+            done = next(item for item in timing.events if item.id == event.id)
+            _check_legacy_housing(event, done.timing.start, done.timing.end, where, "shared_events")
+            shared_remortgage = _converted_remortgage(event, done.timing.start)
+            shared_new = _new_home(event, done.timing.start)
+
+    scenarios = []
+    for scenario, events, remortgage, home in zip(
+        config.scenarios, rewritten, remortgages, homes, strict=True
+    ):
+        own = []
+        for event in scenario.events:
+            converted = events[event.id]
+            if shared_new is not None and converted.id == shared_new.id and converted == shared_new:
+                continue
+            own.append(converted)
+        if (
+            home is not None
+            and home.id not in {event.id for event in own}
+            and (shared_new is None or home != shared_new)
+        ):
+            own.append(home)
+        overrides = list(scenario.overrides)
+        if remortgage != shared_remortgage:
+            if remortgage is None:
+                overrides.append(Override("mortgage.remortgage", None))
+            elif shared_remortgage is None:
+                overrides.append(Override("mortgage.remortgage", value_to_plain(remortgage)))
+            else:
+                overrides += _field_differences(
+                    shared_remortgage, remortgage, "mortgage.remortgage"
+                )
+        remove = tuple(i for i in scenario.remove_events if i not in {e.id for e in shared_homes})
+        if shared_new is not None and home is None:
+            remove = (*remove, shared_new.id)
+        scenarios.append(
+            replace(scenario, events=tuple(own), remove_events=remove, overrides=tuple(overrides))
+        )
+
+    shared = [event for event in config.shared_events if event.type != _HOUSING]
+    if shared_new is not None:
+        shared.append(shared_new)
+        shared_events, scenarios = _settle_shared(
+            config, shared, scenarios, rewritten, resolved, where, _is_housing
+        )
+    else:
+        shared_events = tuple(shared)
+    household = replace(
+        config.household, mortgage=replace(config.household.mortgage, remortgage=shared_remortgage)
+    )
+    return replace(
+        config, household=household, shared_events=shared_events, scenarios=tuple(scenarios)
+    )
+
+
+def _check_legacy_housing(
+    event: EventConfig[Any], start: int, end: int | None, where: str, scenario: str
+) -> None:
+    """Refuse an earlier housing event the current format cannot represent."""
+    if start != 0:
+        raise located_error(where, "timing.start", "must be month 0.", scenario, event.id)
+    if end is not None:
+        raise located_error(where, "timing.end", "must be null.", scenario, event.id)
+    offsets = event.config.goal.report_offsets_months
+    if len(offsets) != 3:
+        raise located_error(
+            where,
+            "config.goal.report_offsets_months",
+            "must have three months.",
+            scenario,
+            event.id,
+        )
+    months = tuple(start + offset for offset in offsets)
+    if any(month < start for month in months) or len(set(months)) != 3:
+        raise located_error(
+            where,
+            "config.goal.report_offsets_months",
+            "must be three different months in the event.",
+            scenario,
+            event.id,
+        )
+    if months != tuple(sorted(months)):
+        raise located_error(
+            where,
+            "config.goal.report_offsets_months",
+            "must be in date order.",
+            scenario,
+            event.id,
+        )
+
+
+def _converted_remortgage(event: EventConfig[Any], start: int) -> RemortgageConfig:
+    """Return the current home's remortgage settings for an earlier housing event."""
+    remortgage = event.config.remortgage
+    return RemortgageConfig(
+        start + remortgage.offset_months,
+        remortgage.ltv_pot_monthly_gbp,
+        remortgage.target_ltv,
+        remortgage.interval_months,
+        remortgage.ltv_mode,
+        remortgage.lump_trigger_gbp,
+    )
+
+
+def _new_home(event: EventConfig[Any], start: int) -> EventConfig[Any]:
+    """Return the New home event for an earlier housing event."""
+    goal = event.config.goal
+    months = tuple(start + offset for offset in goal.report_offsets_months)
+    return EventConfig(
+        event.id,
+        _NEW_HOME,
+        event.name,
+        Timing(months[-1], None),
+        NewHomeConfig(
+            goal.contingency_gbp,
+            goal.max_monthly_mortgage_gbp,
+            goal.mortgage_term_months,
+            goal.move_fees_gbp,
+            months[:-1],
+        ),
+    )
+
+
 def _move_country(config: EventHousehold, where: str) -> EventHousehold:
     """Replace the `country` events with the household's country."""
     countries: list[str] = []
@@ -825,7 +1046,15 @@ def _resolve(events: tuple[EventConfig[Any], ...], horizon: int, name: str) -> R
         events,
         horizon,
         name,
-        lambda e: {} if e.type in (_COUNTRY, _GOAL) else REGISTRY.get(e.type).milestones(e),
+        lambda e: (
+            {}
+            if e.type in (_COUNTRY, _GOAL)
+            else (
+                {"remortgage": e.config.remortgage.offset_months}
+                if e.type == _HOUSING
+                else REGISTRY.get(e.type).milestones(e)
+            )
+        ),
     )
 
 

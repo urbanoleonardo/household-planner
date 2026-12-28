@@ -76,7 +76,7 @@ def test_shared_setup_shows_sections(config: ConfigSet) -> None:
         ):
             await user.should_see(name)
         await user.should_see(ESTATE_NOTE)
-        await user.should_see("Jan 2030")
+        await user.should_see("Jan 2031")
         await user.should_not_see(marker="members.0.id")
         await user.should_see("CPI inflation, year 4 on")
 

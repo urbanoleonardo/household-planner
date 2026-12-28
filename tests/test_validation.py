@@ -121,9 +121,7 @@ def test_invalid_household_values_are_rejected(section: str, key: str, value: An
         ("primary_job", "employee_pension_pct", 1.5),
         ("primary_job", "rsu_vest_years", 0),
         ("child_1", "savings_monthly_gbp", -10.0),
-        ("home", "remortgage.interval_months", 0),
-        ("home", "remortgage.target_ltv", 1.2),
-        ("home", "goal.mortgage_term_months", 0),
+        ("home", "mortgage_term_months", 0),
     ],
 )
 def test_primitives_reject_invalid_values(event_id: str, path: str, value: Any) -> None:

@@ -73,7 +73,7 @@ def test_moving_the_start_moves_every_date() -> None:
         assert _find(user, "simulation_months").value == "2040-12"
         after = _find(user, "rpi_reform_month_offset").value
         assert after == f"{int(before[:4]) + 1}{before[4:]}"
-        await user.should_see("Jan 2031 onwards")
+        await user.should_see("Jan 2040 onwards")
         _set(user, "current-month", True)
         assert shell.state.config.household.start_month == CURRENT_MONTH
         assert shell.state.period == SimulationPeriod(NOW, 120)

@@ -29,7 +29,7 @@ _AXIS_LABELS = 5
 ICONS = {
     "job": "work",
     "child": "child_care",
-    "housing": "home",
+    "new_home": "home",
 }
 """The icon of each event type."""
 
@@ -141,12 +141,11 @@ def summary(
                 _money(c.childcare_late_monthly_gbp),
             )
             return f"Childcare {early} to {late}/mo"
-        case "housing":
-            r = c.remortgage
-            when = f"after {r.offset_months} months"
-            if calendar is not None:
-                when = f"in {month_label(calendar.month_at(event.timing.milestones['remortgage']))}"
-            return f"Remortgage {when} · target loan-to-value {r.target_ltv:.2%}"
+        case "new_home":
+            return (
+                f"Budget up to {_money(c.max_monthly_mortgage_gbp)}/mo"
+                f" · {c.mortgage_term_months} months"
+            )
         case _:
             return readable(event.type)
 

@@ -1,17 +1,24 @@
-"""The `housing` life-event primitive."""
+"""The current home's remortgaging and the `new_home` budget primitive."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
-from household_planner.config import NON_NEGATIVE, POSITIVE, SHARE, check_event_values
+from household_planner.config import (
+    NON_NEGATIVE,
+    POSITIVE,
+    RemortgageConfig,
+    StartingHousehold,
+    check_event_values,
+)
 from household_planner.events.base import (
     Claim,
     EventConfig,
+    Month,
     MonthContext,
     Phase,
     ResolvedEvent,
@@ -33,39 +40,7 @@ if TYPE_CHECKING:
 
 HOUSE_REPORTS = ("home_budget_1", "home_budget_2", "home_budget_3")
 """Result fields for the house budgets, in report order."""
-LTV_MODES = ("lump_always", "lump_if_under_trigger")
 LTV_POT = "ltv_pot"
-
-
-@dataclass(frozen=True)
-class RemortgageConfig:
-    """How the existing mortgage is refinanced."""
-
-    offset_months: int
-    ltv_pot_monthly_gbp: float
-    target_ltv: float
-    interval_months: int
-    ltv_mode: str
-    lump_trigger_gbp: float
-
-
-@dataclass(frozen=True)
-class HousingGoalConfig:
-    """Inputs for the budget of a future home purchase."""
-
-    contingency_gbp: float
-    max_monthly_mortgage_gbp: float
-    mortgage_term_months: int
-    move_fees_gbp: float
-    report_offsets_months: tuple[int, ...]
-
-
-@dataclass(frozen=True)
-class HousingConfig:
-    """Settings of a `housing` event."""
-
-    remortgage: RemortgageConfig
-    goal: HousingGoalConfig
 
 
 def _median(values: np.ndarray) -> float:
@@ -73,28 +48,45 @@ def _median(values: np.ndarray) -> float:
     return float(np.percentile(values, 50))
 
 
-class HousingInstance:
-    """A `housing` event bound to a run."""
+@dataclass(frozen=True)
+class NewHomeConfig:
+    """Inputs for a planned new home and its budget checks.
 
-    def __init__(self, event: ResolvedEvent[HousingConfig], run: RunState) -> None:
+    The budget is checked at the event's start and at each earlier check. Those earlier
+    months may fall before the event starts. Checks map in date order onto `HOUSE_REPORTS`.
+    """
+
+    contingency_gbp: float
+    max_monthly_mortgage_gbp: float
+    mortgage_term_months: int
+    move_fees_gbp: float
+    earlier_checks: tuple[Month, ...]
+
+
+def budget_months(event: ResolvedEvent[NewHomeConfig], scenario: ScenarioView) -> tuple[int, ...]:
+    """Return the new home's budget-check months in date order."""
+    months = [event.timing.start]
+    for i, value in enumerate(event.config.earlier_checks):
+        months.append(scenario.resolve_month(value, event.id, f"config.earlier_checks[{i}]"))
+    return tuple(sorted(months))
+
+
+class HomeInstance:
+    """Remortgaging of the current home, bound to a run."""
+
+    def __init__(self, remortgage: RemortgageConfig, run: RunState) -> None:
         self._run = run
         self._state = run.household
-        self._remortgage = event.config.remortgage
-        self._goal = event.config.goal
+        self._remortgage = remortgage
         self._fitted_prices = HOUSE_PRICES in run.macro.processes
-        start = event.timing.start
-        self._first = start + self._remortgage.offset_months
-        self._report_months = tuple(start + offset for offset in self._goal.report_offsets_months)
-        self._reserve = run.emergency.later_target_gbp + self._goal.contingency_gbp
+        self._first = remortgage.fixed_until
         self._pot = self._state.declare_account(
             LTV_POT, Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE, before=ISA
         )
         self._supplied = run.macro.supplied_paths
         if self._supplied is not None:
-            months = [
-                m for m in range(self._first, self._supplied.months) if event.timing.is_active(m)
-            ]
-            interval = self._remortgage.interval_months
+            months = list(range(self._first, self._supplied.months))
+            interval = remortgage.interval_months
             self._supplied.require(
                 MORTGAGE_RATE, [m for m in months if (m - self._first) % interval == 0]
             )
@@ -103,8 +95,12 @@ class HousingInstance:
                 [m for m in months if m > self._first and (m - self._first) % 12 == 0],
             )
 
+    def phases(self) -> tuple[Phase, ...]:
+        """Return the phases remortgaging uses."""
+        return (Phase.HOME_VALUE, Phase.FINANCING, Phase.SAVING)
+
     def step(self, phase: Phase, month: MonthContext) -> None:
-        """Update the home value, refinance, save into the LTV pot, or report the budget."""
+        """Update the home value, refinance, or save into the LTV pot."""
         state: MonthState = month.state
         m = month.month
         if phase is Phase.HOME_VALUE:
@@ -113,14 +109,8 @@ class HousingInstance:
         elif phase is Phase.FINANCING:
             if m >= self._first and (m - self._first) % self._remortgage.interval_months == 0:
                 self._refinance(m, state.ledger)
-        elif phase is Phase.SAVING:
-            if m < self._first:
-                state.ledger.add_transfer(LTV_POT, self._remortgage.ltv_pot_monthly_gbp)
-        elif phase is Phase.REPORT and m in self._report_months:
-            budget = self._budget(state.inflation.cumulative)
-            for name, report_month in zip(HOUSE_REPORTS, self._report_months, strict=True):
-                if report_month == m:
-                    state.ledger.reports[name] = budget
+        elif phase is Phase.SAVING and m < self._first:
+            state.ledger.add_transfer(LTV_POT, self._remortgage.ltv_pot_monthly_gbp)
 
     def _update_home_value(self, month: int) -> None:
         """Value the home at the first remortgage and grow it each year after."""
@@ -204,6 +194,39 @@ class HousingInstance:
             paths.observe(MORTGAGE_RATE, r_base, clipped=u_rate != position)
         return np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
 
+
+def bind_home(household: StartingHousehold, run: Any) -> HomeInstance | None:
+    """Bind remortgaging of the current home, or `None` when it does not remortgage."""
+    remortgage = household.mortgage.remortgage
+    if remortgage is None:
+        return None
+    return HomeInstance(remortgage, run)
+
+
+class NewHomeInstance:
+    """A `new_home` event bound to a run."""
+
+    def __init__(self, event: ResolvedEvent[NewHomeConfig], run: RunContext) -> None:
+        self._run = run.state
+        self._state = run.state.household
+        self._goal = event.config
+        self._months = budget_months(event, run.scenario)
+        self._reserve = run.state.emergency.later_target_gbp + self._goal.contingency_gbp
+
+    def outside(self, month: int) -> bool:
+        """Return whether a budget check falls in `month`."""
+        return month in self._months
+
+    def step(self, phase: Phase, month: MonthContext) -> None:
+        """Report the house budget on each check month."""
+        if phase is not Phase.REPORT or month.month not in self._months:
+            return
+        state: MonthState = month.state
+        budget = self._budget(state.inflation.cumulative)
+        for name, report_month in zip(HOUSE_REPORTS, self._months, strict=False):
+            if report_month == month.month:
+                state.ledger.reports[name] = budget
+
     def _budget(self, cpi_cum: np.ndarray) -> float:
         """Return the median budget for a future home."""
         goal = self._goal
@@ -221,47 +244,29 @@ class HousingInstance:
         )
 
 
-class HousingPrimitive:
-    """Remortgaging of the existing loan and the budget for a future home."""
+class NewHomePrimitive:
+    """The budget for a planned new home."""
 
-    type: ClassVar[str] = "housing"
-    config_type: ClassVar[type] = HousingConfig
-    phases: ClassVar[tuple[Phase, ...]] = (
-        Phase.HOME_VALUE,
-        Phase.FINANCING,
-        Phase.SAVING,
-        Phase.REPORT,
-    )
+    type: ClassVar[str] = "new_home"
+    config_type: ClassVar[type] = NewHomeConfig
+    phases: ClassVar[tuple[Phase, ...]] = (Phase.REPORT,)
 
-    def milestones(self, event: EventConfig[HousingConfig]) -> Mapping[str, int]:
-        """Return the first remortgage milestone."""
-        return {"remortgage": event.config.remortgage.offset_months}
+    def milestones(self, event: EventConfig[NewHomeConfig]) -> Mapping[str, int]:
+        """Return no extra milestones."""
+        return {}
 
-    def claims(self, event: EventConfig[HousingConfig]) -> tuple[Claim, ...]:
-        """Hold the household's housing."""
+    def claims(self, event: EventConfig[NewHomeConfig]) -> tuple[Claim, ...]:
+        """Hold the household's planned move."""
         return (Claim("housing"),)
 
-    def validate(self, event: ResolvedEvent[HousingConfig], scenario: ScenarioView) -> None:
-        """Check that there is one housing event and that its months fall within it."""
+    def validate(self, event: ResolvedEvent[NewHomeConfig], scenario: ScenarioView) -> None:
+        """Check that there is one new home and that its checks fall before it starts."""
         others = [e.id for e in scenario.events if e.type == self.type and e.id != event.id]
         if others:
             raise scenario.error(
-                event.id, "type", f"only one housing event is allowed; '{others[0]}' also exists."
+                event.id, "type", f"only one new home event is allowed; '{others[0]}' also exists."
             )
-        remortgage, goal = event.config.remortgage, event.config.goal
-        check_event_values(
-            remortgage,
-            {
-                "offset_months": NON_NEGATIVE,
-                "ltv_pot_monthly_gbp": NON_NEGATIVE,
-                "target_ltv": SHARE,
-                "interval_months": POSITIVE,
-                "lump_trigger_gbp": NON_NEGATIVE,
-            },
-            scenario.name,
-            event.id,
-            "config.remortgage",
-        )
+        goal = event.config
         check_event_values(
             goal,
             {
@@ -272,28 +277,23 @@ class HousingPrimitive:
             },
             scenario.name,
             event.id,
-            "config.goal",
+            "config",
         )
-        if remortgage.ltv_mode not in LTV_MODES:
-            raise scenario.error(
-                event.id,
-                "config.remortgage.ltv_mode",
-                "must be lump_always or lump_if_under_trigger.",
-            )
-        if len(goal.report_offsets_months) != len(HOUSE_REPORTS):
-            raise scenario.error(
-                event.id, "config.goal.report_offsets_months", "must have three months."
-            )
-        checks = [("config.remortgage.offset_months", remortgage.offset_months, "the remortgage")]
-        checks += [
-            ("config.goal.report_offsets_months", offset, "house budget report months")
-            for offset in goal.report_offsets_months
-        ]
-        for key, offset, what in checks:
-            month = event.timing.start + offset
-            if not event.timing.is_active(month):
-                raise scenario.error(event.id, key, f"{what} must fall within the event.")
+        if len(goal.earlier_checks) > 2:
+            raise scenario.error(event.id, "config.earlier_checks", "must have at most two months.")
+        months = []
+        for i, value in enumerate(goal.earlier_checks):
+            month = scenario.resolve_month(value, event.id, f"config.earlier_checks[{i}]")
+            if month < 0 or month >= event.timing.start:
+                raise scenario.error(
+                    event.id,
+                    f"config.earlier_checks[{i}]",
+                    "must fall before the new home starts.",
+                )
+            months.append(month)
+        if len(set(months)) != len(months):
+            raise scenario.error(event.id, "config.earlier_checks", "must be unique.")
 
-    def bind(self, event: ResolvedEvent[HousingConfig], run: RunContext) -> HousingInstance:
-        """Declare the LTV pot."""
-        return HousingInstance(event, run.state)
+    def bind(self, event: ResolvedEvent[NewHomeConfig], run: RunContext) -> NewHomeInstance:
+        """Bind the budget checks."""
+        return NewHomeInstance(event, run)

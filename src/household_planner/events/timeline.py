@@ -167,8 +167,13 @@ class Timeline:
                 )
             )
         if household is not None:
+            from household_planner.events.housing import bind_home
             from household_planner.spending import bind_goals
 
+            home = bind_home(household, run.state)
+            if home is not None:
+                timing = ResolvedTiming(0, None, {"start": 0})
+                slots.append((0, 0, -1.0, timing, "home", home))
             goals = bind_goals(household, run.state.household, run.state.draws)
             for j, goal in enumerate(goals):
                 timing = ResolvedTiming(goal.start(), goal.end(), {"start": goal.start()})
@@ -190,7 +195,11 @@ class Timeline:
                 self._phases[phase].append((timing, instance))
 
     def step(self, phase: Phase, month: MonthContext) -> None:
-        """Call every active instance registered for `phase`."""
+        """Call every active instance registered for `phase`.
+
+        A new home also reports its budget on earlier check months, which fall before it starts.
+        """
         for timing, instance in self._phases[phase]:
-            if timing.is_active(month.month):
+            extra = getattr(instance, "outside", None)
+            if timing.is_active(month.month) or (extra is not None and extra(month.month)):
                 instance.step(phase, month)

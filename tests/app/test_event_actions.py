@@ -94,17 +94,17 @@ def test_new_events_fall_back_to_the_example_with_mapped_people() -> None:
     child = events.new_event(household, None, "child")
     assert [leave.member for leave in child.config.parental_leave] == ["person_0"]
     assert child.config.income_caps == ()
-    for kind in ("child", "housing"):
+    for kind in ("child", "new_home"):
         household = events.add_event(household, None, events.new_event(household, None, kind))
     assert check(replace(CONFIG, household=household), [FIRST]) == []
 
 
 def test_housing_is_offered_once() -> None:
     """Check that housing is unavailable once the scenario has one."""
-    assert events.unavailable(HOUSEHOLD, FIRST, "housing")
-    assert events.unavailable(HOUSEHOLD, None, "housing")
+    assert events.unavailable(HOUSEHOLD, FIRST, "new_home")
+    assert events.unavailable(HOUSEHOLD, None, "new_home")
     assert events.unavailable(HOUSEHOLD, FIRST, "job") is None
-    assert events.unavailable(_empty().household, FIRST, "housing") is None
+    assert events.unavailable(_empty().household, FIRST, "new_home") is None
 
 
 def test_removing_events_finds_links_and_clears_changes() -> None:
@@ -133,7 +133,7 @@ def test_add_event_opens_the_editor() -> None:
     async def visit(user: User, shell: Shell) -> None:
         user.find(marker="add-event").click()
         await user.should_see("Add a life event")
-        housing = next(iter(user.find(marker="add:housing").elements))
+        housing = next(iter(user.find(marker="add:new_home").elements))
         assert "disabled" in housing.props
         user.find(marker="add:child").click()
         await user.should_see("New child")

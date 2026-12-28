@@ -68,7 +68,33 @@ def _earlier() -> dict[str, Any]:
             )
     items = raw["spending"].pop("items")
     pots = raw.pop("savings_pots")
-    home = next(i for i, event in enumerate(raw["shared_events"]) if event["type"] == "housing")
+    remortgage = raw["mortgage"].pop("remortgage")
+    home = next(i for i, event in enumerate(raw["shared_events"]) if event["type"] == "new_home")
+    planned = raw["shared_events"][home]
+    checks = (*planned["config"]["earlier_checks"], planned["timing"]["start"])
+    raw["shared_events"][home] = {
+        "id": planned["id"],
+        "type": "housing",
+        "name": planned["name"],
+        "timing": {"start": 0, "end": None},
+        "config": {
+            "remortgage": {
+                "offset_months": remortgage["fixed_until"],
+                "ltv_pot_monthly_gbp": remortgage["ltv_pot_monthly_gbp"],
+                "target_ltv": remortgage["target_ltv"],
+                "interval_months": remortgage["interval_months"],
+                "ltv_mode": remortgage["ltv_mode"],
+                "lump_trigger_gbp": remortgage["lump_trigger_gbp"],
+            },
+            "goal": {
+                "contingency_gbp": planned["config"]["contingency_gbp"],
+                "max_monthly_mortgage_gbp": planned["config"]["max_monthly_mortgage_gbp"],
+                "mortgage_term_months": planned["config"]["mortgage_term_months"],
+                "move_fees_gbp": planned["config"]["move_fees_gbp"],
+                "report_offsets_months": list(checks),
+            },
+        },
+    }
     goals = [
         {
             "id": item["id"],
@@ -210,13 +236,12 @@ def test_references_to_the_country_event_keep_their_month() -> None:
     _shared(raw, "child_1")["timing"] = {"start": _ref("start", 2), "end": _ref("end", -100)}
     job = raw["scenarios"][0]["events"][0]
     job["config"]["income_cap"]["end"] = _ref("start", 30)
-    _shared(raw, "home")["timing"]["end"] = _ref("end", event="child_1")
 
     migrated = migrate_household(raw)
 
     assert _shared(migrated, "child_1")["timing"] == {"start": 2, "end": 20}
     assert _shared(migrated, "child_1")["config"]["income_caps"][0]["end"] == 30
-    assert _shared(migrated, "home")["timing"]["end"] == _ref("end", event="child_1")
+    assert _shared(migrated, "home")["timing"] == {"start": 108, "end": None}
 
 
 def test_shared_reference_that_differs_by_scenario_is_copied() -> None:
@@ -255,7 +280,6 @@ def test_country_event_replacing_a_shared_event_leaves_it_out() -> None:
 def test_unused_shared_event_keeps_its_resolved_month() -> None:
     """Check that a shared event no scenario uses can be restored after conversion."""
     raw = _earlier()
-    _shared(raw, "home")["timing"]["start"] = _ref("start", 2)
     for scenario in raw["scenarios"]:
         scenario["remove_events"] = ["home"]
 
@@ -264,7 +288,7 @@ def test_unused_shared_event_keeps_its_resolved_month() -> None:
     restored, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
 
     home = next(event for event in restored.view(120).events if event.id == "home")
-    assert home.timing.start == 2
+    assert home.timing.start == 108
 
 
 @pytest.mark.parametrize(
@@ -434,14 +458,13 @@ def test_references_to_a_moved_job_keep_their_month() -> None:
     raw = _earlier()
     _shared(raw, "partner_job")["timing"]["end"] = 100
     _shared(raw, "child_1")["timing"]["start"] = _ref("start", 3, "partner_job")
-    _shared(raw, "home")["timing"]["end"] = _ref("end", -10, "partner_job")
     for scenario in raw["scenarios"]:
         scenario["remove_events"] = ["home"]
 
     migrated = migrate_household(raw)
 
     assert _shared(migrated, "child_1")["timing"]["start"] == 3
-    assert _shared(migrated, "home")["timing"]["end"] == 90
+    assert _shared(migrated, "home")["timing"]["end"] is None
 
 
 def test_unconvertible_jobs_are_refused() -> None:
@@ -463,7 +486,8 @@ def test_unconvertible_jobs_are_refused() -> None:
     scenario["events"].append(home)
     with pytest.raises(ConfigError) as caught:
         migrate_household(raw)
-    assert (caught.value.scenario, caught.value.event_id) == (scenario["name"], "partner_job")
+    assert (caught.value.scenario, caught.value.event_id) == (scenario["name"], "home")
+    assert caught.value.key == "timing.start"
 
 
 @pytest.mark.parametrize("replaced", [False, True])
@@ -660,3 +684,50 @@ def test_outflow_target_is_refused(where: str) -> None:
         "config.target_gbp",
     )
     assert "must be 0 for an outflow" in str(error)
+
+
+@pytest.mark.parametrize(
+    ("change", "key"),
+    [
+        (lambda home: home["timing"].update(start=6), "timing.start"),
+        (lambda home: home["timing"].update(end=120), "timing.end"),
+    ],
+)
+def test_unconvertible_housing_is_refused(change: Any, key: str) -> None:
+    """Check that a later or ended housing event is refused and named."""
+    raw = _earlier()
+    home = next(event for event in raw["shared_events"] if event["id"] == "home")
+    change(home)
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert error.event_id == "home" and error.key == key
+
+
+@pytest.mark.parametrize("where", ["shared", "replacement"])
+def test_unsorted_housing_reports_are_refused(where: str) -> None:
+    """Check that housing report months out of date order are refused and named."""
+    raw = _earlier()
+    home = next(event for event in raw["shared_events"] if event["id"] == "home")
+    offsets = [108, 72, 84]
+    if where == "shared":
+        home["config"]["goal"]["report_offsets_months"] = offsets
+        scenario = raw["scenarios"][0]["name"]
+    else:
+        changed = copy.deepcopy(home)
+        changed["config"]["goal"]["report_offsets_months"] = offsets
+        raw["scenarios"][0]["events"].append(changed)
+        scenario = raw["scenarios"][0]["name"]
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert (error.scenario, error.event_id, error.key) == (
+        scenario,
+        "home",
+        "config.goal.report_offsets_months",
+    )
+    assert "must be in date order" in str(error)

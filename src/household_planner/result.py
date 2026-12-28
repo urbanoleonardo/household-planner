@@ -143,7 +143,8 @@ class SimulationResult:
     """Summary outputs for one scenario.
 
     Money outputs are whole pounds, and percentages are on a 0 to 100 scale. `OUTPUT_BASIS`
-    labels each output. Housing outputs are `None` when a scenario has no housing event.
+    labels each output. Remortgage outputs are `None` when the current home does not
+    remortgage, and house budgets are `None` when a scenario has no New home event.
     `monthly` holds the monthly metrics by name when the run asked for them.
     `per_path` holds each future's final results when the run asked for them.
     `market_paths` holds the simulated market drivers by name when the run asked for them.

@@ -7,7 +7,7 @@ from typing import Any
 
 from household_planner.events.base import Primitive
 from household_planner.events.child import ChildPrimitive
-from household_planner.events.housing import HousingPrimitive
+from household_planner.events.housing import NewHomePrimitive
 from household_planner.events.job import JobPrimitive
 
 
@@ -51,7 +51,7 @@ class PrimitiveRegistry:
 REGISTRY = PrimitiveRegistry(
     [
         ChildPrimitive(),
-        HousingPrimitive(),
+        NewHomePrimitive(),
         JobPrimitive(),
     ]
 )
