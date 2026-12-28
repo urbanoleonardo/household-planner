@@ -14,7 +14,12 @@ from nicegui.testing.user_simulation import user_simulation
 from app.inputs.fields import FIELDS, Kind, field_def, readable
 from app.inputs.form import Form
 from household_planner.calendar import Calendar, CalendarMonth
-from household_planner.config import DEFAULT_CONFIG_FOLDER, GrowthSetting, load_market_priors
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    PROPERTY_TYPES,
+    GrowthSetting,
+    load_market_priors,
+)
 from household_planner.events.scenario import load_scenarios
 
 SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
@@ -192,3 +197,22 @@ def test_growth_settings_render_only_when_set() -> None:
 
     _form(HOUSEHOLD.spending, unset)
     _form(replace(HOUSEHOLD.spending, living_growth=GrowthSetting("linked", 0.01)), present)
+
+
+def test_house_price_settings_render_only_when_set() -> None:
+    """Check that the area and property type appear only when a config sets them."""
+
+    def unset(user: Any, form: Any) -> None:
+        assert ("area",) not in form._controls and ("property_type",) not in form._controls
+
+    def present(user: Any, form: Any) -> None:
+        assert form.problems == {}
+        assert user.find("House price area code")
+        _widget(user, "area").set_value("X00000002")
+        kind = _widget(user, "property_type")
+        assert tuple(kind.options) == PROPERTY_TYPES
+        kind.set_value("terraced")
+        assert (form.value.area, form.value.property_type) == ("X00000002", "terraced")
+
+    _form(HOUSEHOLD.mortgage, unset)
+    _form(replace(HOUSEHOLD.mortgage, area="X00000001", property_type="flat"), present)

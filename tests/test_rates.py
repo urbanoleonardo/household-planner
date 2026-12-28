@@ -17,6 +17,12 @@ from household_planner.draws import DrawSource
 from household_planner.engine import run_10y_sim
 from household_planner.events.scenario import load_scenarios
 from household_planner.fits import DataSource, FitError, SavedFit
+from household_planner.house_prices import (
+    DEFAULT_AREA,
+    DEFAULT_PROPERTY_TYPE,
+    HOUSE_PRICES,
+    driver_id,
+)
 from household_planner.macro import Macro
 from household_planner.rates import (
     BANK_RATE,
@@ -249,6 +255,9 @@ def _record_engine(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 "month": month,
                 "cash": cash_rate,
                 "loan": loan.rate,
+                "home": np.copy(state.home_value),
+                "cpi": args[0],
+                "macro": macro_run,
                 "rates": rates,
                 "savings": None if rates is None else rates.savings_monthly,
                 "expected": None
@@ -279,6 +288,25 @@ def test_engine_uses_fitted_mortgage_and_savings_rates(monkeypatch: pytest.Monke
     assert all(row["rates"] is None for row in seen)
     assert all(row["cash"] == macro.cash_isa_monthly_rate(PRIORS) for row in seen)
     assert fitted != fixed
+
+
+def test_engine_runs_house_prices_and_interest_rates_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Check that a remortgage prices the fitted rate on the fitted home value."""
+    driver = driver_id(DEFAULT_AREA, DEFAULT_PROPERTY_TYPE)
+    prices = dataclasses.replace(_fit(driver, 0.05), initial_state={"real_growth": 0.0})
+    seen = _record_engine(monkeypatch)
+    run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=25, fits=_fits(prices))
+
+    assert set(seen[0]["macro"].processes) == {HOUSE_PRICES, InterestRatesProcess.name}
+    start = SCENARIO.household.mortgage.purchase_price_gbp
+    for month in (0, 24):
+        row = seen[month]
+        expected = start * row["cpi"] * 1.05 ** ((month + 1) / 12)
+        np.testing.assert_allclose(row["home"], expected)
+        np.testing.assert_array_equal(row["cash"], row["savings"])
+    np.testing.assert_allclose(seen[24]["loan"], seen[24]["expected"])
 
 
 def test_engine_handles_interest_free_mortgages() -> None:

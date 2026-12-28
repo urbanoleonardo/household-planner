@@ -77,6 +77,17 @@ Yearly Bank Rate, mortgage rates, and savings rate from saved fits, as described
 - **Inputs:** the four interest rate fits, the draw source, and each month's simulated CPI.
 - **Outputs:** Bank Rate, the mortgage rate for a loan's LTV, and the savings rate for each path.
 
+### `src/household_planner/house_prices.py`
+
+House price growth from saved fits. With a `house_prices.<area>.<property_type>` fit,
+`HousePriceProcess` runs the yearly real growth described in `docs/modeling/house-prices.md`,
+and the engine applies it to the home value every month.
+
+- **Owner:** C9 Market and inflation dynamics.
+- **Inputs:** saved house price fits, the draw source, the home's area and property type, and
+  monthly inflation.
+- **Outputs:** yearly real and monthly nominal house price growth for each path.
+
 ### `src/household_planner/spending.py`
 
 Baseline spending: fixed bills, the estate charge, living costs, discretionary spending, and

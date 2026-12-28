@@ -12,6 +12,7 @@ from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
 from household_planner.config import MarketPriors
 from household_planner.draws import DrawSource
 from household_planner.fits import FitError, SavedFit
+from household_planner.house_prices import HousePriceProcess
 from household_planner.rates import InterestRatesProcess
 
 Fits = Mapping[str, SavedFit]
@@ -175,7 +176,19 @@ class InflationProcess:
 
 
 # Processes that saved fits can drive. Each names the drivers it needs.
-FITTED_PROCESSES: tuple[type[Any], ...] = (InflationProcess, InterestRatesProcess)
+FITTED_PROCESSES: tuple[type[Any], ...] = (
+    InflationProcess,
+    HousePriceProcess,
+    InterestRatesProcess,
+)
+
+
+def _drivers(process: type[Any], fits: Fits) -> tuple[str, ...]:
+    """Return a process's drivers, or the given fits of a family named by `driver_prefix`."""
+    prefix = getattr(process, "driver_prefix", None)
+    if prefix is None:
+        return process.drivers
+    return tuple(driver for driver in fits if driver.startswith(prefix)) or process.drivers
 
 
 def build_processes(fits: Fits, draws: DrawSource, calendar: Calendar | None) -> dict[str, Any]:
@@ -192,16 +205,17 @@ def build_processes(fits: Fits, draws: DrawSource, calendar: Calendar | None) ->
     for driver, fit in fits.items():
         if fit.driver != driver:
             raise FitError(f"fit '{driver}' describes driver '{fit.driver}'.")
-    known = {driver for process in FITTED_PROCESSES for driver in process.drivers}
+    known = {driver for process in FITTED_PROCESSES for driver in _drivers(process, fits)}
     unknown = sorted(set(fits) - known)
     if unknown:
         raise FitError(f"No process uses the saved fits for {', '.join(unknown)}.")
     processes = {}
     for process in FITTED_PROCESSES:
-        present = [driver for driver in process.drivers if driver in fits]
+        drivers = _drivers(process, fits)
+        present = [driver for driver in drivers if driver in fits]
         if not present:
             continue
-        missing = [driver for driver in process.drivers if driver not in fits]
+        missing = [driver for driver in drivers if driver not in fits]
         if missing:
             raise FitError(f"The {process.name} process also needs {', '.join(missing)}.")
         processes[process.name] = process(fits, draws, calendar)
