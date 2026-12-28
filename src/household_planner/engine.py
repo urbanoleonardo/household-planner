@@ -24,6 +24,7 @@ from household_planner.house_prices import home_growth
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
 from household_planner.macro import Fits, Inflation, Macro, cash_isa_monthly_rate
+from household_planner.market_paths import MarketPathRecorder, MarketPathsMode
 from household_planner.monthly import MonthlyRecorder
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
@@ -93,6 +94,7 @@ def run_10y_sim(
     monthly: bool = False,
     per_path: bool = False,
     fits: Fits | None = None,
+    market_paths: MarketPathsMode | str | None = None,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
 
@@ -107,6 +109,8 @@ def run_10y_sim(
         monthly: Whether to also return the monthly wealth, flow, home, and risk metrics.
         per_path: Whether to also return each future's final results.
         fits: Saved fits by economic driver. Without them the fixed assumptions apply.
+        market_paths: Whether to also return the market drivers of each month: `paths` for
+            every future's values or `percentiles` for their 10th, 50th, and 90th percentiles.
 
     Returns:
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
@@ -153,6 +157,9 @@ def run_10y_sim(
     run = RunState(state, draws, priors, macro, None, emergency)
     timeline = Timeline(RunContext(view, n_paths, run), REGISTRY)
     recorder = MonthlyRecorder() if monthly else None
+    market = None
+    if market_paths is not None:
+        market = MarketPathRecorder(market_paths, macro, priors, draws, household, n_paths, months)
 
     for m in range(months):
         draws.set_month(m)
@@ -196,6 +203,8 @@ def run_10y_sim(
         run.reports.update(ledger.reports)
         if recorder is not None:
             recorder.record(state, cpi_cum, ledger)
+        if market is not None:
+            market.record(inflation)
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
@@ -212,4 +221,5 @@ def run_10y_sim(
         **_housing_outputs(run.reports),
         monthly=None if recorder is None else recorder.metrics(),
         per_path=per_path_results(state, cpi_cum, seed, months) if per_path else None,
+        market_paths=None if market is None else market.outputs(),
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -15,6 +15,9 @@ from household_planner.fits import FitError, SavedFit
 from household_planner.house_prices import HousePriceProcess
 from household_planner.investments import InvestmentProcess
 from household_planner.rates import InterestRatesProcess
+
+if TYPE_CHECKING:
+    from household_planner.market_paths import MarketPathRecorder
 
 Fits = Mapping[str, SavedFit]
 
@@ -255,6 +258,7 @@ class Macro:
         self.interest_rates: InterestRatesProcess | None = self.processes.get(
             InterestRatesProcess.name
         )
+        self.market_paths: MarketPathRecorder | None = None
 
     def inflation(self, month: int) -> Inflation:
         """Draw this month's CPI, add it to the cumulative index, and update fitted rates."""
@@ -277,7 +281,11 @@ class Macro:
         z_cpi = corr * self.shared_shock + np.sqrt(1.0 - corr**2) * self._draws.normal(
             "macro.cpi", 0.0, 1.0
         )
-        return np.clip(priors.cpi_path[year] + priors.cpi_std * z_cpi, *priors.cpi_bounds)
+        raw = priors.cpi_path[year] + priors.cpi_std * z_cpi
+        cpi = np.clip(raw, *priors.cpi_bounds)
+        if self.market_paths is not None:
+            self.market_paths.observe(CPI, cpi, clipped=cpi != raw)
+        return cpi
 
     def isa_return(self) -> np.ndarray:
         """Return this month's ISA return, from saved investment fits when present."""

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Any
 
 import numpy as np
 
@@ -70,6 +71,74 @@ class PerPathResults:
         )
 
 
+class MarketUnit(StrEnum):
+    """The unit of a market driver's values.
+
+    Rates are decimals, so 0.03 means 3%. `GBP_PER_USD` is pounds per US dollar.
+    """
+
+    ANNUAL_RATE = "annual_rate"
+    MONTHLY_RATE = "monthly_rate"
+    GBP_PER_USD = "gbp_per_usd"
+
+
+def _same_fields(a: Any, b: object) -> bool:
+    """Compare two dataclass instances field by field, treating NaN as equal to NaN."""
+    if type(a) is not type(b):
+        return NotImplemented
+    for f in fields(a):
+        x, y = getattr(a, f.name), getattr(b, f.name)
+        if isinstance(x, np.ndarray | float) or isinstance(y, np.ndarray | float):
+            if x is None or y is None or not np.array_equal(x, y, equal_nan=True):
+                return False
+        elif x != y:
+            return False
+    return True
+
+
+@dataclass(frozen=True, eq=False)
+class MarketPath:
+    """One market driver's value for each simulated future in each month.
+
+    Attributes:
+        driver: The driver's name.
+        unit: The unit of the values.
+        values: Array of shape (months, futures). NaN marks a month without a value.
+        clipped_share: Share of the recorded draws cut off by a bound, from 0 to 1. `None`
+            when the driver has no bound, and NaN when it had no draws.
+    """
+
+    driver: str
+    unit: MarketUnit
+    values: np.ndarray
+    clipped_share: float | None = None
+
+    def __eq__(self, other: object) -> bool:
+        return _same_fields(self, other)
+
+
+@dataclass(frozen=True, eq=False)
+class MarketPercentiles:
+    """The 10th, 50th, and 90th percentiles of one market driver in each month.
+
+    Each percentile array holds one value per month. NaN marks a month without a value.
+    `clipped_share` is as in `MarketPath`.
+    """
+
+    driver: str
+    unit: MarketUnit
+    p10: np.ndarray
+    p50: np.ndarray
+    p90: np.ndarray
+    clipped_share: float | None = None
+
+    def __eq__(self, other: object) -> bool:
+        return _same_fields(self, other)
+
+
+MarketOutput = MarketPath | MarketPercentiles
+
+
 @dataclass(frozen=True)
 class SimulationResult:
     """Summary outputs for one scenario.
@@ -78,6 +147,7 @@ class SimulationResult:
     labels each output. Housing outputs are `None` when a scenario has no housing event.
     `monthly` holds the monthly metrics by name when the run asked for them.
     `per_path` holds each future's final results when the run asked for them.
+    `market_paths` holds the simulated market drivers by name when the run asked for them.
     """
 
     name: str
@@ -95,6 +165,7 @@ class SimulationResult:
     age9_house: int | None = None
     monthly: Mapping[str, MonthlyMetric] | None = None
     per_path: PerPathResults | None = None
+    market_paths: Mapping[str, MarketOutput] | None = None
 
 
 OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(
