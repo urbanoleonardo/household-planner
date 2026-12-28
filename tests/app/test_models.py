@@ -315,7 +315,7 @@ def test_no_saved_fits_shows_fixed_values(config: ConfigSet, folder: Path) -> No
             user.find(marker=f"card:{driver.id}")
         await user.should_see("Uses fixed values")
         user.find(marker="card:cpi").click()
-        await user.should_see("This driver still uses the fixed values.", retries=100)
+        await user.should_see("This driver uses fixed values.", retries=100)
         for section in SECTIONS:
             user.find(marker=f"section:{section}")
         user.find("View synthetic example").click()
@@ -439,7 +439,7 @@ def test_unsupported_fit_has_a_page(config: ConfigSet, folder: Path) -> None:
 
     async def check(user: User, shell: Shell) -> None:
         shell.show("models")
-        await user.should_see("Saved fit, not run by the engine yet", retries=100)
+        await user.should_see("Saved fit that the simulation cannot use", retries=100)
         user.find(marker="card:custom_driver").click()
         await user.should_see(catalog.NOT_RUN, retries=100)
         await user.should_see("Other saved fits")

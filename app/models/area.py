@@ -21,6 +21,7 @@ from app.models.driver import (
     rate,
 )
 from app.models.inflation import EXAMPLE_NOTE, EngineFutures
+from app.models.licences import licence_of
 from app.models.saved import example_fits, shown_fits
 from app.outputs import month_label
 from app.style import box, button, text
@@ -304,9 +305,12 @@ class ModelsArea:
                         text(rate(overall.typical), "hp-mvalue")
                         text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
                 elif fitted.note:
-                    text("Saved fit, not run by the engine yet", "hp-muted")
+                    text("Saved fit that the simulation cannot use", "hp-muted")
                 page.evidence(fitted.evidence)
-                text(", ".join(source.source for source in fitted.data), "hp-muted")
+                with box():
+                    text(", ".join(source.source for source in fitted.data), "hp-muted")
+                    for licence in dict.fromkeys(licence_of(source) for source in fitted.data):
+                        text(licence.attribution, "hp-muted")
             else:
                 fixed = driver.fixed(config)
                 with box():
@@ -316,9 +320,9 @@ class ModelsArea:
                         text(rate(fixed.typical), "hp-mvalue")
                         limits = "" if fixed.low is None else f" · {page.range_text(fixed)}"
                         text(f"Fixed assumption{limits}", "hp-muted hp-mnum")
-                text("Evidence not assessed yet", "hp-muted")
-                text(f"Planned source: {driver.source}", "hp-muted")
+                text("No fitted model", "hp-muted")
+                text(f"Data source for a fitted model: {driver.source}", "hp-muted")
             if opens:
                 text("View driver ›", "hp-mopen")
-            else:
-                text("Its page comes in a later phase.", "hp-muted")
+            elif driver.fixed(config) is not None:
+                text("Set in Market assumptions (advanced) under Shared setup.", "hp-muted")
