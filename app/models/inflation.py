@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from app.fits import FITS_FOLDER
+from app.fits import FITS_FOLDER, supports
 from app.models.driver import (
     Driver,
     DriverTab,
@@ -29,6 +29,7 @@ from app.models.driver import (
     summarize,
     weakest,
 )
+from household_planner import correlations
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, SimulationPeriod
 from household_planner.config import ConfigSet
 from household_planner.draws import DrawSource
@@ -111,6 +112,15 @@ NOTE = "The planner's simulation uses this same inflation process, seed, and num
 EXAMPLE_NOTE = "These are synthetic example futures. The planner's simulation does not use them."
 
 
+def linked_fits(
+    fits: Mapping[str, SavedFit], chosen: Mapping[str, SavedFit]
+) -> dict[str, SavedFit]:
+    """Return the fits a process runs with, adding every supported fit when correlations run."""
+    if correlations.DRIVER not in fits:
+        return dict(chosen)
+    return {name: fit for name, fit in fits.items() if supports(name)} | dict(chosen)
+
+
 class EngineFutures:
     """Simulated inflation futures from the engine's inflation process."""
 
@@ -128,7 +138,9 @@ class EngineFutures:
         calendar = Calendar(period.start)
         draws = DrawSource(request.seed, request.n_paths)
         fits = {name: request.fits[name] for name in InflationProcess.drivers}
-        process = build_processes(fits, draws, calendar)[InflationProcess.name]
+        process = build_processes(linked_fits(request.fits, fits), draws, calendar)[
+            InflationProcess.name
+        ]
         cpi: list[np.ndarray] = []
         rpi: list[np.ndarray] = []
         cpi_log = np.zeros(request.n_paths)

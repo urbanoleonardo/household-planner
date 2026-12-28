@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 pytest.importorskip("nicegui")
@@ -18,13 +19,16 @@ from app.layout import Shell
 from app.models import catalog, links
 from app.models.driver import FuturesRequest
 from app.models.inflation import EngineFutures
+from app.models.rates_housing import RatesFutures
 from app.models.saved import example_fits
 from app.state import AppState
 from household_planner import correlations
-from household_planner.calendar import CalendarMonth, SimulationPeriod
+from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
 from household_planner.config import ConfigSet
+from household_planner.draws import DrawSource
 from household_planner.fits import SavedFit, ValidationResult, write_fit
-from household_planner.macro import InflationProcess
+from household_planner.house_prices import HousePriceProcess
+from household_planner.macro import InflationProcess, Macro
 
 PERIOD = SimulationPeriod(CalendarMonth(2030, 1), 120)
 
@@ -62,6 +66,54 @@ def test_built_in_links_and_counts(config: ConfigSet, fits: dict[str, SavedFit])
     assert links.built_in({}, {}) == []
     page = links.correlation_page(fits[correlations.DRIVER])
     assert links.counts(page) == {"pass": 2, "warn": 1, "fail": 0}
+
+
+def test_correlation_checks_use_plain_names(fits: dict[str, SavedFit]) -> None:
+    """Check that correlations checks name drivers in plain words."""
+    pair = ValidationResult("Correlation of cpi and bond_returns", "pass", "Seen.", None, None)
+    levels = ValidationResult(
+        "Correlations between the drivers themselves",
+        "pass",
+        "19 of 21 match history. Missed: mortgage_rate and bond_returns; cpi and usd_gbp. "
+        "For information only.",
+        None,
+        None,
+    )
+    fit = replace(fits[correlations.DRIVER], validation=(pair, levels))
+    shown = links.correlation_page(fit).checks
+    assert shown[0].name == "Correlation of CPI and Gilt yield"
+    assert "Missed: Mortgage rate and Bond returns; CPI and Exchange rate." in shown[1].detail
+
+
+def test_total_counts_shared_equity_checks_once(
+    config: ConfigSet, fits: dict[str, SavedFit]
+) -> None:
+    """Check that the shared equity correlation check counts once in the total."""
+    pages = catalog.read_pages(FuturesRequest(fits, PERIOD, 5, 1, config), EngineFutures())
+    every = sum(len(page.checks) for page in pages.values())
+    assert sum(links.totals(fits, pages).values()) == every - 1
+
+
+def test_other_futures_use_correlations(config: ConfigSet, fits: dict[str, SavedFit]) -> None:
+    """Check that inflation and rates futures follow the engine's correlated shocks."""
+    period = SimulationPeriod(PERIOD.start, 24)
+    request = FuturesRequest(fits, period, 20, 3, config)
+    cpi = EngineFutures()("cpi", request)
+    policy = RatesFutures()("policy", request)
+    housing = RatesFutures()("housing", request)
+    assert cpi is not None and policy is not None and housing is not None
+
+    draws = DrawSource(3, 20)
+    macro = Macro(config.market, draws, 20, fits, Calendar(period.start))
+    assert macro.interest_rates is not None
+    homes = macro.processes[HousePriceProcess.name]
+    for month in range(13):
+        draws.set_month(month)
+        inflation = macro.inflation(month)
+        homes.step(month, inflation)
+    assert cpi.bands[2, 1] == pytest.approx(np.median(inflation.annual))
+    assert policy.bands[2, 1] == pytest.approx(np.median(macro.interest_rates.bank_rate))
+    assert housing.bands[2, 1] == pytest.approx(np.median(homes.real))
 
 
 def _visit(

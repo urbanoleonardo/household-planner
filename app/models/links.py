@@ -26,7 +26,7 @@ from household_planner.config import (
     EstateChargeSettings,
     GrowthSetting,
 )
-from household_planner.fits import SavedFit
+from household_planner.fits import SavedFit, ValidationResult
 from household_planner.house_prices import HOUSE_PRICES
 from household_planner.investments import DEFAULT_INDEX, EQUITY_CORRELATION, USD_GBP
 from household_planner.macro import CPI
@@ -294,9 +294,50 @@ def counts(fitted: Fitted) -> dict[str, int]:
     return {s: sum(check.status == s for check in fitted.checks) for s in ("pass", "warn", "fail")}
 
 
+def totals(fits: Mapping[str, SavedFit], pages: Mapping[str, Fitted]) -> dict[str, int]:
+    """Count the checks of every page once, leaving out repeats of the shared equity checks."""
+    found = {"pass": 0, "warn": 0, "fail": 0}
+    for fitted in pages.values():
+        for status, count in counts(fitted).items():
+            found[status] += count
+    shared = fits.get(EQUITY_CORRELATION)
+    shown = sum(index in pages for index in EQUITY_INDICES)
+    if shared is not None and shown > 1:
+        for check in shared.validation:
+            found[check.status] -= shown - 1
+    return found
+
+
+_PAIR = "Correlation of "
+_LEVELS = "Correlations between the drivers themselves"
+_LEVEL_NAMES: Mapping[str, str] = {
+    **{driver: name for driver, (_, name) in SHOCKS.items()},
+    "mortgage_rate": "Mortgage rate",
+    BOND_INDEX: "Bond returns",
+}
+
+
+def _pair_name(pair: str, names: Mapping[str, str]) -> str:
+    return " and ".join(names.get(part, part) for part in pair.split(" and "))
+
+
+def _plain_check(check: ValidationResult) -> ValidationResult:
+    """Name the drivers of a correlations check in plain words."""
+    if check.name.startswith(_PAIR):
+        names = {driver: name for driver, (_, name) in SHOCKS.items()}
+        return replace(check, name=_PAIR + _pair_name(check.name.removeprefix(_PAIR), names))
+    if check.name == _LEVELS and "Missed: " in check.detail:
+        head, _, rest = check.detail.partition("Missed: ")
+        missed, dot, tail = rest.partition(".")
+        shown = "; ".join(_pair_name(pair, _LEVEL_NAMES) for pair in missed.split("; "))
+        return replace(check, detail=f"{head}Missed: {shown}{dot}{tail}")
+    return check
+
+
 def correlation_page(fit: SavedFit) -> Fitted:
     """Return the checks of the correlations fit."""
-    return Fitted(fit.data, fit.evidence_strength, fit.validation, (), None, None)
+    checks = tuple(_plain_check(check) for check in fit.validation)
+    return Fitted(fit.data, fit.evidence_strength, checks, (), None, None)
 
 
 def _section(title: str) -> ui.element:
@@ -477,9 +518,9 @@ def _scorecard(
                 "hp-muted",
             )
             return
-        totals = {s: sum(counts(row[1])[s] for row in rows) for s in ("pass", "warn", "fail")}
+        total = totals(fits, {key: fitted for _, fitted, key, _ in rows})
         text(
-            f"{totals['pass']} checks passed, {totals['warn']} warned, and {totals['fail']} failed",
+            f"{total['pass']} checks passed, {total['warn']} warned, and {total['fail']} failed",
             tag="h3",
         )
         text("Open a row to see each check.", "hp-muted")
