@@ -17,7 +17,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app import adapter
 from app.fits import FITS_FOLDER
 from app.layout import Shell
-from app.models import catalog, charts
+from app.models import catalog, charts, page
 from app.models.driver import Futures, FuturesRequest
 from app.models.inflation import EXAMPLE_NOTE, EngineFutures
 from app.models.investments import (
@@ -95,8 +95,8 @@ def test_futures_match_the_engine_process(fits: dict[str, SavedFit]) -> None:
     request = FuturesRequest(fits, period, 40, 5)
     futures = InvestmentFutures()(US, request)
     assert futures is not None
-    assert futures.months == (CalendarMonth(2029, 6), CalendarMonth(2030, 6))
-    assert "partial year" in futures.note
+    assert futures.months == (CalendarMonth(2029, 6), CalendarMonth(2029, 12))
+    assert "final 12 months" in futures.note and futures.span == 12
 
     draws = DrawSource(5, 40)
     process = InvestmentProcess(fits, draws, Calendar(period.start))
@@ -106,11 +106,32 @@ def test_futures_match_the_engine_process(fits: dict[str, SavedFit]) -> None:
         logs.append(np.log1p(process.step(month).returns[US]))
     logs = np.array(logs)
     first = np.expm1(logs[:12].sum(axis=0))
-    rest = np.expm1(2 * logs[12:].sum(axis=0))
+    rest = np.expm1(logs[6:].sum(axis=0))
     np.testing.assert_allclose(futures.bands[2], [np.median(first), np.median(rest)])
     overall = np.expm1(logs.sum(axis=0) * 12 / 18)
     assert futures.overall.typical == pytest.approx(np.median(overall))
     assert InvestmentFutures()("cpi", request) is None
+
+
+def test_short_period_keeps_its_own_return(fits: dict[str, SavedFit]) -> None:
+    """Check that a period shorter than a year shows and names its own return."""
+    period = SimulationPeriod(PERIOD.start, 6)
+    futures = InvestmentFutures()(WORLD, FuturesRequest(fits, period, 20, 2))
+    assert futures is not None and futures.span == 6
+    assert futures.overall.typical == pytest.approx(futures.bands[2, 0])
+    driver = DRIVERS[0]
+    assert page.fitted_basis(driver, 6) == "over 6 months in US dollars before fees"
+    fitted = read_investments(FuturesRequest(fits, period, 20, 2), EngineFutures())[WORLD]
+
+    async def visit() -> None:
+        async with user_simulation(
+            lambda: page.render(driver, fitted, None, period, [], lambda link: None)
+        ) as user:
+            await user.open("/")
+            await user.should_see("in the 6 months starting Jan 2030")
+            await user.should_see("Values for the 6 months starting Jan 2030.")
+
+    asyncio.run(visit())
 
 
 def test_futures_sources(fits: dict[str, SavedFit]) -> None:
@@ -158,8 +179,9 @@ def test_other_models_and_correlation_order(fits: dict[str, SavedFit]) -> None:
     assert any(p.label.startswith("Tail shape") for p in pages[US].parameters)
     assert not any("Carry-over" in p.label for p in pages[BOND_INDEX].parameters)
     shown = pages[WORLD].checks[-1]
-    assert shown.name == "Correlation with Developed-market equity"
-    assert shown.detail.startswith("US large-cap equity and Developed-market equity:")
+    assert shown.name == "Correlation with US large-cap equity"
+    assert pages[US].checks[-1].name == "Correlation with developed-market equity"
+    assert shown.detail.startswith("US large-cap equity and developed-market equity:")
 
 
 def test_bond_history_from_stored_yields(fits: dict[str, SavedFit]) -> None:
@@ -244,6 +266,13 @@ def test_investments_without_fits(config: ConfigSet, tmp_path: Path) -> None:
         await user.should_see("No saved models yet", retries=100)
         user.find(marker="tab:investments").click()
         await user.should_see("This driver uses fixed values.")
+        await user.should_see("from the ISA return assumption.")
+        await user.should_see("pensions use the Pension return")
+        user.find(marker=f"driver:{BOND_INDEX}").click()
+        await user.should_see("Without a saved fit, pensions use the Pension return")
+        user.find(marker=f"driver:{USD_GBP}").click()
+        await user.should_see("0.00% as an unchanged exchange rate.")
+        user.find(marker=f"driver:{WORLD}").click()
         user.find("View synthetic example").click()
         await user.should_see(EXAMPLE_NOTE, retries=100)
 

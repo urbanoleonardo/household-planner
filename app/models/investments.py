@@ -23,6 +23,7 @@ from app.models.driver import (
     bands,
     number,
     points,
+    rate,
     sources,
     summarize,
 )
@@ -76,10 +77,47 @@ def _fixed_equity(config: ConfigSet) -> Range:
     return Range(config.market.isa_return_mean)
 
 
+def _fixed_accounts(config: ConfigSet) -> str:
+    market = config.market
+    return (
+        f"The ISA and child savings use the ISA return of {rate(market.isa_return_mean)}, "
+        f"pensions use the Pension return of {rate(market.pension_return_mean)}, and share "
+        f"awards (RSUs) are valued at {market.rsu_value_multiplier_mean:.2f} × their grant. "
+        "These are set in Market assumptions (advanced)."
+    )
+
+
+def _fixed_bonds(config: ConfigSet) -> str:
+    return (
+        "Without a saved fit, pensions use the Pension return of "
+        f"{rate(config.market.pension_return_mean)} set in Market assumptions (advanced)."
+    )
+
+
+def _fixed_fx(config: ConfigSet) -> str:
+    del config
+    return (
+        "Without a saved fit, the exchange rate stays unchanged. Each job's share awards "
+        "(RSUs) use that job's own pounds per US dollar."
+    )
+
+
 def _equity(index: str) -> Driver:
     name, subject, phrase, source, plain = _INDICES[index]
     unit = f"% per year in {INDEX_CURRENCIES[index]}"
-    return Driver(index, name, subject, phrase, source, plain, _fixed_equity, unit=unit)
+    return Driver(
+        index,
+        name,
+        f"{subject} return",
+        phrase,
+        source,
+        plain,
+        _fixed_equity,
+        unit=unit,
+        basis="in US dollars before fees",
+        fixed_basis="from the ISA return assumption",
+        fixed_detail=_fixed_accounts,
+    )
 
 
 EQUITY_DRIVERS = tuple(
@@ -95,6 +133,7 @@ BOND_DRIVER = Driver(
     "drifts back toward a long-run average. The model leaves out credit risk and the shape of "
     "the yield curve, and moves independently of equity and the exchange rate.",
     lambda c: None,
+    fixed_detail=_fixed_bonds,
 )
 FX_DRIVER = Driver(
     USD_GBP,
@@ -107,9 +146,13 @@ FX_DRIVER = Driver(
     "model understates extreme months and moves independently of equity and bonds.",
     lambda c: Range(0.0),
     unit="% change per year",
+    basis="change in the dollar against the pound",
+    fixed_basis="as an unchanged exchange rate",
+    fixed_detail=_fixed_fx,
 )
 DRIVERS = (*EQUITY_DRIVERS, BOND_DRIVER, FX_DRIVER)
 _NAMES = {driver.id: driver.name for driver in DRIVERS}
+_PHRASES = {driver.id: driver.phrase for driver in DRIVERS}
 
 NOTE = "The planner's simulation uses this same investment process, seed, and number of futures."
 
@@ -121,19 +164,37 @@ def _process(
     return build_processes(chosen, draws, Calendar(period.start))[InvestmentProcess.name]
 
 
-def _yearly(process: InvestmentProcess, draws: DrawSource, months: int) -> dict[str, np.ndarray]:
-    """Return each driver's yearly log return, shaped (years, paths)."""
-    ids = [driver.id for driver in DRIVERS]
-    years = -(-months // MONTHS_PER_YEAR)
-    out = {name: np.zeros((years, process.correlation.shape[0])) for name in ids}
+def _starts(months: int) -> list[int]:
+    """Return the first month of each 12-month window, the last ending with the period."""
+    starts = list(range(0, months, MONTHS_PER_YEAR))
+    if months > MONTHS_PER_YEAR:
+        starts[-1] = months - MONTHS_PER_YEAR
+    return starts
+
+
+def _windows(
+    process: InvestmentProcess, draws: DrawSource, months: int
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """Return each driver's log returns over each window and over the whole period."""
+    starts = _starts(months)
+    n_paths = process.correlation.shape[0]
+    windows = {d.id: np.zeros((len(starts), n_paths)) for d in DRIVERS}
+    totals = {d.id: np.zeros(n_paths) for d in DRIVERS}
     for month in range(months):
         draws.set_month(month)
         step = process.step(month)
         year = month // MONTHS_PER_YEAR
-        for name in ids:
-            change = step.fx_change if name == USD_GBP else step.returns[name]
-            out[name][year] += np.log1p(change)
-    return out
+        inside = [
+            i
+            for i in (year, year + 1)
+            if i < len(starts) and starts[i] <= month < starts[i] + MONTHS_PER_YEAR
+        ]
+        for name, total in totals.items():
+            change = np.log1p(step.fx_change if name == USD_GBP else step.returns[name])
+            total += change
+            for i in inside:
+                windows[name][i] += change
+    return windows, totals
 
 
 class InvestmentFutures:
@@ -153,25 +214,24 @@ class InvestmentFutures:
         calendar = Calendar(period.start)
         draws = DrawSource(request.seed, request.n_paths)
         process = _process(request.fits, draws, period)
-        logs = _yearly(process, draws, period.months)
-        count = len(logs[USD_GBP])
-        months = tuple(calendar.month_at(year * MONTHS_PER_YEAR) for year in range(count))
-        lengths = np.minimum(period.months - np.arange(count) * MONTHS_PER_YEAR, MONTHS_PER_YEAR)
-        scale = (MONTHS_PER_YEAR / lengths)[:, None]
+        windows, totals = _windows(process, draws, period.months)
+        starts = _starts(period.months)
+        months = tuple(calendar.month_at(start) for start in starts)
+        span = min(period.months, MONTHS_PER_YEAR)
         notes = {USD_GBP: f" Starts at £{process.initial_rate:.2f} per US dollar."}
-        if period.months % MONTHS_PER_YEAR:
-            partial = " The last, partial year is shown as a yearly rate."
-        else:
-            partial = ""
+        overlap = ""
+        if period.months > MONTHS_PER_YEAR and period.months % MONTHS_PER_YEAR:
+            overlap = " The last point covers the final 12 months of the simulation."
         return {
             name: Futures(
                 months,
-                bands(np.expm1(paths * scale)),
-                summarize(np.expm1(paths.sum(axis=0) * MONTHS_PER_YEAR / period.months)),
+                bands(np.expm1(paths)),
+                summarize(np.expm1(totals[name] * span / period.months)),
                 request.n_paths,
-                self.note + notes.get(name, "") + partial,
+                self.note + notes.get(name, "") + overlap,
+                span,
             )
-            for name, paths in logs.items()
+            for name, paths in windows.items()
         }
 
 
@@ -219,8 +279,8 @@ def _settled(fits: Mapping[str, SavedFit], request: FuturesRequest) -> dict[str,
     level = float(np.median(bond.draws["mean"]))
     settled = dict(fits) | {BOND_INDEX: replace(bond, initial_state={"gilt_yield": level})}
     draws = DrawSource(request.seed, _FITTED_PATHS)
-    logs = _yearly(_process(settled, draws, request.period), draws, MONTHS_PER_YEAR)
-    return {name: np.expm1(paths[0]) for name, paths in logs.items()}
+    _, totals = _windows(_process(settled, draws, request.period), draws, MONTHS_PER_YEAR)
+    return {name: np.expm1(total) for name, total in totals.items()}
 
 
 def _history(fit: SavedFit, gilt: Series | None, fitted: np.ndarray) -> History | None:
@@ -252,7 +312,7 @@ def _equity_parameters(fit: SavedFit, correlation: SavedFit, order: list[str]) -
     i = order.index(fit.driver)
     for j, other in enumerate(order):
         if other != fit.driver:
-            label = f"Correlation with {_NAMES[other]} (-1 to 1)"
+            label = f"Correlation with {_PHRASES[other]} (-1 to 1)"
             found.append(Parameter.of(label, correlation.draws["correlation"][:, i, j], number))
     return found + _tails(fit)
 
@@ -271,17 +331,20 @@ def _fx_parameters(fit: SavedFit) -> list[Parameter]:
     return [Parameter.of("Yearly variation", fit.draws["shock_scale"], points), *_tails(fit)]
 
 
-def _readable(check: ValidationResult) -> ValidationResult:
-    """Name the equity indices of a correlation check in plain words."""
-    keys = {index.removeprefix("equity_"): _NAMES[index] for index in EQUITY_INDICES}
-    name = check.name
-    for key, shown in keys.items():
-        name = name.replace(f"Correlation with {key}", f"Correlation with {shown}")
+def _readable(check: ValidationResult, page: str) -> ValidationResult:
+    """Name the equity indices of a correlation check in plain words for one page."""
+    keys = {index.removeprefix("equity_"): _PHRASES[index] for index in EQUITY_INDICES}
     head, colon, rest = check.detail.partition(": ")
     pair = head.split(" and ")
-    if colon and len(pair) == 2 and all(key in keys for key in pair):
-        head = " and ".join(keys[key] for key in pair)
-    return replace(check, name=name, detail=head + colon + rest)
+    if not (colon and len(pair) == 2 and all(key in keys for key in pair)):
+        if check.name.startswith("Correlation with "):
+            return replace(check, name="Correlation between equity indices")
+        return check
+    shown = [keys[key] for key in pair]
+    other = next((name for name in shown if name != _PHRASES[page]), None)
+    name = f"Correlation with {other}" if other else check.name
+    detail = f"{shown[0]} and {shown[1]}{colon}{rest}"
+    return replace(check, name=name, detail=detail[:1].upper() + detail[1:])
 
 
 def read_investments(
@@ -308,7 +371,7 @@ def read_investments(
         checks = fit.validation
         if driver.id in EQUITY_INDICES:
             parameters = _equity_parameters(fit, correlation, order)
-            checks += tuple(_readable(check) for check in correlation.validation)
+            checks += tuple(_readable(check, driver.id) for check in correlation.validation)
         elif driver.id == BOND_INDEX:
             parameters = _bond_parameters(fit)
         else:

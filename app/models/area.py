@@ -273,17 +273,20 @@ class ModelsArea:
                 self._request.period,
                 links.users_of(config, driver.id),
                 partial(links.return_to, self.shell),
+                driver.fixed_detail(config) if driver.fixed_detail else "",
             )
 
     def _overview(self) -> None:
         assert self._request is not None
         drivers = catalog.drivers(self.shown)
         period = self._request.period
+        short = any(f.futures is not None and f.futures.span != 12 for f in self.pages.values())
+        shorter = ", unless a card names a shorter length" if short else ""
         text(
             f"{len(self.pages)} of {len(drivers)} drivers are fitted to data. Fitted values "
             f"are the average yearly rate from {month_label(period.start)} to "
-            f"{month_label(period.end)}. Typical is the median, and the range runs from the "
-            "10th to the 90th percentile. Other drivers show their fixed assumptions.",
+            f"{month_label(period.end)}{shorter}. Typical is the median, and the range runs from "
+            "the 10th to the 90th percentile. Other drivers show their fixed assumptions.",
             "hp-muted",
         )
         with box("hp-mcards"):
@@ -308,8 +311,9 @@ class ModelsArea:
                     overall = fitted.futures.overall
                     with box():
                         text(rate(overall.typical), "hp-mvalue")
-                        if driver.basis:
-                            text(driver.basis, "hp-muted")
+                        basis = page.fitted_basis(driver, fitted.futures.span)
+                        if basis:
+                            text(basis, "hp-muted")
                         text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
                 elif fitted.note:
                     text("Saved fit that the simulation cannot use", "hp-muted")
@@ -327,8 +331,9 @@ class ModelsArea:
                         text("No separate assumption", "hp-muted")
                     else:
                         text(rate(fixed.typical), "hp-mvalue")
-                        if driver.basis:
-                            text(driver.basis, "hp-muted")
+                        basis = driver.fixed_basis or driver.basis
+                        if basis:
+                            text(basis, "hp-muted")
                         limits = "" if fixed.low is None else f" · {page.range_text(fixed)}"
                         text(f"Fixed assumption{limits}", "hp-muted hp-mnum")
                 text("No fitted model", "hp-muted")
