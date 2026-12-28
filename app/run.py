@@ -12,6 +12,7 @@ from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
 from app.adapter import DEFAULT_PATHS, ScenarioResult
+from app.fits import FITS_FOLDER, LoadedFits, driver_label, fixed_drivers
 from app.inputs.scenarios import carry_reference
 from app.inputs.validation import Validation
 from app.style import box, button, text
@@ -54,7 +55,24 @@ CSS = """
 .hp-banner.hp-run .hp-btn { flex: none; }
 .hp-run-line { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; }
 .hp-progress { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hp-fits { padding: 0; gap: 0; overflow-wrap: anywhere; }
+.hp-fits > summary {
+  display: list-item; list-style: disclosure-closed inside; padding: 10px 14px;
+  cursor: pointer; min-height: 40px;
+}
+.hp-fits[open] > summary { list-style-type: disclosure-open; }
+.hp-fits > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hp-fits-title { font-weight: 650; }
+.hp-fits-line { display: block; font-size: 13px; color: var(--muted); }
+.hp-fits-body {
+  display: flex; flex-direction: column; gap: 8px; padding: 0 14px 12px; font-size: 13px;
+}
+.hp-fits-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hp-fits-list strong { font-weight: 650; }
+.hp-fits-body .hp-btn { align-self: flex-start; box-sizing: border-box; }
 @media (max-width: 860px) {
+  .hp-fits > summary { padding: 10px 12px; }
+  .hp-fits-body { padding: 0 12px 12px; }
   .hp-size-mobile { display: flex; }
   .hp-size-mobile .hp-muted { white-space: nowrap; }
   .hp .hp-size-mobile select.hp-size-select { flex: 1; min-width: 0; font-size: 16px; }
@@ -81,6 +99,16 @@ def _log_leftover(task: asyncio.Future[Any]) -> None:
     """Report an error from a scenario that finished after its run was cancelled."""
     if not task.cancelled() and task.exception() is not None:
         _LOG.warning("A cancelled run ended with an error.", exc_info=task.exception())
+
+
+def _driver_lines(fits: LoadedFits) -> tuple[str, ...]:
+    """Summarize which drivers use fitted models and which use fixed values."""
+    if not fits:
+        return ("No fitted models. Every economic driver uses fixed values.",)
+    fitted = ", ".join(loaded.label for loaded in fits.values())
+    fixed = ", ".join(driver_label(driver) for driver in fixed_drivers(fits))
+    rest = f"{fixed}, and all other market assumptions" if fixed else "All other market assumptions"
+    return (f"Fitted models: {fitted}.", f"Fixed values: {rest}.")
 
 
 class RunControls:
@@ -120,6 +148,8 @@ class RunControls:
             reasons.append("The simulation size")
         if self.ran_names is not None and self.included != self.ran_names:
             reasons.append("The included scenarios")
+        if state.fits.error is None and dict(state.fits.used) != dict(state.results[0].fits):
+            reasons.append("The saved fits")
         if not reasons:
             return None
         if len(reasons) > 1:
@@ -250,10 +280,81 @@ class RunControls:
             elif label == "Run simulation" and "hp-btn" in element.classes:
                 self._empty_button = element
         self._update_empty()
+        with pane:
+            self._drivers()
         with pane, box("hp-size hp-size-mobile") as mobile:
             text("Simulated futures", "hp-muted")
             self._size_picker("run-size-mobile")
         mobile.move(pane, target_index=0)
+
+    def _drivers(self) -> None:
+        """Draw which economic drivers use fitted models and which use fixed values."""
+        state, pane = self.state, self.shell.results
+        shown: LoadedFits = state.results[0].fits if state.results else state.fits.used
+        if state.results:
+            title = "Economic drivers used for these results"
+        elif state.running:
+            title = "Economic drivers for this run"
+        else:
+            title = "Economic drivers for the next run"
+        key = "economic-drivers"
+        panel = box("hp-card hp-fits", "details").mark(key)
+        if state.open_sections.get(key, False):
+            panel.props("open")
+        panel.on(
+            "toggle",
+            lambda event: state.open_sections.__setitem__(key, bool(event.args)),
+            js_handler="(e) => emit(e.currentTarget.open)",
+        )
+        with panel:
+            with box(tag="summary"):
+                text(title, "hp-fits-title", "span")
+                if state.fits.error and not state.results:
+                    text("The saved fits could not be read.", "hp-fits-line", "span")
+                else:
+                    for line in _driver_lines(shown):
+                        text(line, "hp-fits-line", "span")
+                skipped = len(state.fits.unsupported)
+                if skipped:
+                    noun = "saved fit" if skipped == 1 else "saved fits"
+                    text(
+                        f"Left out {skipped} {noun} the engine cannot use yet.",
+                        "hp-fits-line",
+                        "span",
+                    )
+            with box("hp-fits-body"):
+                if shown:
+                    with box("hp-fits-list", "ul"):
+                        for loaded in shown.values():
+                            with box(tag="li"):
+                                text(loaded.label, tag="strong")
+                                text(loaded.identity)
+                                for source in loaded.sources:
+                                    text(source, "hp-muted")
+                if state.fits.unsupported:
+                    names = ", ".join(fit.label for fit in state.fits.unsupported.values())
+                    text(f"Left out: {names}.", "hp-muted")
+                if state.fits.folder is None:
+                    text(
+                        f"Start the app with a config folder that has a {FITS_FOLDER} folder "
+                        "to use fitted models.",
+                        "hp-muted",
+                    )
+                else:
+                    text(f"Saved fits are read from {state.fits.folder}.", "hp-muted")
+                    reload = button("Reload saved fits", self.reload_fits)
+                    if state.running:
+                        reload.props("disabled")
+        panel.move(pane, target_index=1)
+
+    def reload_fits(self) -> None:
+        """Read the saved fits again and show whether the results are out of date."""
+        if self.state.running:
+            return
+        self.state.reload_fits()
+        self.state.error = None
+        self.shell.refresh_banner()
+        self.shell.refresh_results()
 
     def _update_empty(self) -> None:
         """Describe the included scenarios in the empty results state."""
@@ -286,6 +387,12 @@ class RunControls:
                 text(f"Could not load the inputs: {state.load_error}")
             elif self.validation.showing:
                 self.validation.render_summary(banner)
+            elif state.fits.error:
+                banner.classes("hp-error hp-run")
+                with box("hp-run-body"):
+                    text(f"Could not load the saved fits: {state.fits.error}")
+                    text("Fix the saved fits in the config folder, then try again.")
+                self.shell.run_button(label="Try again")
             elif state.error:
                 banner.classes("hp-error hp-run")
                 kept = "inputs and previous results are" if state.results else "inputs are"
@@ -340,6 +447,13 @@ class RunControls:
             self.validation.showing = True
             shell.refresh_banner()
             return
+        state.reload_fits()
+        if state.fits.error:
+            state.error = None
+            shell.refresh_banner()
+            shell.refresh_results()
+            return
+        fits = state.fits.used
         state.running, state.error = True, None
         config, n_paths, seed = state.config, state.n_paths, state.seed
         cancel = self._cancel = asyncio.Event()
@@ -349,7 +463,8 @@ class RunControls:
             finished: list[ScenarioResult] = []
             household = replace(config.household, start_month=str(state.period.start))
             pinned = replace(config, household=household)
-            runs = simulate(pinned, names, n_paths=n_paths, seed=seed)
+            options = {"fits": fits} if fits else {}
+            runs = simulate(pinned, names, n_paths=n_paths, seed=seed, **options)
             for index, name in enumerate(names):
                 state.current, state.completed = name, index
                 shell.refresh_banner()
