@@ -1,6 +1,10 @@
 """Starts the Household Planner app on localhost.
 
 Usage: `uv run --extra app python -m app.main [CONFIG_FOLDER]`
+
+To use fitted economic models, first run
+`uv run python -m household_planner.fit_all CONFIG_FOLDER`, which saves them in the folder's
+`fits` directory.
 """
 
 from __future__ import annotations
