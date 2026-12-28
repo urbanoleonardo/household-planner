@@ -1,0 +1,21 @@
+{
+  "format_version": 1,
+  "driver": "equity_developed",
+  "model": "monthly_log_normal",
+  "data": [
+    {"source": "Synthetic developed-market index", "start": "2010-01", "end": "2029-12", "release_date": "2030-01-15", "version": "synthetic-1", "observations": 240}
+  ],
+  "seed": 2026,
+  "diagnostics": null,
+  "draws": {
+    "mean": [0.0684, 0.0695, 0.0837, 0.0961, 0.0464, 0.086, 0.0667, 0.0528, 0.0897, 0.0709],
+    "shock_scale": [0.1535, 0.1539, 0.1388, 0.1509, 0.1543, 0.1556, 0.1478, 0.1464, 0.1501, 0.1546]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {"name": "Spread", "status": "pass", "detail": "Synthetic example check.", "value": null, "threshold": null},
+    {"name": "Backtest against the historical distribution", "status": "pass", "detail": "Synthetic example check.", "value": null, "threshold": null},
+    {"name": "Largest monthly move", "status": "warn", "detail": "Synthetic example warning. Accepted limit: normal shocks understate extreme months.", "value": null, "threshold": null}
+  ],
+  "initial_state": {}
+}

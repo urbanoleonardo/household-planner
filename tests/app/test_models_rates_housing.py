@@ -249,7 +249,7 @@ def test_rates_tab_in_the_app(config: ConfigSet, tmp_path: Path) -> None:
 
     async def check(user: User, shell: Shell) -> None:
         shell.show("models")
-        await user.should_see("5 of 9 drivers are fitted to data.", retries=100)
+        await user.should_see("9 of 10 drivers are fitted to data.", retries=100)
         with user.scope(marker="card:mortgage"):
             await user.should_see(f"at {REFERENCE}")
         with user.scope(marker="card:housing"):
