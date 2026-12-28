@@ -18,6 +18,7 @@ from household_planner.config import (
     EQUITY_INDICES,
     load_market_priors,
 )
+from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
@@ -35,6 +36,7 @@ from household_planner.investments import (
     bond_return,
 )
 from household_planner.macro import Macro
+from household_planner.model_helpers import data_source
 from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 from household_planner.result import PER_PATH_WEALTH
 
@@ -484,7 +486,7 @@ def test_invalid_fits_are_rejected(fits: dict[str, SavedFit], message: str) -> N
 def test_command_refuses_the_repository() -> None:
     """Check that the fitting command will not write inside the repository."""
     with pytest.raises(SystemExit):
-        c.main([str(c.REPOSITORY_ROOT / "fits"), "data"])
+        c.main([str(REPOSITORY_ROOT / "fits"), "data"])
 
 
 def test_correlations_do_not_import_pymc() -> None:
@@ -505,5 +507,5 @@ def test_shift_crosses_years() -> None:
     item = type(
         "Item", (), {"source": "s", "release_date": _source("x").release_date, "version": "v"}
     )
-    source = c._source(item, ("2000-01", "2001-01"))
+    source = data_source(item, ("2000-01", "2001-01"))
     assert isinstance(source, DataSource) and source.end == CalendarMonth(2001, 1)

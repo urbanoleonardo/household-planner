@@ -8,7 +8,7 @@ import pymc as pm
 import xarray as xr
 
 from household_planner.fits import Diagnostics
-from household_planner.inflation_model import MAX_PERSISTENCE, Prior
+from household_planner.model_helpers import MAX_PERSISTENCE, Prior
 
 
 def fit_fat_tailed_returns(

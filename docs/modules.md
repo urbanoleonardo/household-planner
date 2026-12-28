@@ -1,271 +1,434 @@
 # Module map
 
-This map defines the repository's modules and folders. Each entry is created by its owning
-workstream. Owners are listed in order: the first workstream introduces the entry, and later
-ones take it over.
+This map lists the modules and folders of Household Planner and what each one takes in and
+produces. Add a module here when you add it to `src/household_planner/`.
 
 ## Separation of concerns
 
-- **General simulation core:** `engine.py` runs the monthly loop. `draws.py`, `macro.py`,
-  `investments.py`, `rates.py`, `spending.py`, `ledger.py`, `settlement.py`, and `result.py` hold
-  the shared simulation parts, and `tax_and_mortgage.py`, `inflation.py`, and
-  `calibration_pymc.py` hold supporting logic. The core reads household values from config,
-  calls country rules through the `Jurisdiction` protocol, and applies the scenario's life
-  events.
-- **Jurisdiction rules:** `jurisdictions/` holds country-specific tax, pension, and property-tax
+- **Simulation core:** `engine.py` runs the monthly loop with the market processes, spending,
+  the ledger, and settlement. The core reads household values from config, calls country rules
+  through the `Jurisdiction` protocol, and applies the scenario's life events.
+- **Life events:** `events/` holds reusable kinds of life event. A new kind of event can be
+  added without changing the core loop.
+- **Country rules:** `jurisdictions/` holds country-specific tax, pension, and property-tax
   rules.
-- **Life-event primitives:** `events/` holds reusable kinds of life event. A new kind of event
-  can be added without changing the core loop.
-- **Household-specific inputs:** YAML files hold a household's members, spending, assets, and
-  debts, and its scenarios. `config.py` loads them.
+- **Economic models:** the `*_model.py` modules and `correlations.py` fit economic drivers to
+  historical data and save the results.
+- **Household inputs:** YAML files hold a household's members, spending, assets, and debts, and
+  its scenarios. `config.py` loads them.
 
 A scenario is a series of configured life events defined in YAML. It starts from a household's
 state, and each event has a type, a timing, and its own config.
 
-## Data and privacy
+`configs/` holds only synthetic examples. Personal data is loaded from a folder outside the
+repository. See [Private data](../README.md#private-data).
 
-`configs/` holds only synthetic examples. Personal data is loaded from an external path outside
-the repository. See the [README](../README.md#private-data) for how to point the tool at it.
+## Fitting and simulation
 
-## Two stages
+Fitting economic models and simulating households are separate stages.
 
-Stage 1 (`calibration_pymc.py`) writes saved draws. Stage 2 (`engine.py`) only reads them.
+1. **Fitting.** `inflation_model.py`, `house_prices_model.py`, `interest_rates_model.py`,
+   `investment_model.py`, and `correlations.py` fit economic drivers with closed-form Bayesian
+   updates. Each update combines a prior with the observed history and produces draws of the
+   model's parameters. Each module then validates the fit against history and out-of-sample
+   backtests and saves one JSON file per driver through `fits.py`. `model_helpers.py` holds the
+   code they share. `calibration_pymc.py` is optional and is used only for comparisons.
+2. **Running every fit.** `fit_all.py` runs these fitting commands for one config folder outside
+   the repository. It downloads the investment data into the folder's `investment-data/`
+   directory and saves every fit in its `fits/` directory.
+3. **Simulation.** `run_simulation` in `engine.py` accepts saved fits by driver in `fits`.
+   `macro.build_processes` starts each fitted process in `macro.FITTED_PROCESSES` whose fits are
+   present. Each simulated path takes one set of parameter draws from each fit, and drivers that
+   carry over from one period to the next start from their latest observed value. Drivers
+   without fits use the fixed market assumptions from config.
+   A fit that no process uses, or a process given only some of its fits, stops the run with an
+   error.
 
-## General simulation core
+| Driver group | Fitted by | Saved fits | Run in the engine by |
+| --- | --- | --- | --- |
+| Inflation | `inflation_model.py` | `cpi`, `rpi_gap_pre_reform`, `rpi_gap_post_reform` | `InflationProcess` in `macro.py` |
+| House prices | `house_prices_model.py` | `house_prices.<area>.<property_type>` | `HousePriceProcess` in `house_prices.py` |
+| Interest rates | `interest_rates_model.py` | `bank_rate`, `mortgage_spread`, `ltv_premium`, `savings_spread` | `InterestRatesProcess` in `rates.py` |
+| Investments | `investment_model.py` | `equity_us_large_cap`, `equity_developed`, `equity_correlation`, `bond_returns`, `usd_gbp` | `InvestmentProcess` in `investments.py` |
+| Correlations | `correlations.py` | `driver_correlations` | `CorrelationProcess` in `correlations.py` |
+
+The [modeling notes](modeling/README.md) describe each model.
+
+## Config and time
+
+### `src/household_planner/__init__.py`
+
+The package root of the simulator and the economic models.
+
+### `src/household_planner/config.py`
+
+Frozen dataclasses, YAML loading, and range checks for household and market inputs. It has no
+simulation logic and no personal defaults, and it receives the event config types from its
+caller. Optional `GrowthSetting` values set how pay and spending grow, and optional `isa_mix`
+and `pension_mix` lists of `Holding` set each account's investments.
+
+- **Inputs:** a path to a YAML file or folder in `configs/` or outside the repository.
+- **Outputs:** frozen config objects, such as `EventHousehold`, `MarketPriors`, and `ConfigSet`.
+
+### `src/household_planner/config_io.py`
+
+Converts config objects back to plain mappings and writes them as YAML. `write_config_set`
+refuses a folder inside the repository.
+
+- **Inputs:** a `ConfigSet` and a folder outside the repository.
+- **Outputs:** `household.yaml` and `market.yaml` in that folder.
+
+### `src/household_planner/config_migration.py`
+
+Converts household and market configs written in an earlier format to the current one with
+`migrate_household` and `migrate_market`. It refuses inputs that the current format cannot
+represent.
+
+- **Inputs:** the plain mappings of an earlier household file and market file.
+- **Outputs:** new plain mappings in the current format.
+
+### `src/household_planner/calendar.py`
+
+Maps simulation month offsets to calendar months. `Calendar` converts between the two, and
+`SimulationPeriod` holds a run's start month and length.
+
+- **Inputs:** a start month and a number of months.
+- **Outputs:** calendar months for offsets and offsets for calendar months.
+
+## Simulation core
 
 ### `src/household_planner/engine.py`
 
-Stage 2 Monte Carlo. `run_simulation` checks its inputs and runs the core loop: each month it draws
-inflation, calls the event timeline at each phase, records baseline spending, amortizes the
-mortgage, and settles the ledger. It never imports PyMC.
+The vectorized Monte Carlo simulation. `run_simulation` checks its inputs and runs the core
+loop. Each month it advances the market processes, calls the event timeline at each phase,
+records baseline spending, amortizes the mortgage, and settles the ledger. It never imports
+PyMC.
 
-- **Owner:** B3 Engine and baseline, then C1 General engine core, C12 Life-event primitives, and
-  C8 Shared random paths and richer outputs.
 - **Inputs:** a `ResolvedScenario`, market assumptions, an optional `Jurisdiction` override, a
-  path count, a horizon, and a seed. Optionally, saved fits by economic driver in `fits`.
-- **Outputs:** a `SimulationResult`.
+  path count, a number of months, and a seed. Optional inputs are saved fits in `fits`, the
+  estate charge switch `use_rpi_estate_charge`, and market drivers in `supplied_paths` that
+  replace simulated ones.
+- **Outputs:** a `SimulationResult`. The `monthly`, `per_path`, and `market_paths` arguments add
+  the monthly metrics, each future's final results, and the market drivers to that result. The
+  `trace` argument is a callback that receives each month's balances and flows for every future
+  as a `MonthTrace` from `trace.py`.
 
 ### `src/household_planner/draws.py`
 
-The single source of random draws for a run. Each draw is requested with a source name, such as
-`job.bonus`.
+The single source of random draws for a run. `DrawSource` derives an independent stream from
+the seed, a source name such as `job.bonus`, the household member if any, and the month.
 
-- **Owner:** C1 General engine core.
 - **Inputs:** a seed, a path count, and named draw requests.
 - **Outputs:** one random value per path.
 
 ### `src/household_planner/macro.py`
 
-CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. With saved
-inflation fits, `InflationProcess` runs the yearly CPI and RPI processes described in
-`docs/modeling/inflation.md`. With saved investment fits, ISA and pension returns come from
-`investments.py`. Later fitted processes join `FITTED_PROCESSES`. `Macro.inflation` also
-advances the fitted interest rates.
+CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. `Macro` builds
+the fitted processes for the saved fits it is given and falls back to the fixed assumptions for
+the others. `InflationProcess` runs the yearly CPI and RPI processes described in the
+[inflation note](modeling/inflation.md). `Macro.inflation` also advances the fitted interest
+rates.
 
-- **Owner:** C1 General engine core, then C9 Market and inflation dynamics and C5 Calibration.
 - **Inputs:** market assumptions and the draw source. Optionally, saved fits and the simulation
   calendar.
 - **Outputs:** monthly inflation and returns for each path, with monthly and trailing 12-month
-  RPI when inflation fits are given, and `Macro.interest_rates` when interest rate fits are
-  given.
+  RPI when inflation fits are given, and the fitted processes that are running.
 
 ### `src/household_planner/rates.py`
 
-Yearly Bank Rate, mortgage rates, and savings rate from saved fits, as described in
-`docs/modeling/interest-rates.md`. `InterestRatesProcess` is registered in
-`macro.FITTED_PROCESSES` and reuses the formulas in `interest_rates_model.py`.
+Yearly Bank Rate, mortgage rates, and savings rate from saved fits, as described in the
+[interest rates note](modeling/interest-rates.md). `InterestRatesProcess` reuses the formulas in
+`interest_rates_model.py`.
 
-- **Owner:** C9 Market and inflation dynamics.
 - **Inputs:** the four interest rate fits, the draw source, and each month's simulated CPI.
 - **Outputs:** Bank Rate, the mortgage rate for a loan's LTV, and the savings rate for each path.
 
 ### `src/household_planner/investments.py`
 
-Equity, bond, and USD/GBP returns from saved investment fits, as described in
-`docs/modeling/investment.md`. It converts each holding to pounds unless hedged, subtracts its
-fee, and combines holdings into the ISA's and each pension's mix. Without a chosen mix, the ISA
-and RSUs follow 100% developed-market equity, and pensions follow 70% developed-market equity
-and 30% bonds, all unhedged and without fees. `ShareAward` values RSUs from an equity index and
-the exchange rate.
+Equity, bond, and USD/GBP returns from saved investment fits, as described in the
+[investment note](modeling/investment.md). It converts each holding to pounds unless hedged,
+subtracts its fee, and combines holdings into the ISA's and each pension's mix. Without a chosen
+mix, the ISA and RSUs follow 100% developed-market equity, and pensions follow 70%
+developed-market equity and 30% bonds, all unhedged and without fees. `ShareAward` values RSUs
+from an equity index and the exchange rate.
 
-- **Owner:** C9 Market and inflation dynamics.
 - **Inputs:** the saved investment fits, the draw source, and the household's investment mixes.
 - **Outputs:** monthly index returns, gilt yield, and USD/GBP for each path, and the returns of
   the ISA and each pension.
 
 ### `src/household_planner/house_prices.py`
 
-House price growth from saved fits. With a `house_prices.<area>.<property_type>` fit,
-`HousePriceProcess` runs the yearly real growth described in `docs/modeling/house-prices.md`,
-and the engine applies it to the home value every month.
+House price growth from saved fits. `HousePriceProcess` runs the yearly real growth described in
+the [house prices note](modeling/house-prices.md), and the engine applies it to the home value
+every month.
 
-- **Owner:** C9 Market and inflation dynamics.
 - **Inputs:** saved house price fits, the draw source, the home's area and property type, and
   monthly inflation.
 - **Outputs:** yearly real and monthly nominal house price growth for each path.
+
+### `src/household_planner/growth.py`
+
+Fixed and driver-linked growth of pay and spending, with optional personal variation, as
+described in the [linked growth note](modeling/linked-growth.md).
+
+- **Inputs:** a `GrowthSetting`, the month, the simulated inflation, and the draw source.
+- **Outputs:** growth factors and yearly raises for each path.
 
 ### `src/household_planner/spending.py`
 
 Baseline spending: fixed bills, the estate charge, living costs, discretionary spending, and
 one-off shocks.
 
-- **Owner:** C1 General engine core, then C3 Childcare and spending.
 - **Inputs:** spending and estate charge settings, inflation, and the draw source.
 - **Outputs:** monthly spending amounts for each path.
+
+### `src/household_planner/inflation.py`
+
+Estate-charge escalation. `step_estate_charge` raises the charge once a year by RPI, CPI, or a
+fixed rate. RPI here is CPI plus a configured wedge.
+
+- **Inputs:** current charge, inflation rate, month index, and escalation settings.
+- **Outputs:** the charge for that month.
 
 ### `src/household_planner/ledger.py`
 
 Household balances and the monthly ledger. `HouseholdState` holds cash, accounts, each member's
 pension, the mortgage, and the home value. `Ledger` records one month's flows, facts, and reports.
 
-- **Owner:** C1 General engine core.
 - **Inputs:** starting balances, declared accounts, and monthly flows.
 - **Outputs:** current balances and the month's recorded flows.
 
 ### `src/household_planner/settlement.py`
 
-Settles one month's ledger into the household's balances. With saved investment fits, each
-pension grows with its own mix.
+Settles one month's ledger into the household's balances. Surplus fills surplus savings, then
+the emergency fund, then the ISA, and each account and pension grows. With saved investment
+fits, each pension grows with its own mix.
 
-- **Owner:** C1 General engine core.
 - **Inputs:** the household state, the month's ledger, emergency fund settings, and returns.
 - **Outputs:** updated balances and the cash stress flag.
 
-### `src/household_planner/result.py`
+## Life events
 
-The typed result of a run. `OUTPUT_BASIS` labels each output as nominal, today's money, or a
-percentage.
+`src/household_planner/events/` holds reusable life-event primitives, each with its own config.
+The same primitive can appear in several scenarios, or more than once in one scenario, with
+different configs.
 
-- **Owner:** C1 General engine core.
-- **Inputs:** summary values from the engine.
-- **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances,
-  mortgage outcomes, cash stress, and house budgets.
+- **Inputs:** an event's timing and config, and the household's current state.
+- **Outputs:** flows, facts, and reports on the monthly ledger.
+
+| Module | Purpose |
+| --- | --- |
+| `src/household_planner/events/__init__.py` | `REGISTRY`, which maps event type names to primitives |
+| `src/household_planner/events/base.py` | Event envelope, the order of `Phase`, and the primitive protocol |
+| `src/household_planner/events/timing.py` | Resolution of event timing and milestones |
+| `src/household_planner/events/timeline.py` | Scenario validation and the monthly `Timeline` |
+| `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
+| `src/household_planner/events/job.py` | Pay, bonuses, RSUs, pensions, and the income cap |
+| `src/household_planner/events/child.py` | Parental leave, childcare, and child savings |
+| `src/household_planner/events/spending_goal.py` | Monthly spending and savings goals |
+| `src/household_planner/events/housing.py` | Home value, remortgaging, and the house budget |
+
+## Country rules and mortgages
+
+`src/household_planner/jurisdictions/` holds tax, pension, and property-tax rules behind the
+`Jurisdiction` protocol.
+
+- **Inputs:** gross pay, pension contributions, and property price.
+- **Outputs:** net pay, pension contributions, property transaction tax, and pension limits.
+
+| Module | Purpose |
+| --- | --- |
+| `src/household_planner/jurisdictions/__init__.py` | `load_jurisdiction`, which creates the rules registered under a key such as `uk` |
+| `src/household_planner/jurisdictions/base.py` | The `Jurisdiction` protocol |
+| `src/household_planner/jurisdictions/uk.py` | UK income tax, National Insurance, stamp duty, and pension rules |
 
 ### `src/household_planner/tax_and_mortgage.py`
 
 Mortgage payment, the loan a payment repays, LTV spreads, and house budget. Payments and loans
 handle a 0% rate.
 
-- **Owner:** B2 Domain modules, then C4 Mortgage and housing.
 - **Inputs:** loan principal, rate, and remaining term; LTV; maximum loan, available deposit,
   fees, and a `Jurisdiction`.
 - **Outputs:** monthly mortgage payment, loan for a payment, rate spread for an LTV, and maximum
   house price.
 
-### `src/household_planner/inflation.py`
+## Results
 
-Estate-charge escalation.
+### `src/household_planner/result.py`
 
-- **Owner:** B2 Domain modules, then C3 Childcare and spending.
-- **Inputs:** current charge, inflation rate, month index, and escalation settings.
-- **Outputs:** the charge for that month.
+The typed result of a run. `OUTPUT_BASIS` labels each summary output as nominal, today's money,
+or a percentage.
+
+- **Inputs:** summary values and optional detailed outputs from the engine.
+- **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances,
+  mortgage outcomes, cash stress, and house budgets. When the run asks for them, `monthly` holds
+  monthly metrics, `per_path` holds each future's final results, and `market_paths` holds the
+  market drivers. The trace output is delivered during the run by `trace.py` and is not stored
+  in the result.
+
+### `src/household_planner/monthly.py`
+
+`MonthlyRecorder` summarizes wealth, monthly flows, the home, and low cash for each month. It
+keeps percentiles and shares and no per-path values.
+
+- **Inputs:** the household state, cumulative CPI, and the ledger of each month.
+- **Outputs:** monthly metrics by name.
+
+### `src/household_planner/comparison.py`
+
+Builds each future's final results and compares two runs future by future with
+`compare_results`.
+
+- **Inputs:** the final household state, or two results run with `per_path=True`.
+- **Outputs:** `PerPathResults`, or a `PairedDifference` for each wealth metric.
+
+### `src/household_planner/market_paths.py`
+
+Records the market drivers a run uses each month, and supplies given paths in place of
+simulated ones. `DRIVERS` names each driver and its unit.
+
+- **Inputs:** the market processes and the month's inflation, or supplied market paths.
+- **Outputs:** each driver's values for every future, or their percentiles, by month.
+
+### `src/household_planner/trace.py`
+
+Hands each month's ledger for every future to a callback. The run does not keep earlier months.
+
+- **Inputs:** the household state and the month's flows.
+- **Outputs:** one `MonthTrace` per month with opening and closing balances and the flows
+  between them.
+
+## Economic models
+
+### `src/household_planner/fits.py`
+
+The saved format for fitted models. A `SavedFit` holds one driver's parameter draws, data
+sources, validation results, and starting values in one JSON file. Reading and writing need only
+NumPy. `write_fit` refuses a path inside the repository.
+
+- **Inputs:** a `SavedFit` or a JSON file.
+- **Outputs:** a JSON file or a `SavedFit`.
+
+### `src/household_planner/model_helpers.py`
+
+Fitting, validation, and command-line helpers shared by the economic model modules and
+`correlations.py`. Every fitting command uses it to refuse an output folder inside the
+repository before fitting starts.
+
+- **Inputs:** observed series, priors, simulated histories, backtest results, and command-line
+  arguments.
+- **Outputs:** parameter draws, validation results, and saved fits outside the repository.
+
+### `src/household_planner/inflation_model.py`
+
+Fits and validates yearly CPI and the RPI gap in closed form. `--compare-fat-tails` compares a
+Student-t version fitted with `calibration_pymc.py`. See the
+[inflation note](modeling/inflation.md).
+
+- **Inputs:** the ONS price indices in `data/inflation/`.
+- **Outputs:** the `cpi`, `rpi_gap_pre_reform`, and `rpi_gap_post_reform` fits.
+
+### `src/household_planner/house_prices_model.py`
+
+Fits and validates yearly real house price growth for an area and property type in closed form.
+Local or short series are blended with a broader group. See the
+[house prices note](modeling/house-prices.md).
+
+- **Inputs:** the series in `data/house_prices/`, CPI, and optionally a downloaded UK HPI file.
+- **Outputs:** one `house_prices.<area>.<property_type>` fit.
+
+### `src/household_planner/interest_rates_model.py`
+
+Fits and validates yearly Bank Rate, mortgage spreads, and the savings spread in closed form.
+See the [interest rates note](modeling/interest-rates.md).
+
+- **Inputs:** the series in `data/interest_rates/`, CPI, and an optional long-record folder.
+- **Outputs:** the `bank_rate`, `mortgage_spread`, `ltv_premium`, and `savings_spread` fits.
+
+### `src/household_planner/investment_model.py`
+
+Fits and validates equity returns, the gilt yield behind bond returns, and the USD/GBP exchange
+rate in closed form. See the [investment note](modeling/investment.md).
+
+- **Inputs:** the gilt yield in `data/investment/` and series downloaded to a folder outside the
+  repository.
+- **Outputs:** the `equity_us_large_cap`, `equity_developed`, `equity_correlation`,
+  `bond_returns`, and `usd_gbp` fits.
+
+### `src/household_planner/correlations.py`
+
+Fits and validates the correlations between drivers' yearly shocks and a gilt yield linked to
+Bank Rate. It also holds `CorrelationProcess`, which the engine uses to draw those shocks
+together. See the [correlations note](modeling/correlations.md).
+
+- **Inputs:** the stored series and the downloaded investment series.
+- **Outputs:** the `driver_correlations` fit, and correlated shocks during a run.
+
+### `src/household_planner/fit_all.py`
+
+Runs every fitting command with one command. Investments go first, so a failed download stops
+the run before any fitting.
+
+- **Inputs:** an existing config folder outside the repository.
+- **Outputs:** downloaded data in `investment-data/` and every saved fit in `fits/`.
 
 ### `src/household_planner/calibration_pymc.py`
 
-Stage 1 calibration. It produces saved draws for the engine and needs the `calibration` extra.
+Optional Bayesian fitting with PyMC and ArviZ. It needs the `calibration` extra.
+`fit_fat_tailed_ar1` provides the fat-tailed comparison for inflation.
 
-- **Owner:** B5 Calibration import, then C5 Calibration.
-- **Inputs:** observed market and macro series, sampling settings, and a seed.
-- **Outputs:** saved posterior draws for Stage 2.
+- **Inputs:** observed series, sampling settings, and a seed.
+- **Outputs:** posterior draws and sampler diagnostics.
 
-## Jurisdiction rules
+## App
 
-### `src/household_planner/jurisdictions/`
+`app/` is the local NiceGUI web app for defining, running, and comparing scenarios on desktop
+and mobile. It holds no simulation logic.
 
-Tax, pension, and property-tax rules behind the `Jurisdiction` protocol. `load_jurisdiction`
-creates the rules registered under a key, such as `uk`.
-
-- **Owner:** B2 Domain modules, then C2 Tax and pension.
-- **Inputs:** gross pay, pension contributions, and property price.
-- **Outputs:** net pay, pension contributions, property transaction tax, and pension limits.
-
-## Life-event primitives
-
-### `src/household_planner/events/`
-
-Reusable life-event primitives, each with its own config. The same primitive can appear in
-several scenarios, or more than once in one scenario, with different configs.
-
-- **Owner:** C12 Life-event primitives.
-- **Inputs:** an event's timing and config, and the household's current state.
-- **Outputs:** flows, facts, and reports on the monthly ledger.
-
-| File | Purpose | Owner |
-| --- | --- | --- |
-| `events/__init__.py` | Registry of event types | C12 |
-| `events/base.py` | Event envelope, phases, and the primitive protocol | C12 |
-| `events/timing.py` | Resolution of event timing and milestones | C12 |
-| `events/timeline.py` | Scenario validation and the monthly timeline | C12 |
-| `events/scenario.py` | Loading and resolution of scenarios | C12 |
-| `events/country.py` | Active jurisdiction | C12 |
-| `events/job.py` | Pay, bonuses, RSUs, pensions, and the income cap | C12, then C2 Tax and pension |
-| `events/child.py` | Parental leave, childcare, and child savings | C12, then C3 Childcare and spending |
-| `events/spending_goal.py` | Monthly spending and savings goals | C12, then C3 Childcare and spending |
-| `events/housing.py` | Home value, remortgaging, and the house budget | C12, then C4 Mortgage and housing |
-
-## Household-specific inputs
-
-### `src/household_planner/config.py`
-
-Frozen dataclasses, YAML loading, and range checks for an example or external path. It has no
-simulation logic and no personal defaults, and it receives the event config types from its
-caller. Optional `isa_mix` and `pension_mix` lists of `Holding` set each account's investments.
-
-- **Owner:** B1 Config, then C1 General engine core, C12 Life-event primitives, and C13 Calendar
-  and config export.
-- **Inputs:** a path to a YAML file or folder in `configs/` or outside the repository.
-- **Outputs:** frozen config objects.
-
-### `configs/`
-
-Synthetic example household inputs, scenarios made of life events, and market assumptions.
-
-- **Owner:** B1 Config, then C1 General engine core and C12 Life-event primitives.
-- **Inputs:** invented example values.
-- **Outputs:** YAML files read by `config.py`.
-
-## Evaluation and reference data
-
-### `src/household_planner/evaluation/`
-
-Checks simulation realism against evidence and writes the scorecard. It changes no simulation
-outputs.
-
-- **Owner:** C11 Evaluation (C11.1 to C11.7).
-- **Inputs:** engine results, public reference data from `data/`, and approved thresholds. Live
-  tracking reads household actuals from the external private folder.
-- **Outputs:** a scorecard with each check's value, threshold, status, and data version.
-
-### `data/`
-
-Versioned public reference data.
-
-- **Owner:** C11.1 Evaluation plan and data.
-- **Inputs:** public datasets whose licences allow committing them.
-- **Outputs:** reference series with source, retrieval date, and version.
-
-## Reserved folders
-
-### `app/`
-
-The user interface for defining, running, and comparing scenarios on desktop and mobile. The app
-uses only the engine's public interface and holds no simulation logic.
-
-- **Owner:** C7 First app, then C10 Richer results and private access.
-- **Inputs:** user edits and scenarios from `configs/` or an external path.
+- **Inputs:** user edits and a config folder in `configs/` or outside the repository.
 - **Outputs:** simulation results and comparisons, and saved inputs outside the repository.
+
+| Module | Purpose |
+| --- | --- |
+| `app/__init__.py` | The app package |
+| `app/main.py` | Starts the app on localhost |
+| `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs |
+| `app/state.py` | The state of one app session |
+| `app/adapter.py` | Loads config sets and runs their scenarios on the engine |
+| `app/fits.py` | Reads the saved fits kept beside a config set |
+| `app/run.py` | Run controls, progress, and cancellation |
+| `app/edits.py` | Tracking and resetting edits to config objects |
+| `app/outputs.py` | Labels, groups, and money bases for the engine's outputs |
+| `app/storage.py` | Saved sets outside the repository, and YAML and CSV exports |
+| `app/save_dialog.py` | The Save & export dialog |
+| `app/style.py` | The palette and styles |
+
+### `app/inputs/`
+
+The inputs column. It edits the shared household and market setup, the simulation period, the
+scenarios, and their life events, and shows validation problems where they can be fixed.
+
+### `app/results/`
+
+The results column. It compares scenarios side by side and against a reference scenario, and
+shows monthly metrics across the simulation period.
 
 ### `app/models/`
 
-The read-only Models area. It shows how each economic driver is modeled, with an Overview and a
-reusable driver page. It never fits a model.
+The read-only Models area. It shows how each economic driver is modeled, with an Overview, tabs
+for inflation, investments, and rates and housing, and a Links and checks tab. It never fits a
+model.
 
-- **Owner:** UM.2 Models area and Inflation tab.
-- **Inputs:** the saved fits in the `fits/` folder of the config folder, including fits the
-  engine does not run yet, the public series in `data/`, and the engine's fitted processes.
+- **Inputs:** the saved fits in the `fits/` folder of the config folder, the public series in
+  `data/`, and the engine's fitted processes. `app/models/example/` holds synthetic example fits.
 - **Outputs:** driver pages and links from the inputs that follow each driver.
 
-### `docs/modeling/`
+## Other folders
 
-Reserved for modeling notes and the list of approved assumptions. Each workstream that adds or
-changes an assumption keeps its note here.
+| Folder | Contents |
+| --- | --- |
+| `configs/` | Synthetic example household, market assumptions, and an example of the saved-fit format |
+| `data/` | Openly licensed historical series with their provenance, listed in [Data sources](../data/README.md) |
+| `docs/modeling/` | Modeling notes, indexed in the [modeling notes index](modeling/README.md) |
+| `docs/screenshots/` | Screenshots of the app used in the README |
+| `tests/` | Simulator tests, with app tests in `tests/app/` and data checks in `tests/evaluation/` |

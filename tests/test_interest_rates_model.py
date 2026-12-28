@@ -12,6 +12,7 @@ from household_planner import interest_rates_model as rates
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.fits import ValidationResult, read_fit, write_fit
 from household_planner.inflation_model import Series
+from household_planner.model_helpers import Backtest
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
@@ -165,8 +166,8 @@ def test_richer_model_needs_a_clear_gain() -> None:
 
     def result(
         score: float, checks: tuple[ValidationResult, ...] = ()
-    ) -> tuple[rates.Backtest, list[ValidationResult]]:
-        return rates.Backtest({"model": score}, {}, 0), list(checks)
+    ) -> tuple[Backtest, list[ValidationResult]]:
+        return Backtest({"model": score}, {}, 0), list(checks)
 
     assert not rates.prefer_richer(result(1.0), result(0.98))
     assert rates.prefer_richer(result(1.0), result(0.9))
@@ -198,7 +199,7 @@ def test_backtest_checks_follow_the_accepted_rules() -> None:
     """Check that fixed assumptions are informational and an accepted spread limit warns."""
     scores = {"model": 1.0, "historical distribution": 2.0, "fixed assumptions": 0.5}
     scores |= {"random walk": 2.0, "historical mean": 2.0}
-    result = rates.Backtest(scores, {0.5: 10, 0.8: 16}, 20, (0.3,) * 20, (0, 0))
+    result = Backtest(scores, {0.5: 10, 0.8: 16}, 20, (0.3,) * 20, (0, 0))
     strict = {c.name: c.status for c in rates.backtest_checks(result)}
     accepted = {c.name: c.status for c in rates.backtest_checks(result, accepted_spread=True)}
     spread = "Spread across the forecast distribution"

@@ -7,9 +7,7 @@ See `docs/modeling/interest-rates.md`.
 
 from __future__ import annotations
 
-import argparse
 import csv
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
@@ -19,30 +17,49 @@ import numpy as np
 import yaml
 
 from household_planner import inflation_model as inflation
-from household_planner.calendar import CalendarMonth
-from household_planner.config import MarketPriors, load_market_priors
+from household_planner.config import MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
-from household_planner.draws import DrawSource
-from household_planner.fits import DataSource, SavedFit, ValidationResult, write_fit
-from household_planner.inflation_model import (
-    AR1_NORMAL,
-    CPI_TARGET,
+from household_planner.fits import DataSource, SavedFit, ValidationResult
+from household_planner.inflation_model import AR1_NORMAL, CPI_TARGET, INDEPENDENT
+from household_planner.model_helpers import (
     HORIZONS,
-    INDEPENDENT,
     LONG_HORIZON,
-    PIT_BINS,
-    PIT_LIMIT,
     START_YEAR,
     Backtest,
     Draws,
     Prior,
-    _binomial_range,
-    _check,
-    _failures,
-    _persistence,
-    _span,
-    _width,
+    RateNoise,
+    Scores,
+    accept_limit,
+    accepted_draws,
+    add_score,
+    ar1_parameters,
+    average_scores,
+    check_result,
+    coverage_check,
     crps,
+    data_source,
+    draw_means,
+    evidence_level,
+    example_priors,
+    failure_count,
+    fit_ar1,
+    fit_parser,
+    format_range,
+    history_checks,
+    inside_interval,
+    interval_width,
+    long_coverage_check,
+    median_check,
+    parse_fit_args,
+    persistence_of,
+    print_backtests,
+    range_percentiles,
+    regression_draws,
+    save_and_report,
+    saved_fit,
+    spread_check,
+    yearly_statistics,
 )
 from household_planner.tax_and_mortgage import ltv_rate_spread
 
@@ -52,7 +69,6 @@ RATE_FLOOR = 0.0
 BACKTEST_PATHS = 1_000
 RICHER_GAIN = 0.05
 ACCEPTED_SPREAD_LIMITS = ("bank_rate", "mortgage_rate")
-ACCEPTED_LIMIT = "Accepted limit:"
 
 BANK_RATE_SERIES = "IUDBEDR"
 SAVINGS_SERIES = "IUMB6VL"
@@ -72,46 +88,6 @@ BANK_RATE_PRIOR = Prior(0.030, 0.010, 0.80, 0.15, 0.010)
 MORTGAGE_SPREAD_PRIOR = Prior(0.010, 0.0075, 0.50, 0.25, 0.010)
 LTV_PREMIUM_PRIOR = Prior(0.010, 0.010, 0.50, 0.25, 0.005)
 SAVINGS_SPREAD_PRIOR = Prior(0.005, 0.010, 0.70, 0.20, 0.005)
-
-
-class _Noise:
-    """Successive random values from named `DrawSource` streams."""
-
-    def __init__(self, seed: int, name: str) -> None:
-        self._seed, self._name, self._count = seed, name, 0
-        self._sources: dict[int, DrawSource] = {}
-
-    def _source(self, n: int) -> DrawSource:
-        source = self._sources.get(n) or self._sources.setdefault(n, DrawSource(self._seed, n))
-        source.set_month(self._count)
-        self._count += 1
-        return source
-
-    def standard_normal(self, size: int | tuple[int, ...]) -> np.ndarray:
-        shape = (size,) if isinstance(size, int) else tuple(size)
-        values = self._source(math.prod(shape)).normal(f"rates.{self._name}", 0.0, 1.0)
-        return values.reshape(shape)
-
-    def uniform(self, size: int | tuple[int, ...]) -> np.ndarray:
-        shape = (size,) if isinstance(size, int) else tuple(size)
-        return self._source(math.prod(shape)).random(f"rates.{self._name}").reshape(shape)
-
-    def gamma(self, shape: float, n: int) -> np.ndarray:
-        """Draw gamma values with the Marsaglia and Tsang method."""
-        if shape < 1.0:
-            raise ValueError("The gamma shape must be at least 1.")
-        d = shape - 1.0 / 3.0
-        c = 1.0 / np.sqrt(9.0 * d)
-        out = np.empty(n)
-        todo = np.arange(n)
-        while todo.size:
-            x = self.standard_normal(todo.size)
-            u = self.uniform(todo.size)
-            v = (1.0 + c * x) ** 3
-            ok = (v > 0) & (np.log(u) < 0.5 * x**2 + d - d * v + d * np.log(np.maximum(v, 1e-300)))
-            out[todo[ok]] = d * v[ok]
-            todo = todo[~ok]
-        return out
 
 
 @dataclass(frozen=True)
@@ -153,31 +129,6 @@ def yearly_months(last: str, start_year: int = START_YEAR) -> tuple[str, ...]:
     return tuple(f"{y}-{month}" for y in range(start_year, int(year) + 1))
 
 
-def _posterior(
-    design: np.ndarray,
-    target: np.ndarray,
-    prior_mean: np.ndarray,
-    prior_sd: np.ndarray,
-    prior: Prior,
-    n_draws: int,
-    noise: _Noise,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Draw coefficients and shock standard deviations from a normal-inverse-gamma posterior."""
-    variance = prior.shock_sd**2
-    precision0 = np.diag(variance / prior_sd**2)
-    precision = precision0 + design.T @ design
-    covariance = np.linalg.inv(precision)
-    center = covariance @ (precision0 @ prior_mean + design.T @ target)
-    shape = 1.0 + prior.shock_weight / 2.0
-    rate = variance * (shape - 1.0)
-    rate += 0.5 * (
-        target @ target + prior_mean @ precision0 @ prior_mean - center @ precision @ center
-    )
-    variances = rate / noise.gamma(shape + target.size / 2.0, n_draws)
-    z = noise.standard_normal((n_draws, center.size)) @ np.linalg.cholesky(covariance).T
-    return center + z * np.sqrt(variances)[:, None], np.sqrt(variances)
-
-
 @dataclass(frozen=True)
 class Link:
     """Another rate that a yearly rate or spread responds to in the same year.
@@ -215,10 +166,10 @@ def fit_rate(
     `link`, the rate also responds to `driver` in the same year.
     """
     values = np.asarray(values, dtype=float)
-    noise = _Noise(seed, "fit")
+    noise = RateNoise(seed, "fit")
     if model == INDEPENDENT:
         observed = values[np.isfinite(values)]
-        coef, scale = _posterior(
+        coef, scale = regression_draws(
             np.ones((observed.size, 1)),
             observed,
             np.array([prior.mean]),
@@ -242,10 +193,15 @@ def fit_rate(
         prior_sd.append(link.prior[1])
     design, target = np.column_stack(columns), centered[1:]
     keep = np.isfinite(target) & np.all(np.isfinite(design), axis=1)
-    kept: list[np.ndarray] = []
-    count = 0
-    while count < n_draws:
-        coef, scale = _posterior(
+
+    def accept(coef: np.ndarray) -> np.ndarray:
+        ok = (coef[:, 1] >= 0.0) & (coef[:, 1] <= MAX_PERSISTENCE)
+        if link is not None:
+            ok &= (coef[:, 2] >= link.bounds[0]) & (coef[:, 2] <= link.bounds[1])
+        return ok
+
+    params = accepted_draws(
+        lambda: regression_draws(
             design[keep],
             target[keep],
             np.array(prior_mean),
@@ -253,20 +209,12 @@ def fit_rate(
             prior,
             n_draws,
             noise,
-        )
-        ok = (coef[:, 1] >= 0.0) & (coef[:, 1] <= MAX_PERSISTENCE)
-        if link is not None:
-            ok &= (coef[:, 2] >= link.bounds[0]) & (coef[:, 2] <= link.bounds[1])
-        if not ok.any():
-            raise ValueError("No stationary model fits these rates.")
-        kept.append(np.column_stack([coef[ok], scale[ok]]))
-        count += int(ok.sum())
-    params = np.concatenate(kept)[:n_draws].T
-    draws = {
-        "mean": prior.mean + params[0] / (1.0 - params[1]),
-        "persistence": params[1],
-        "shock_scale": params[-1],
-    }
+        ),
+        accept,
+        n_draws,
+        "No stationary model fits these rates.",
+    )
+    draws = ar1_parameters(prior.mean, params)
     if link is not None:
         draws[link.name] = params[2]
     return draws
@@ -335,14 +283,6 @@ def ltv_premium(draws: Mapping[str, np.ndarray], level: np.ndarray, ltv: np.ndar
     return share * np.maximum(level, 0.0)
 
 
-def _statistics(rates: np.ndarray) -> dict[str, np.ndarray]:
-    return {
-        "Spread": rates.std(axis=0),
-        "Largest yearly jump": np.abs(np.diff(rates, axis=0)).max(axis=0),
-        "Persistence": _persistence(rates),
-    }
-
-
 def _rolling(rates: np.ndarray, years: int) -> np.ndarray:
     total = np.concatenate([np.zeros((1, *rates.shape[1:])), np.cumsum(rates, axis=0)])
     return (total[years:] - total[:-years]) / years
@@ -350,24 +290,14 @@ def _rolling(rates: np.ndarray, years: int) -> np.ndarray:
 
 def predictive_checks(observed: np.ndarray, simulated: np.ndarray) -> list[ValidationResult]:
     """Compare observed statistics with simulated histories of the same length."""
-    stats = _statistics(simulated)
-    results = []
-    for name, value in _statistics(observed[:, None]).items():
-        low, high = np.percentile(stats[name], [2.5, 97.5])
-        value = float(value[0])
-        detail = f"Observed {value:.4f}; 95% of simulated histories {low:.4f} to {high:.4f}."
-        results.append(_check(name, low <= value <= high, detail, value))
-    observed_p = float(_persistence(observed[:, None])[0])
+    stats = yearly_statistics(simulated)
+    results = history_checks(yearly_statistics(observed[:, None]), stats)
+    observed_p = float(persistence_of(observed[:, None])[0])
     model_p = float(np.median(stats["Persistence"]))
     gap = abs(model_p - observed_p)
     detail = f"Model persistence {model_p:.2f}; history {observed_p:.2f}."
-    results.append(_check("Persistence against history", gap <= 0.2, detail, gap, 0.2))
+    results.append(check_result("Persistence against history", gap <= 0.2, detail, gap, 0.2))
     return results
-
-
-def _range(values: np.ndarray) -> tuple[float, float, float]:
-    low, mid, high = np.percentile(values, [10, 50, 90])
-    return float(low), float(mid), float(high)
 
 
 def _monthly_averages(series: RateSeries, years: int, start_year: int) -> np.ndarray:
@@ -392,23 +322,26 @@ def range_checks(
     """
     checks = []
     for years in (1, 5, 10):
-        simulated = _range(paths[:years].mean(axis=0))
-        recent = _range(_monthly_averages(history, years, START_YEAR))
-        detail = f"p10 / p50 / p90: model {_span(simulated)}; history {_span(recent)}"
-        record = None if long_record is None else _range(_monthly_averages(long_record, years, 0))
-        detail += "." if record is None else f"; long record {_span(record)}."
-        gap = abs(simulated[1] - recent[1])
-        checks.append(_check(f"{years}-year median", gap <= 0.015, detail, gap, 0.015))
+        simulated = range_percentiles(paths[:years].mean(axis=0))
+        recent = range_percentiles(_monthly_averages(history, years, START_YEAR))
+        detail = f"p10 / p50 / p90: model {format_range(simulated)}; history {format_range(recent)}"
+        record = (
+            None
+            if long_record is None
+            else range_percentiles(_monthly_averages(long_record, years, 0))
+        )
+        detail += "." if record is None else f"; long record {format_range(record)}."
+        checks.append(median_check(years, abs(simulated[1] - recent[1]), detail))
         width = simulated[2] - simulated[0]
         ratio = width / (recent[2] - recent[0])
         if years < 10:
-            seen = float(_width(_rolling(observed, years)))
-            low, high = np.percentile(_width(_rolling(histories, years)), [2.5, 97.5])
+            seen = float(interval_width(_rolling(observed, years)))
+            low, high = np.percentile(interval_width(_rolling(histories, years)), [2.5, 97.5])
             text = (
                 f"Observed width {seen:.2%}; 95% of simulated histories {low:.2%} to {high:.2%}. "
                 f"The model's long-run width is {width:.2%}."
             )
-            checks.append(_check(f"{years}-year width", low <= seen <= high, text, seen))
+            checks.append(check_result(f"{years}-year width", low <= seen <= high, text, seen))
         elif record is None:
             text = f"No long record was supplied. {detail}"
             checks.append(ValidationResult("10-year width", "warn", text, width, None))
@@ -417,12 +350,6 @@ def range_checks(
             status = "pass" if ok else "warn"
             checks.append(ValidationResult("10-year width", status, detail, width, None))
     return checks
-
-
-def _inside(sample: np.ndarray, observed: float, level: float) -> bool:
-    tail = 50.0 * (1.0 - level)
-    low, high = np.percentile(sample, [tail, 100.0 - tail])
-    return bool(low <= observed <= high)
 
 
 def backtest(
@@ -435,10 +362,10 @@ def backtest(
 
     `forecast(t, years)` returns paths shaped (years, paths) fitted on the first `t` years.
     """
-    noise = _Noise(seed, "backtest")
+    noise = RateNoise(seed, "backtest")
     n_paths = fixed.shape[1]
     start = 10 if rates.size >= 20 else rates.size // 2
-    scores: dict[str, dict[int, list[float]]] = {}
+    scores: Scores = {}
     coverage = {0.5: 0, 0.8: 0}
     ranks: list[float] = []
     decade = [0, 0]
@@ -461,20 +388,21 @@ def backtest(
             observed = float(rates[t : t + horizon].mean())
             for name, paths in forecasts.items():
                 sample = paths[:horizon].mean(axis=0)
-                scores.setdefault(name, {}).setdefault(horizon, []).append(crps(sample, observed))
+                add_score(scores, name, horizon, crps(sample, observed))
                 if name == "model" and horizon == 1:
                     ranks.append(float(np.mean(sample < observed)))
                     for level in coverage:
-                        coverage[level] += int(_inside(sample, observed, level))
+                        coverage[level] += int(inside_interval(sample, observed, level))
         if years == LONG_HORIZON:
             decade[0] += int(
-                _inside(forecasts["model"].mean(axis=0), rates[t : t + LONG_HORIZON].mean(), 0.8)
+                inside_interval(
+                    forecasts["model"].mean(axis=0), rates[t : t + LONG_HORIZON].mean(), 0.8
+                )
             )
             decade[1] += 1
-    averaged = {
-        name: float(np.mean([np.mean(v) for v in by.values()])) for name, by in scores.items()
-    }
-    return Backtest(averaged, coverage, len(ranks), tuple(ranks), (decade[0], decade[1]))
+    return Backtest(
+        average_scores(scores), coverage, len(ranks), tuple(ranks), (decade[0], decade[1])
+    )
 
 
 def backtest_checks(result: Backtest, accepted_spread: bool = False) -> list[ValidationResult]:
@@ -486,7 +414,7 @@ def backtest_checks(result: Backtest, accepted_spread: bool = False) -> list[Val
     name = "historical distribution"
     ratio = result.ratio(name)
     detail = f"Forecast score is {ratio:.2f} times that of the {name}."
-    checks = [_check(f"Backtest against the {name}", ratio < 1.0, detail, ratio, 1.0)]
+    checks = [check_result(f"Backtest against the {name}", ratio < 1.0, detail, ratio, 1.0)]
     for name in ("fixed assumptions", "random walk", "historical mean"):
         ratio = result.ratio(name)
         detail = f"Forecast score is {ratio:.2f} times that of the {name}. For comparison."
@@ -494,31 +422,21 @@ def backtest_checks(result: Backtest, accepted_spread: bool = False) -> list[Val
         checks.append(ValidationResult(f"Backtest against the {name}", status, detail, ratio, None))
     n = result.forecasts
     for level, hits in result.coverage.items():
-        low, high = _binomial_range(n, level)
-        detail = f"{hits} of {n} outcomes inside; expected {low} to {high}."
-        checks.append(_check(f"{level:.0%} interval coverage", low <= hits <= high, detail, hits))
-    counts = np.histogram(result.positions, bins=PIT_BINS, range=(0.0, 1.0))[0]
-    expected = n / PIT_BINS
-    statistic = float(((counts - expected) ** 2 / expected).sum())
-    detail = f"Outcomes per fifth of the forecast distribution: {', '.join(map(str, counts))}."
-    name = "Spread across the forecast distribution"
-    if accepted_spread and statistic > PIT_LIMIT:
-        detail += f" {ACCEPTED_LIMIT} a mean-reverting model overshoots slightly in a long decline."
-        checks.append(ValidationResult(name, "warn", detail, statistic, PIT_LIMIT))
-    else:
-        checks.append(_check(name, statistic <= PIT_LIMIT, detail, statistic, PIT_LIMIT))
-    hits, windows = result.long_coverage
-    detail = (
-        f"{hits} of {windows} overlapping 10-year windows inside the 80% interval. Reported only."
-    )
-    checks.append(ValidationResult("10-year coverage", "warn", detail, float(hits), None))
+        checks.append(coverage_check(level, hits, n))
+    spread = spread_check(result.positions, n)
+    if accepted_spread and spread.status == "fail":
+        spread = accept_limit(
+            spread, "a mean-reverting model overshoots slightly in a long decline."
+        )
+    checks.append(spread)
+    checks.append(long_coverage_check(result.long_coverage))
     return checks
 
 
 def fixed_paths(priors: MarketPriors, n_paths: int, seed: int) -> dict[str, np.ndarray]:
     """Return yearly rates from the engine's current fixed assumptions."""
     shape = (LONG_HORIZON, n_paths)
-    z = _Noise(seed, "fixed").standard_normal(shape)
+    z = RateNoise(seed, "fixed").standard_normal(shape)
     u = np.clip(
         1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z)),
         *priors.mortgage_rate_mapping_bounds,
@@ -551,20 +469,12 @@ def prior_check(prior: Prior, model: str, seed: int, link: Link | None = None) -
         f"Before fitting, 95% of long-run means lie between {low:.2%} and {high:.2%}, and "
         f"95% of shock sizes between {shock_low:.2%} and {shock_high:.2%}."
     )
-    return _check("Prior check", high - low < 0.15, detail, float(high - low), 0.15)
-
-
-def _source(series: RateSeries | inflation.Series, months: tuple[str, ...]) -> DataSource:
-    start, end = (CalendarMonth(*map(int, m.split("-"))) for m in (months[0], months[-1]))
-    return DataSource(series.source, start, end, series.release_date, series.version, len(months))
+    return check_result("Prior check", high - low < 0.15, detail, float(high - low), 0.15)
 
 
 def _evidence(observations: int, checks: list[ValidationResult]) -> str:
     """Label a fit's evidence. A failed check or an accepted limit caps it at moderate."""
-    clean = all(c.status != "fail" and ACCEPTED_LIMIT not in c.detail for c in checks)
-    if observations >= 30 and clean:
-        return "strong"
-    return "moderate" if observations >= 15 else "limited"
+    return evidence_level(observations, checks)
 
 
 def _saved(
@@ -577,17 +487,8 @@ def _saved(
     seed: int,
 ) -> SavedFit:
     observations = min(s.observations for s in sources)
-    return SavedFit(
-        driver=driver,
-        model=model,
-        data=sources,
-        seed=seed,
-        diagnostics=None,
-        draws=draws,
-        evidence_strength=_evidence(observations, checks),
-        validation=tuple(checks),
-        initial_state=initial,
-    )
+    strength = _evidence(observations, checks)
+    return saved_fit(driver, model, sources, draws, checks, initial, seed, strength)
 
 
 def _splice(long_record: RateSeries, recent: RateSeries) -> RateSeries:
@@ -610,7 +511,7 @@ def _clipping(latent: np.ndarray, reason: str) -> ValidationResult:
 def _starting(name: str, start: float, latest: float, limit: float = 0.005) -> ValidationResult:
     gap = abs(start - latest)
     detail = f"Starts at {start:.2%}; latest release {latest:.2%}."
-    return _check(f"Starting {name}", gap <= limit, detail, gap, limit)
+    return check_result(f"Starting {name}", gap <= limit, detail, gap, limit)
 
 
 def prefer_richer(
@@ -619,8 +520,8 @@ def prefer_richer(
 ) -> bool:
     """Keep a richer model only when it clearly improves validation."""
     ratio = richer[0].scores["model"] / simple[0].scores["model"]
-    fewer = _failures(richer[1]) < _failures(simple[1])
-    same_or_fewer = _failures(richer[1]) <= _failures(simple[1])
+    fewer = failure_count(richer[1]) < failure_count(simple[1])
+    same_or_fewer = failure_count(richer[1]) <= failure_count(simple[1])
     return (fewer and ratio <= 1.0) or (same_or_fewer and ratio <= 1.0 - RICHER_GAIN)
 
 
@@ -645,7 +546,7 @@ class _BankRate:
 
     def paths(self, draws: Draws, cpi_draws: Draws, t: int, years: int, tag: str) -> np.ndarray:
         """Simulate Bank Rate after the first `t` years, before the floor."""
-        noise = _Noise(self.seed + t, tag)
+        noise = RateNoise(self.seed + t, tag)
         shape = (years, draws["mean"].size)
         cpi = simulate(cpi_draws, self.cpi[t - 1], noise.standard_normal(shape))
         return simulate(draws, self.values[t - 1], noise.standard_normal(shape), cpi)
@@ -654,7 +555,7 @@ class _BankRate:
         """Forecast Bank Rate using only the first `t` years."""
         if t not in self.forecasts:
             seed = self.seed + t
-            cpi_draws = inflation.fit_ar1(self.cpi[:t], inflation.CPI_PRIOR, BACKTEST_PATHS, seed)
+            cpi_draws = fit_ar1(self.cpi[:t], inflation.CPI_PRIOR, BACKTEST_PATHS, seed)
             draws = _fit(
                 self.values[:t], BANK_RATE_PRIOR, BACKTEST_PATHS, seed, self.model, self.cpi[:t]
             )
@@ -705,12 +606,12 @@ def _evaluate_spread(
         seed = part.seed + end
         draws = _fit(spread[:end], part.prior, BACKTEST_PATHS, seed, model, bank.values[:end])
         future = bank.forecast(end, years)
-        shocks = _Noise(seed, part.driver).standard_normal(future.shape)
+        shocks = RateNoise(seed, part.driver).standard_normal(future.shape)
         return part.combine(future, simulate(draws, spread[end - 1], shocks, future))
 
     result = backtest(level[first:], forecast, fixed, part.seed)
     draws = _fit(spread, part.prior, n_draws, part.seed, model, bank.values)
-    noise = _Noise(part.seed, "validate")
+    noise = RateNoise(part.seed, "validate")
     past = bank_rate(
         bank.paths(bank_draws, cpi_draws, first + 1, spread.size - first - 1, part.driver)
     )
@@ -769,14 +670,14 @@ def fit_interest_rates(
         backtests["bank_rate"] = backtest(values, bank.forecast, fixed["bank_rate"], seed)
 
     draws = _fit(values, BANK_RATE_PRIOR, n_draws, seed, bank.model, cpi)
-    cpi_draws = inflation.fit_ar1(cpi, inflation.CPI_PRIOR, n_draws, seed)
+    cpi_draws = fit_ar1(cpi, inflation.CPI_PRIOR, n_draws, seed)
     histories = np.vstack(
         [
             np.full(n_draws, values[0]),
             bank_rate(bank.paths(draws, cpi_draws, 1, values.size - 1, "history")),
         ]
     )
-    noise = _Noise(seed, "steady")
+    noise = RateNoise(seed, "steady")
     shape = (30, n_draws)
     steady_cpi = simulate(cpi_draws, CPI_TARGET, noise.standard_normal(shape))
     latent = simulate(draws, float(draws["mean"].mean()), noise.standard_normal(shape), steady_cpi)
@@ -795,7 +696,7 @@ def fit_interest_rates(
         "bank_rate": _saved(
             "bank_rate",
             bank.model,
-            (_source(bank_series, months), _source(cpi_series, months)),
+            (data_source(bank_series, months), data_source(cpi_series, months)),
             draws,
             checks,
             {"bank_rate": float(values[-1]), "cpi": float(cpi[-1])},
@@ -846,8 +747,8 @@ def fit_interest_rates(
         backtests[part.rate_name] = result
         comparison = (
             f"Plain spread: score {simple[1].scores['model'] * 100:.3f} points, "
-            f"{_failures(simple[2])} failed checks. Spread linked to Bank Rate: score "
-            f"{richer[1].scores['model'] * 100:.3f} points, {_failures(richer[2])} failed checks. "
+            f"{failure_count(simple[2])} failed checks. Spread linked to Bank Rate: score "
+            f"{richer[1].scores['model'] * 100:.3f} points, {failure_count(richer[2])} failed checks. "
             f"Kept {model}."
         )
         checks = [*checks, ValidationResult("Model choice", "pass", comparison, None, None)]
@@ -857,7 +758,7 @@ def fit_interest_rates(
         fits[part.driver] = _saved(
             part.driver,
             model,
-            (_source(part.series, used), _source(bank_series, used)),
+            (data_source(part.series, used), data_source(bank_series, used)),
             spread_draws,
             checks,
             {part.driver: spread, part.rate_name: float(part.combine(values[-1], spread))},
@@ -885,7 +786,7 @@ def _fit_ltv_premium(
     values = level * scale
     draws = fit_rate(values, LTV_PREMIUM_PRIOR, n_draws, seed)
     draws["profile"] = np.tile(profile / scale, (n_draws, 1))
-    shocks = _Noise(seed, "validate").standard_normal((values.size - 1, n_draws))
+    shocks = RateNoise(seed, "validate").standard_normal((values.size - 1, n_draws))
     histories = np.vstack([np.full(n_draws, values[0]), simulate(draws, values[0], shocks)])
     checks = [
         prior_check(LTV_PREMIUM_PRIOR, AR1, seed),
@@ -902,7 +803,7 @@ def _fit_ltv_premium(
     return _saved(
         "ltv_premium",
         AR1,
-        tuple(_source(q, used) for q in quoted),
+        tuple(data_source(q, used) for q in quoted),
         draws,
         checks,
         {"ltv_premium": float(values[-1])},
@@ -912,26 +813,17 @@ def _fit_ltv_premium(
 
 def main(argv: list[str] | None = None) -> None:
     """Fit the interest rate models and save them outside the repository."""
-    parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("output", type=Path, help="Folder outside the repository for the fits.")
+    parser = fit_parser(main.__doc__)
     parser.add_argument("--long-record", type=Path, help="Folder with the long record since 1950.")
-    args = parser.parse_args(argv)
-    priors = load_market_priors(REPOSITORY_ROOT / "configs" / "example_market.yaml")
+    args = parse_fit_args(parser, argv)
+    priors = example_priors()
     record = load_rates(args.long_record) if args.long_record else None
     cpi = inflation.load_series()["D7BT"]
     fits, backtests = fit_interest_rates(load_rates(), cpi, priors, record)
-    for name, result in backtests.items():
-        print(name, {k: round(v * 100, 3) for k, v in result.scores.items()})
+    print_backtests(backtests)
     for driver, fit in fits.items():
-        write_fit(fit, args.output / f"{driver}.json")
-        print(
-            driver,
-            fit.model,
-            fit.evidence_strength,
-            {k: round(float(v.mean()), 4) for k, v in fit.draws.items() if v.ndim == 1},
-        )
-        for check in fit.validation:
-            print(f"  {check.status}: {check.name}. {check.detail}")
+        summary = draw_means(fit, scalars_only=True)
+        save_and_report(fit, args.output, (driver, fit.model, fit.evidence_strength, summary))
 
 
 if __name__ == "__main__":

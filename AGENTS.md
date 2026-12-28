@@ -46,7 +46,8 @@ The web app in `app/` runs locally with NiceGUI. It loads configs and runs the e
 | `docs/modeling/` | Modeling notes for the assumptions |
 | `tests/` | Simulator tests, with app tests in `tests/app/` and evaluation checks in `tests/evaluation/` |
 
-The modules in `src/household_planner/` fall into these groups:
+The [module map](docs/modules.md) has the full list of modules. In `src/household_planner/` they
+fall into these groups:
 
 - **Config and time:** frozen config dataclasses, YAML loading and export, and the simulation
   calendar.

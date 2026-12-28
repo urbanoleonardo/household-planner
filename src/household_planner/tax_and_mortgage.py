@@ -9,6 +9,10 @@ from household_planner.jurisdictions.uk import UKJurisdiction
 
 
 def ltv_rate_spread(ltv: np.ndarray) -> np.ndarray:
+    """Return the fixed annual mortgage rate adjustment for each loan-to-value ratio.
+
+    The adjustment steps up at loan-to-value ratios of 60%, 75%, 85%, and 90%.
+    """
     return np.where(
         ltv <= 0.60,
         -0.0024,
@@ -26,6 +30,17 @@ def solve_max_house(
     other_fees: float,
     jurisdiction: Jurisdiction | None = None,
 ) -> float:
+    """Return the highest home price that a loan and savings can buy.
+
+    Args:
+        max_loan: Largest mortgage available.
+        usable_pool: Savings available for the purchase.
+        other_fees: Moving costs other than property transaction tax.
+        jurisdiction: Country rules for the property transaction tax. Defaults to the UK.
+
+    Returns:
+        The price left after the fees and the transaction tax on that price, or 0.
+    """
     jur = jurisdiction or UKJurisdiction()
     budget = max_loan + usable_pool - other_fees
     price = max(0.0, budget - 35_000.0)
@@ -37,6 +52,7 @@ def solve_max_house(
 def monthly_pmt(
     principal: np.ndarray, annual_rate: np.ndarray, rem_months: np.ndarray
 ) -> np.ndarray:
+    """Return the monthly payment that repays `principal` over `rem_months` months."""
     r = annual_rate / 12.0
     factor = (1.0 + r) ** rem_months
     if np.any(r == 0.0):
