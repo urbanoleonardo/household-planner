@@ -34,6 +34,7 @@ from household_planner.monthly import MonthlyRecorder
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
 from household_planner.spending import Spending
+from household_planner.trace import TraceCallback, Tracer
 
 
 @dataclass
@@ -101,6 +102,7 @@ def run_10y_sim(
     fits: Fits | None = None,
     market_paths: MarketPathsMode | str | None = None,
     supplied_paths: SuppliedPathMap | None = None,
+    trace: TraceCallback | None = None,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
 
@@ -120,6 +122,8 @@ def run_10y_sim(
         supplied_paths: Market drivers to use in place of simulated ones, by driver name. Each
             is a `MarketPath` or an array of shape (months, futures) in the driver's unit.
             Drivers left out are simulated.
+        trace: Function called at the end of each month with that month's balances and flows
+            for every future. The run does not keep earlier months.
 
     Returns:
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
@@ -172,9 +176,12 @@ def run_10y_sim(
     market = None
     if market_paths is not None:
         market = MarketPathRecorder(market_paths, macro, priors, draws, household, n_paths, months)
+    tracer = None if trace is None else Tracer(state, trace)
 
     for m in range(months):
         draws.set_month(m)
+        if tracer is not None:
+            tracer.open(m)
         ledger = Ledger()
         inflation = macro.inflation(m)
         cpi_cum = inflation.cumulative
@@ -187,6 +194,8 @@ def run_10y_sim(
         context = MonthContext(m, MonthState(ledger, inflation))
 
         timeline.step(Phase.HOME_VALUE, context)
+        if tracer is not None:
+            tracer.home_grown()
         if jurisdiction is not None:
             run.jurisdiction = jurisdiction
 
@@ -203,6 +212,8 @@ def run_10y_sim(
 
         ledger.add_outflow(Outflow.SHOCK, spending.shock(inflation))
 
+        if tracer is not None:
+            tracer.repay()
         loan.balance = np.maximum(
             0.0, loan.balance - np.maximum(0.0, loan.payment - loan.balance * (loan.rate / 12.0))
         )
@@ -211,7 +222,10 @@ def run_10y_sim(
 
         timeline.step(Phase.SAVING, context)
 
-        settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m)
+        if tracer is None:
+            settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m)
+        else:
+            settle(state, ledger, m, cpi_cum, emergency, macro, r_cash_isa_m, tracer)
 
         timeline.step(Phase.REPORT, context)
         run.reports.update(ledger.reports)
@@ -219,6 +233,8 @@ def run_10y_sim(
             recorder.record(state, cpi_cum, ledger)
         if market is not None:
             market.record(inflation)
+        if tracer is not None:
+            tracer.close(ledger, cpi_cum)
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
