@@ -13,9 +13,10 @@ from nicegui import ui
 from app.edits import Path, edited_paths, replace_at, value_at
 from app.inputs.fields import FieldDef, Kind
 from app.inputs.form import Form
+from app.inputs.growth import GrowthForm
 from app.style import box, button, text
 from household_planner.calendar import Calendar
-from household_planner.config import ConfigSet, MemberConfig
+from household_planner.config import ConfigSet, MarketPriors, MemberConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -117,7 +118,7 @@ ON_RESET_ALL: WeakKeyDictionary[Any, Callable[[], None]] = WeakKeyDictionary()
 """The edit forms drawn for each shell, including ones since removed."""
 
 
-class EditableForm(Form):
+class EditableForm(GrowthForm):
     """A form that highlights edited fields and offers Reset for each."""
 
     def __init__(
@@ -135,6 +136,7 @@ class EditableForm(Form):
         self._resets: dict[Path, ui.label] = {}
         self._counts: dict[str, ui.label] = {}
         self._notify = on_change
+        self._start_growth(shell)
         super().__init__(value, calendar, on_change=self._changed, **options)
         for name, (details, _) in self._group_elements.items():
             summary, body = list(details)
@@ -152,9 +154,21 @@ class EditableForm(Form):
         FORMS.setdefault(shell, []).append(self)
 
     def _render_field(self, path: Path, definition: FieldDef, label: str) -> Any:
+        if self._slot(path) is not None:
+            return self._render_growth(path, definition, label)
+        control = self._plain_field(path, definition, label)
+        if self._panel_of(path) is not None and path[-1] in ("mode", "variation_std"):
+            control.element.classes("hp-wide")
+        if self._is_bonus(path):
+            with control.element:
+                note = text("When off, the bonus is paid at its target each year.", "hp-muted")
+            note.move(control.element, 2)
+        return control
+
+    def _plain_field(self, path: Path, definition: FieldDef, label: str) -> Any:
         if path[0] == "cpi_path" and path[1] == len(self.value.cpi_path) - 1:
             label = f"{label} on"
-        control = super()._render_field(path, definition, label)
+        control = Form._render_field(self, path, definition, label)
         head, widget, *_ = list(control.element)
         head.on("click", js_handler=_FOCUS_INPUT)
         unsigned = definition.above is not None or (
@@ -175,6 +189,12 @@ class EditableForm(Form):
 
     def _applies(self, path: Path) -> bool:
         owner = value_at(self.value, path[:-1])
+        if owner is None:
+            return False
+        if path == ("fixed_bills_cpi_multiplier",) and isinstance(owner, MarketPriors):
+            config = self.shell.state.config
+            if config is not None and config.household.household.spending.fixed_bills_growth:
+                return False
         if isinstance(owner, MemberConfig) and path[-1] == "id":
             return False
         return super()._applies(path)
@@ -187,9 +207,12 @@ class EditableForm(Form):
 
     def _settle(self, path: Path, value: Any) -> Any:
         """Return the value a field that no longer applies should hold."""
+        if self._panel_of(path) is not None:
+            return value
         return value_at(self._baseline, path)
 
     def _changed(self, value: Any) -> None:
+        self._sync_growth()
         for path, control in self._controls.items():
             if self._applies(path):
                 continue
@@ -199,12 +222,17 @@ class EditableForm(Form):
                 self.value = replace_at(self.value, path, settled)
                 self._check(control, settled)
                 self._display(path, settled)
+        self._sync_growth()
         self._mark_edits()
         self._notify(self.value)
 
     def _mark_edits(self) -> None:
         """Highlight edited fields and update the section counts."""
-        edited = {path for path in edited_paths(self._baseline, self.value) if self._applies(path)}
+        edited = {
+            path
+            for path in edited_paths(self._baseline, self.value)
+            if self._applies(path) and not self._follows_mode(path)
+        }
         self.edit_count = len(edited)
         for path, control in self._controls.items():
             is_edited = path in edited
@@ -220,6 +248,11 @@ class EditableForm(Form):
     def reset(self, path: Path) -> None:
         """Restore one field to its loaded value."""
         value = value_at(self._baseline, path)
+        panel = self._panel_of(path)
+        if panel is not None and (path[-1] == "mode" or self._follows_mode(path)):
+            panel.choose(value_at(self._baseline, panel.part("mode")))
+            self.shell.refresh_banner()
+            return
         if self.on_display is not None:
             self.on_display(path, value)
         self.edit(path, value)
@@ -231,6 +264,8 @@ class EditableForm(Form):
         control = self._controls[path]
         if self.on_display is not None:
             self.on_display(path, value)
+        if self._show_growth(path, value):
+            return
         widget = list(control.element)[1]
         if isinstance(widget, ui.input):
             kind = self._kind(control.definition)
@@ -276,11 +311,19 @@ def render(shell: Shell) -> None:
             return
         state.config = setter(state.config, value)
         state.error = None
+        if setter is _set_market:
+            household._sync_growth()
+        else:
+            market._refresh_visibility()
+            multiplier = ("fixed_bills_cpi_multiplier",)
+            loaded = value_at(market._baseline, multiplier)
+            if not market._applies(multiplier) and value_at(market.value, multiplier) != loaded:
+                market.reset(multiplier)
         advanced_count.set_text(_count_label(market.edit_count))
         _toggle(reset, state.edited)
         shell.refresh_banner()
 
-    EditableForm(
+    household = EditableForm(
         shell,
         "household",
         baseline.household.household,
