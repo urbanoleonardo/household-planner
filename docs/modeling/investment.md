@@ -13,8 +13,9 @@ times the change in yield:
 
 `return = yield / 12 - duration * (next yield - yield)`
 
-Until the interest-rate model is wired in, the yield is a mean-reverting 10-year gilt yield,
-fitted yearly and stepped monthly. `bond_returns` accepts any yield path.
+The yield is a mean-reverting 10-year gilt yield, fitted yearly and stepped monthly. With the
+`driver_correlations` fit, it instead reverts toward a level that moves with Bank Rate, as
+described in [the correlations note](correlations.md). `bond_returns` accepts any yield path.
 
 **Exchange rate.** The value of one US dollar in pounds is a random walk with no trend. Each
 month's log change is normal around zero.
@@ -221,11 +222,12 @@ without saved fits are unchanged.
 - Bond returns are derived from one gilt yield with a fixed duration. They leave out credit
   risk, the shape of the yield curve, and convexity.
 - From today's 5.17% yield, the bond model's 10-year range is 4.10% / 5.29% / 6.46% a year. Mean
-  reversion makes long bond ranges from a single starting yield narrow. This should be revisited
-  when the interest-rate model replaces the gilt yield. Yields can go slightly below zero, in
+  reversion makes long bond ranges from a single starting yield narrow. The
+  [yield linked to Bank Rate](correlations.md) gives a similar range. Yields can go slightly
+  below zero, in
   about 0.2% of months simulated from today's yield and about 1% in the validation simulations.
-- Equity, bonds, and the exchange rate are independent of each other until the links between
-  drivers are modeled. In history, developed equity and the dollar's value in pounds have a
+- Equity, bonds, and the exchange rate are independent of each other unless the
+  [correlations between drivers](correlations.md) are in use. In history, developed equity and the dollar's value in pounds have a
   monthly correlation of about -0.40.
 - The backtest has 26 yearly forecasts, so differences of a few percent are noise.
 - A currency-hedged holding keeps the foreign return and leaves out the interest-rate

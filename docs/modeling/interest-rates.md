@@ -171,7 +171,8 @@ months since 1997.
   in equal amounts.
 - Accounts that grow at the cash ISA rate earn the savings rate. Today this is the LTV pot.
 - `Macro.interest_rates` holds this year's Bank Rate, 75% LTV mortgage rate, and savings rate.
-  Bond returns do not use these rates yet.
+  With the `driver_correlations` fit, bond returns follow Bank Rate, as described in
+  [the correlations note](correlations.md).
 
 ## Expected effect
 
@@ -193,7 +194,8 @@ saved fits are unchanged.
   about 0.3 to 0.5 points below the forecast median in most years. Fitting that decline more
   closely would overfit one episode.
 - The mortgage spread moves independently of Bank Rate, although in history it widened when
-  Bank Rate fell. This makes the mortgage range wider than history.
+  Bank Rate fell. This makes the mortgage range wider than history. The
+  [correlations between drivers](correlations.md) link the two shocks.
 - Savings rates are the average quoted variable cash ISA rate, which is below the best rates on
   offer. The linked savings model is chosen in 11 of the 12 possible sampling months.
 - The LTV premium reverts toward its average since 2013, which is wider than today's premiums.

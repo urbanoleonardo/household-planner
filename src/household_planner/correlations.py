@@ -15,22 +15,24 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 
-from household_planner.calendar import MONTHS_PER_YEAR, CalendarMonth
+from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
 from household_planner.config import BOND_INDEX
 from household_planner.config_io import REPOSITORY_ROOT
-from household_planner.fits import DataSource, SavedFit, ValidationResult, write_fit
-from household_planner.house_prices import HOUSE_PRICES, MIN_GROWTH
+from household_planner.draws import DrawSource
+from household_planner.fits import DataSource, FitError, SavedFit, ValidationResult, write_fit
+from household_planner.house_prices import HOUSE_PRICES, MIN_GROWTH, HousePriceProcess
 from household_planner.investments import (
     DEFAULT_INDEX,
     MONTHLY,
     USD_GBP,
+    InvestmentProcess,
     bond_return,
 )
-from household_planner.rates import BANK_RATE, MORTGAGE_SPREAD
+from household_planner.rates import BANK_RATE, MORTGAGE_SPREAD, InterestRatesProcess
 
 DRIVER = "driver_correlations"
 MODEL = "normal_inverse_wishart_shocks"
@@ -58,6 +60,7 @@ Draws = dict[str, np.ndarray]
 
 
 def _models() -> tuple[ModuleType, ModuleType, ModuleType, ModuleType]:
+    # The fitting modules import `macro`, which registers this process.
     from household_planner import (
         house_prices_model,
         inflation_model,
@@ -721,6 +724,112 @@ def fit_driver_correlations(
         initial_state={},
     )
     return fit, scores
+
+
+# Engine
+
+
+def _check_fit(fit: SavedFit) -> None:
+    where = f"fit '{fit.driver}'"
+    if fit.model != MODEL:
+        raise FitError(f"{where}: model must be {MODEL}.")
+    k = len(DRIVERS)
+    matrix = fit.draws.get("correlation")
+    if matrix is None or matrix.shape[1:] != (k, k):
+        raise FitError(f"{where}: draws.correlation must hold one {k}x{k} matrix per draw.")
+    diagonal = np.diagonal(matrix, axis1=1, axis2=2)
+    if not (np.allclose(diagonal, 1.0) and np.allclose(matrix, matrix.transpose(0, 2, 1))):
+        raise FitError(f"{where}: draws.correlation must hold correlation matrices.")
+    if np.any(np.linalg.eigvalsh(matrix)[:, 0] <= 0.0):
+        raise FitError(f"{where}: draws.correlation matrices must be positive definite.")
+    for name in YIELD_PARAMETERS:
+        values = fit.draws.get(f"yield_{name}")
+        if values is None or values.ndim != 1:
+            raise FitError(f"{where}: draws.yield_{name} must hold one value per draw.")
+    persistence = fit.draws["yield_persistence"]
+    if np.any((persistence < 0.0) | (persistence >= 1.0)):
+        raise FitError(f"{where}: draws.yield_persistence must be at least 0 and below 1.")
+    if np.any(fit.draws["yield_shock_scale"] < 0.0):
+        raise FitError(f"{where}: draws.yield_shock_scale must be 0 or more.")
+    share = fit.draws["yield_pass_through"]
+    if np.any((share < 0.0) | (share > MAX_PASS_THROUGH)):
+        raise FitError(f"{where}: draws.yield_pass_through must be between 0 and 1.")
+
+
+class CorrelatedDraws(DrawSource):
+    """A run's draws in which the shocks of `DRIVERS` are correlated within each year."""
+
+    def __init__(
+        self, draws: DrawSource, correlation: np.ndarray, sources: Mapping[str, str]
+    ) -> None:
+        super().__init__(draws._seed, draws._n_paths)
+        self._clock = draws._clock
+        self._years = DrawSource(draws._seed, draws._n_paths)
+        self._drawer = YearShocks(correlation)
+        self._sources = dict(sources)
+        self._year = -1
+        self._shocks: dict[str, np.ndarray] = {}
+
+    def _draw_year(self, year: int) -> None:
+        first = year * MONTHS_PER_YEAR
+        self._years.set_month(first)
+        raw = np.stack(
+            [self._years.normal(f"macro.{DRIVER}.{name}", 0.0, 1.0) for name in DRIVERS], axis=-1
+        )
+        months = []
+        for offset in range(MONTHS_PER_YEAR):
+            self._years.set_month(first + offset)
+            months.append(
+                np.stack(
+                    [self._years.normal(f"macro.{n}.shock", 0.0, 1.0) for n in MONTHLY_DRIVERS],
+                    axis=-1,
+                )
+            )
+        joint, spread = self._drawer.draw(raw, np.array(months))
+        self._shocks = {name: joint[:, i] for i, name in enumerate(DRIVERS)} | spread
+        self._year = year
+
+    def normal(self, source: str, mean: float, std: float) -> np.ndarray:
+        """Draw normal values, correlating the shocks of the linked drivers."""
+        name = self._sources.get(source)
+        if name is None:
+            return super().normal(source, mean, std)
+        year, offset = divmod(self.month, MONTHS_PER_YEAR)
+        if year != self._year:
+            self._draw_year(year)
+        shocks = self._shocks[name]
+        return mean + std * (shocks[offset] if name in MONTHLY_DRIVERS else shocks)
+
+
+class CorrelationProcess:
+    """Correlated driver shocks and the Bank Rate link of the bond yield from one saved fit."""
+
+    name: ClassVar[str] = DRIVER
+    drivers: ClassVar[tuple[str, ...]] = (DRIVER,)
+
+    def __init__(self, fits: Mapping[str, SavedFit], draws: DrawSource, calendar: Calendar) -> None:
+        del calendar
+        fit = fits[DRIVER]
+        _check_fit(fit)
+        houses = [d for d in fits if d.startswith(HousePriceProcess.driver_prefix)]
+        needed = [*DRIVERS[:3], *MONTHLY_DRIVERS]
+        missing = [d for d in needed if d not in fits] + ([] if houses else [HOUSE_PRICES])
+        if missing:
+            raise FitError(f"The {DRIVER} fit also needs {', '.join(missing)}.")
+        linked = {f"macro.{d}.shock": d for d in needed}
+        linked |= {f"macro.{d}.shock": HOUSE_PRICES for d in houses}
+        for d in (*needed, *houses):
+            if "tail_df" in fits[d].draws:
+                raise FitError(f"fit '{d}': {DRIVER} needs normal shocks.")
+        index = (draws.random(f"macro.{DRIVER}.parameters") * fit.draw_count).astype(int)
+        self.correlation = fit.draws["correlation"][index]
+        self.linked_yield = {n: fit.draws[f"yield_{n}"][index] for n in YIELD_PARAMETERS}
+        self.draws = CorrelatedDraws(draws, self.correlation, linked)
+
+    def link(self, processes: Mapping[str, Any]) -> None:
+        """Drive the investment process's bond yield from the interest rate process."""
+        investments: InvestmentProcess = processes[InvestmentProcess.name]
+        investments.follow_rates(processes[InterestRatesProcess.name], self.linked_yield)
 
 
 # Data
