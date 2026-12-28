@@ -291,7 +291,9 @@ class _Panel:
         linked = setting.mode == "linked"
         note = self.slot.on_note(self.owner)
         if linked and self.path[-1] == "fixed_bills_growth":
-            note += f" Set a margin to grow faster or slower than {driver_name(setting.driver)}."
+            note += (
+                f" Use {MARGIN_LABEL} to grow faster or slower than {driver_name(setting.driver)}."
+            )
         self.note.set_text(note)
         label = MARGIN_LABEL if linked else ("Yearly raise" if self.slot.fixed else "Yearly growth")
         rate = self.controls["rate"]
@@ -436,6 +438,11 @@ class GrowthForm(Form):
             return self._bonuses[path]
         panel = self._panel_of(path)
         if panel is None:
+            if path[-1] == "pay_rules":
+                job = value_at(self.value, path[:-1])
+                if isinstance(job, JobConfig) and job.growth is not None:
+                    choices = dict(definition.choices) | {"flat_salary": FLAT_WITH_GROWTH}
+                    definition = replace(definition, choices=tuple(choices.items()))
             return super()._widget(path, definition, kind, value)
         if path[-1] == "mode":
             holder = box("hp-modes").props("role=group")

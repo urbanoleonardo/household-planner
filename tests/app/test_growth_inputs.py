@@ -343,3 +343,32 @@ def test_flat_salary_wording_follows_growth() -> None:
         await user.should_see("Follows the salary growth above.")
 
     _visit(state, visit)
+
+
+def test_flat_salary_label_holds_when_the_editor_opens() -> None:
+    """Check the pay rules label of a job that opens with growth, editable or read-only."""
+    events = CONFIG.household.shared_events
+    job = next(e for e in events if e.id == "partner_job")
+    grown = replace(job, config=replace(job.config, growth=GrowthSetting("fixed", 0.02)))
+    household = replace(
+        CONFIG.household, shared_events=tuple(grown if e is job else e for e in events)
+    )
+    state = _state(replace(CONFIG, household=household))
+
+    async def visit(user: User, shell: Shell) -> None:
+        _click(user, "event:partner_job")
+        rules = _find(user, "config.pay_rules")
+        assert not rules.enabled
+        assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
+
+        _click(user, "Shared setup")
+        _click(user, "event:partner_job")
+        _click(user, "close-editor")
+        _click(user, "event:partner_job")
+        rules = _find(user, "config.pay_rules")
+        assert rules.enabled
+        assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
+        _set(user, PAY, False)
+        assert "no growth" in rules.options["flat_salary"]
+
+    _visit(state, visit)
