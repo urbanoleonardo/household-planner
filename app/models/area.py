@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from nicegui import background_tasks, run, ui
 
-from app import adapter
+from app.fits import FITS_FOLDER, FitSet
 from app.models import catalog, links, page
 from app.models.driver import (
     Driver,
@@ -20,7 +20,8 @@ from app.models.driver import (
     InputLink,
     rate,
 )
-from app.models.inflation import EngineFutures
+from app.models.inflation import EXAMPLE_NOTE, EngineFutures
+from app.models.saved import example_fits, shown_fits
 from app.outputs import month_label
 from app.style import box, button, text
 from household_planner.calendar import SimulationPeriod
@@ -35,14 +36,11 @@ _TOP = "window.scrollTo(0, 0)"
 
 
 def _read(
-    request: FuturesRequest, futures: FuturesSource, example: bool
+    request: FuturesRequest, futures: FuturesSource, saved: FitSet | None
 ) -> tuple[Mapping[str, SavedFit], dict[str, Fitted]]:
-    fits = adapter.load_fits(adapter.EXAMPLE_FITS if example else None)
+    fits = example_fits(request.period.start) if saved is None else shown_fits(saved)
     request = FuturesRequest(fits, request.period, request.n_paths, request.seed)
-    pages: dict[str, Fitted] = {}
-    for tab in catalog.TABS:
-        pages.update(tab.read(request, futures))
-    return fits, pages
+    return fits, catalog.read_pages(request, futures)
 
 
 class ModelsArea:
@@ -51,6 +49,7 @@ class ModelsArea:
     def __init__(self, shell: Shell, futures: FuturesSource | None = None) -> None:
         self.shell = shell
         self.futures = EngineFutures() if futures is None else futures
+        self._example_futures = EngineFutures(EXAMPLE_NOTE) if futures is None else futures
         self.tab = OVERVIEW
         self.chosen = {tab.id: tab.drivers[0].id for tab in catalog.TABS}
         self.back: InputLink | None = None
@@ -60,6 +59,8 @@ class ModelsArea:
         self.fits: Mapping[str, SavedFit] = {}
         self.pages: dict[str, Fitted] = {}
         self._request: FuturesRequest | None = None
+        self._saved: FitSet | None = None
+        self.shown: tuple[DriverTab, ...] = catalog.TABS
         self._tabs: dict[str, ui.element] = {}
         self._chips: dict[str, ui.element] = {}
         self.root = box("hp-models", "section").props('aria-label="Models"')
@@ -78,18 +79,23 @@ class ModelsArea:
         if state.config is None:
             self._draw()
             return
-        request = FuturesRequest({}, self.period(), state.n_paths, state.seed)
-        if self.state == "idle" or (self.state == "ready" and request != self._request):
+        if self.state == "idle" or self._changed():
             self.load()
         elif self.state != "loading":
             self._draw()
 
-    def refresh(self) -> None:
-        """Read the models again if the simulation period or size changed."""
+    def _current(self) -> FuturesRequest:
         state = self.shell.state
-        if state.config is None or self.state != "ready":
-            return
-        if FuturesRequest({}, self.period(), state.n_paths, state.seed) != self._request:
+        return FuturesRequest({}, self.period(), state.n_paths, state.seed)
+
+    def _changed(self) -> bool:
+        if self.state not in ("ready", "error"):
+            return False
+        return self._current() != self._request or self.shell.state.fits is not self._saved
+
+    def refresh(self) -> None:
+        """Read the models again if the saved fits, simulation period, or size changed."""
+        if self.shell.state.config is not None and self._changed():
             self.load()
 
     def show_example(self, example: bool) -> None:
@@ -97,17 +103,29 @@ class ModelsArea:
         self.example = example
         self.load()
 
+    def retry(self) -> None:
+        """Read the saved fits from the config folder again."""
+        self.state = "idle"
+        self.shell.runner.reload_fits()
+        self.load()
+
     def load(self) -> None:
-        """Read the saved fits in the background."""
-        state = self.shell.state
-        self._request = FuturesRequest({}, self.period(), state.n_paths, state.seed)
+        """Build the driver pages from the saved fits in the background."""
+        self._request = self._current()
+        self._saved = self.shell.state.fits
+        if self.example and (self._saved.used or self._saved.unsupported or self._saved.error):
+            self.example = False
         self.state = "loading"
         self._draw()
-        background_tasks.create(self._load(self._request), name="models")
+        background_tasks.create(self._load(self._request, self._saved), name="models")
 
-    async def _load(self, request: FuturesRequest) -> None:
+    async def _load(self, request: FuturesRequest, saved: FitSet) -> None:
+        source = self._example_futures if self.example else self.futures
         try:
-            self.fits, self.pages = await run.io_bound(_read, request, self.futures, self.example)
+            self.fits, self.pages = await run.io_bound(
+                _read, request, source, None if self.example else saved
+            )
+            self.shown = catalog.tabs(self.fits)
             self.state = "ready"
         except Exception as error:  # noqa: BLE001 - the area reports any unreadable fit
             _LOG.exception("The saved models could not be read.")
@@ -120,7 +138,7 @@ class ModelsArea:
 
     def open_driver(self, driver_id: str, back: InputLink | None = None) -> None:
         """Open a driver's page, remembering the input it was opened from."""
-        tab = catalog.tab_of(driver_id)
+        tab = catalog.tab_of(driver_id, self.shown)
         if tab is None:
             raise ValueError(f"No Models tab holds '{driver_id}'.")
         self.tab = tab.id
@@ -158,7 +176,7 @@ class ModelsArea:
                 with box("hp-card"):
                     text(f"Could not read the saved models. {self.error}", "hp-mnote hp-fail")
                     with box():
-                        button("Try again", self.load, "hp-primary")
+                        button("Try again", self.retry, "hp-primary").mark("models-retry")
             elif self.state == "ready":
                 self._ready()
 
@@ -171,12 +189,20 @@ class ModelsArea:
                         box("hp-mskeleton").style(f"width: {width}%")
 
     def _ready(self) -> None:
+        ids = {tab.id: tab for tab in self.shown}
+        if self.tab != OVERVIEW and self.tab not in ids:
+            self.tab = OVERVIEW
+        for tab in self.shown:
+            if self.chosen.get(tab.id) not in {driver.id for driver in tab.drivers}:
+                self.chosen[tab.id] = tab.drivers[0].id
         if not self.fits:
             with box("hp-card"):
                 text("No saved models yet", tag="h3")
+                folder = self.shell.state.fits.folder
+                where = folder or f"the {FITS_FOLDER} folder of your config folder"
                 text(
                     "Every driver uses fixed values. Fit the models outside the app and save "
-                    f"them in {adapter.fits_folder()} to see them here.",
+                    f"them in {where} to see them here.",
                     "hp-muted",
                 ).style("overflow-wrap: anywhere")
                 with box():
@@ -186,7 +212,7 @@ class ModelsArea:
                 text("These are synthetic example models, not saved fits.")
                 button("Back to saved models", partial(self.show_example, False))
         with box("hp-mtabs", "nav").props('role=tablist aria-label="Models"'):
-            for tab_id, label in ((OVERVIEW, "Overview"), *((t.id, t.label) for t in catalog.TABS)):
+            for tab_id, label in ((OVERVIEW, "Overview"), *((t.id, t.label) for t in self.shown)):
                 element = text(label, "hp-tab", "button").props("role=tab")
                 element.on("click", partial(self._choose_tab, tab_id)).mark(f"tab:{tab_id}")
                 self._tabs[tab_id] = element
@@ -207,7 +233,7 @@ class ModelsArea:
         self._body.clear()
         self._chips = {}
         with self._body:
-            tab = next((t for t in catalog.TABS if t.id == self.tab), None)
+            tab = next((t for t in self.shown if t.id == self.tab), None)
             if tab is None:
                 self._overview()
                 return
@@ -239,7 +265,7 @@ class ModelsArea:
 
     def _overview(self) -> None:
         assert self._request is not None
-        drivers = catalog.drivers()
+        drivers = catalog.drivers(self.shown)
         period = self._request.period
         text(
             f"{len(self.pages)} of {len(drivers)} drivers are fitted to data. Fitted values "
@@ -256,7 +282,7 @@ class ModelsArea:
         config = self.shell.state.config
         assert config is not None
         fitted = self.pages.get(driver.id)
-        opens = catalog.tab_of(driver.id) is not None
+        opens = catalog.tab_of(driver.id, self.shown) is not None
         classes = "hp-card hp-mcard" + ("" if fitted else " hp-mfixed")
         card = box(classes, "button" if opens else "div").mark(f"card:{driver.id}")
         if opens:
@@ -271,6 +297,8 @@ class ModelsArea:
                     with box():
                         text(rate(overall.typical), "hp-mvalue")
                         text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
+                elif fitted.note:
+                    text("Saved fit, not run by the engine yet", "hp-muted")
                 page.evidence(fitted.evidence)
                 text(", ".join(source.source for source in fitted.data), "hp-muted")
             else:

@@ -7,11 +7,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from app.edits import Path, value_at
-from app.inputs.fields import FIELDS, MODEL_LABELS, FieldDef, model_of
+from app.inputs.fields import MODELED_FIELDS, field_def
 from app.inputs.household import FORMS, EditableForm
 from app.models.driver import InputLink
 from app.style import text
-from household_planner.config import ConfigSet
+from household_planner.config import ConfigSet, EstateChargeSettings, GrowthSetting
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -45,12 +45,26 @@ def forms(shell: Shell) -> list[EditableForm]:
     ]
 
 
-def _name(definition: FieldDef, owner: Any) -> str:
-    return MODEL_LABELS.get((type(owner), definition.label), definition.label)
+def model_of(owner: Any, name: str) -> str:
+    """Return the id of the economic driver an input follows, or an empty string."""
+    entry = MODELED_FIELDS.get((type(owner), name))
+    if entry is None:
+        return ""
+    default, setting, _ = entry
+    if isinstance(owner, EstateChargeSettings):
+        return owner.index_type if owner.index_type in ("cpi", "rpi") else ""
+    growth: GrowthSetting | None = getattr(owner, setting) if setting else None
+    if growth is None:
+        return default
+    return growth.driver if growth.mode == "linked" else ""
+
+
+def _name(owner: Any, name: str) -> str:
+    return MODELED_FIELDS[(type(owner), name)][2] or field_def(owner, name).label
 
 
 def _label(form: EditableForm, path: Path) -> str:
-    label = _name(form._controls[path].definition, value_at(form.value, path[:-1]))
+    label = _name(value_at(form.value, path[:-1]), str(path[-1]))
     name = getattr(form.value, "name", None)
     return f"{name}: {label}" if isinstance(name, str) else label
 
@@ -59,8 +73,6 @@ def add_links(shell: Shell) -> None:
     """Add or update How this is modeled on each drawn input that follows a driver."""
     for form in forms(shell):
         for path, control in form._controls.items():
-            if not control.definition.model:
-                continue
             driver = _driver(form, path)
             link = next((e for e in control.element if "hp-model-link" in e.classes), None)
             if link is None:
@@ -75,7 +87,8 @@ def add_links(shell: Shell) -> None:
 
 
 def _driver(form: EditableForm, path: Path) -> str:
-    return model_of(form._controls[path].definition, value_at(form.value, path[:-1]))
+    name = path[-1]
+    return model_of(value_at(form.value, path[:-1]), name) if isinstance(name, str) else ""
 
 
 def _open(shell: Shell, form: EditableForm, path: Path) -> None:
@@ -106,10 +119,9 @@ def _walk(owner: Any, path: Path, scope: str | None, event: Any, form: str) -> l
     for entry in fields(owner):
         value = getattr(owner, entry.name)
         here = (*path, entry.name)
-        definition = FIELDS.get(type(owner), {}).get(entry.name)
-        driver = model_of(definition, owner) if definition is not None else ""
-        if definition is not None and driver:
-            label = _name(definition, owner)
+        driver = model_of(owner, entry.name)
+        if driver:
+            label = _name(owner, entry.name)
             label = label if event is None else f"{event.name}: {label}"
             event_id = None if event is None else event.id
             found.append(InputLink(label, driver, scope, event_id, form, here))

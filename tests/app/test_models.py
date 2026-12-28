@@ -275,17 +275,19 @@ def test_driver_page_sections() -> None:
 
 
 @pytest.fixture
-def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the app at an empty folder of saved fits."""
-    monkeypatch.setenv(adapter.FITS_VARIABLE, str(tmp_path))
+def folder(tmp_path: Path) -> Path:
+    """Return a config folder with an empty folder of saved fits."""
+    (tmp_path / FITS_FOLDER).mkdir()
     return tmp_path
 
 
-def _visit(config: ConfigSet, check: Callable[[User, Shell], Awaitable[None]]) -> None:
+def _visit(
+    config: ConfigSet, check: Callable[[User, Shell], Awaitable[None]], folder: Path
+) -> None:
     shells: list[Shell] = []
 
     async def visit() -> None:
-        state = AppState(config, "Baseline example", n_paths=200)
+        state = AppState(config, "Baseline example", n_paths=200, config_folder=folder)
         async with user_simulation(lambda: shells.append(Shell(state))) as user:
             await user.open("/")
             await check(user, shells[-1])
@@ -324,7 +326,7 @@ def test_no_saved_fits_shows_fixed_values(config: ConfigSet, folder: Path) -> No
         user.find(marker="area:inputs").click()
         assert shell.root.props["data-pane"] == "inputs"
 
-    _visit(config, check)
+    _visit(config, check, folder)
 
 
 def test_inflation_tab(config: ConfigSet, folder: Path) -> None:
@@ -339,28 +341,29 @@ def test_inflation_tab(config: ConfigSet, folder: Path) -> None:
         await user.should_see("Long-run average")
         await user.should_see("Pessimistic")
         await user.should_see("Based on 200 simulated futures.")
+        await user.should_see("The planner's simulation uses this same inflation process")
         for section in SECTIONS:
             user.find(marker=f"section:{section}")
         user.find(marker="driver:rpi").click()
         await user.should_see("Gap above CPI before Feb 2030")
         await user.should_see("Limited evidence")
 
-    _visit(config, check)
+    _visit(config, check, folder)
 
 
 def test_unreadable_fit_can_be_retried(config: ConfigSet, folder: Path) -> None:
     """Check the error state and Try again."""
-    (folder / "cpi.json").write_text("{", encoding="utf-8")
+    (folder / FITS_FOLDER / "cpi.json").write_text("{", encoding="utf-8")
 
     async def check(user: User, shell: Shell) -> None:
         shell.show("models")
         assert shell.models.state == "loading"
         await user.should_see("Could not read the saved models.", retries=100)
         _save(folder)
-        user.find("Try again").click()
+        user.find(marker="models-retry").click()
         await user.should_see("2 of 9 drivers are fitted to data.", retries=100)
 
-    _visit(config, check)
+    _visit(config, check, folder)
 
 
 def test_how_this_is_modeled(config: ConfigSet, folder: Path) -> None:
@@ -380,7 +383,7 @@ def test_how_this_is_modeled(config: ConfigSet, folder: Path) -> None:
         user.find(marker="model:config.childcare_early_monthly_gbp").click()
         await user.should_see(f"Back to {child.name}: Early childcare fee", retries=100)
 
-    _visit(config, check)
+    _visit(config, check, folder)
 
 
 def test_estate_charge_link_follows_its_index(config: ConfigSet, folder: Path) -> None:
@@ -399,7 +402,7 @@ def test_estate_charge_link_follows_its_index(config: ConfigSet, folder: Path) -
         user.find(marker="model:estate_charge.index_type").click()
         assert shell.models.chosen["inflation"] == "cpi"
 
-    _visit(config, check)
+    _visit(config, check, folder)
 
 
 def test_links_follow_growth_settings(config: ConfigSet) -> None:
@@ -426,4 +429,19 @@ def test_links_survive_a_redraw(config: ConfigSet, folder: Path) -> None:
         shell.refresh_banner()
         assert len(user.find(marker="model:spending.living_monthly_gbp").elements) == 1
 
-    _visit(config, check)
+    _visit(config, check, folder)
+
+
+def test_unsupported_fit_has_a_page(config: ConfigSet, folder: Path) -> None:
+    """Check that a fit the engine does not run yet appears in the Models area."""
+    other = replace(_fits()[CPI], driver="custom_driver", model="other")
+    write_fit(other, folder / FITS_FOLDER / "custom.json")
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.show("models")
+        await user.should_see("Saved fit, not run by the engine yet", retries=100)
+        user.find(marker="card:custom_driver").click()
+        await user.should_see(catalog.NOT_RUN, retries=100)
+        await user.should_see("Other saved fits")
+
+    _visit(config, check, folder)
