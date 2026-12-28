@@ -9,9 +9,9 @@ from typing import Any, cast
 
 from household_planner import config
 from household_planner.events.base import EventConfig, Timing
-from household_planner.events.child import ChildConfig, ParentalLeave
+from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
 from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
-from household_planner.events.job import IncomeCap, JobConfig
+from household_planner.events.job import JobConfig
 from household_planner.events.spending_goal import SpendingGoalConfig
 from household_planner.jurisdictions import COUNTRY_NAMES
 
@@ -366,7 +366,6 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "employer_pension_pct": _share("Employer contribution"),
             "salary_sacrifice": _switch("Salary sacrifice"),
         },
-        "Income cap": {"income_cap": _section("Income cap", visible=_full)},
         "Parental leave": {"paid_parental_leave_weeks": _count("Fully paid leave", "weeks")},
         "Share awards (RSUs)": {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),
@@ -406,9 +405,10 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     },
     IncomeCap: {
         "": {
-            "enabled": _switch("Hold income at a cap with extra pension payments"),
-            "cap_gbp": _money("Annual income cap", "£ per year", visible=lambda cap: cap.enabled),
-            "end": _month("Cap stops", visible=lambda cap: cap.enabled),
+            "member": _MEMBER,
+            "cap_gbp": _money("Annual income cap", "£ per year"),
+            "start": _month("Cap starts", low=0),
+            "end": _month("Cap stops"),
         }
     },
     ChildConfig: {
@@ -425,6 +425,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "childcare_support_monthly_gbp": _monthly(
                 "Childcare support while an income cap applies"
             ),
+            "income_caps": _section("Income caps", items=("Income cap {n}",)),
         },
         "Later costs and savings": {
             "after_childcare_monthly_gbp": _monthly("Costs after childcare"),
@@ -501,7 +502,6 @@ OTHER_GROUP = "Other settings"
 HIDDEN_VALUES: Mapping[tuple[type, str | int], Any] = {
     (SpendingGoalConfig, "target_gbp"): 0.0,
     (JobConfig, "rsu_total_usd"): 0.0,
-    (IncomeCap, "enabled"): False,
 }
 """Values the engine requires of fields while they do not apply."""
 
@@ -509,8 +509,8 @@ END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
 """Month fields that mark the first inactive month and may stay open."""
 
 EVENT_TYPES: Mapping[str, str] = {
-    "job": "One person's employment: pay, bonus, pension, and income cap.",
-    "child": "Birth, parental leave, childcare, and child savings.",
+    "job": "One person's employment: pay, bonus, and pension.",
+    "child": "Birth, parental leave, childcare, income caps, and child savings.",
     "spending_goal": "A monthly amount spent on a goal or saved toward a target.",
     "housing": "Remortgaging and the budget for a future home.",
 }

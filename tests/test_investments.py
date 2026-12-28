@@ -25,7 +25,7 @@ from household_planner.draws import DrawSource
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, RunContext, Timing
-from household_planner.events.job import IncomeCap, JobInstance
+from household_planner.events.job import JobInstance
 from household_planner.events.scenario import load_scenarios
 from household_planner.events.timeline import resolve_scenario
 from household_planner.fits import DataSource, FitError, SavedFit
@@ -358,7 +358,7 @@ def test_shared_macro_shock_does_not_move_fitted_returns() -> None:
 
 def _job(**changes: Any) -> EventConfig:
     event = next(e for e in SCENARIO.events if e.id == "primary_job")
-    config = replace(event.config, income_cap=IncomeCap(False, 0.0, None), **changes)
+    config = replace(event.config, **changes)
     return replace(event, config=config)
 
 

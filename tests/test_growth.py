@@ -204,8 +204,8 @@ def test_varied_one_off_costs_scale_the_random_draws() -> None:
 def test_jobs_use_growth_and_pay_the_target_bonus(event_id: str) -> None:
     """Check that both pay rules grow pay and pay the bonus at target."""
     event = _event(event_id, growth=GrowthSetting("linked", 0.01), rsu_total_usd=0.0)
-    config = replace(event.config, income_cap=replace(event.config.income_cap, enabled=False))
-    ledgers, _ = _run(replace(event, config=config), 13)
+    config = event.config
+    ledgers, _ = _run(event, 13)
 
     def net(salary: float) -> np.ndarray:
         gross = np.full(N_PATHS, salary)

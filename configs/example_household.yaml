@@ -79,9 +79,6 @@ members:
       # Years over which the RSUs vest, and months before the first vest.
       rsu_vest_years: 4
       rsu_cliff_months: 12
-      # Whether to pay extra into the pension to keep income at or below cap_gbp until end.
-      # Use end: null to keep the cap for the whole job.
-      income_cap: {enabled: false, cap_gbp: 0.0, end: null}
       # full applies growth, RSUs, and the income cap. flat_salary keeps salary fixed.
       pay_rules: flat_salary
       # Share of the bonus kept after tax under flat_salary.
@@ -180,6 +177,14 @@ shared_events:
       childcare_fee_change_age_months: 36
       # Monthly childcare support received while an income cap is active.
       childcare_support_monthly_gbp: 150.0
+      # Members who pay extra into the pension to keep their annual income at or below
+      # cap_gbp from start until end. A cap applies to whichever job the member holds. start
+      # may fall before birth, and end: null keeps the cap through the end. Use [] for none.
+      income_caps:
+        - member: primary
+          cap_gbp: 70000.0
+          start: 0
+          end: {event: child_1, milestone: childcare_end, offset_months: 0}
       # Monthly child costs after childcare ends.
       after_childcare_monthly_gbp: 150.0
       # Age when monthly savings for the child start, and the amount.
@@ -271,10 +276,6 @@ scenarios:
           rsu_total_usd: 30000.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          income_cap:
-            enabled: true
-            cap_gbp: 70000.0
-            end: {event: child_1, milestone: childcare_end, offset_months: 0}
           pay_rules: full
           bonus_net_share: 0.0
     # Ids of shared events to leave out.
@@ -307,12 +308,26 @@ scenarios:
           rsu_total_usd: 30000.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          income_cap:
-            enabled: false
-            cap_gbp: 70000.0
-            end: {event: child_1, milestone: childcare_end, offset_months: 0}
           pay_rules: full
           bonus_net_share: 0.0
+      # The shared child without its income cap.
+      - id: child_1
+        type: child
+        name: First child
+        timing: {start: 12, end: null}
+        config:
+          parental_leave:
+            - {member: primary, months: 6, unpaid_monthly_pay_gbp: 750.0}
+          childcare_start_age_months: 12
+          childcare_end_age_months: 60
+          childcare_early_monthly_gbp: 1000.0
+          childcare_late_monthly_gbp: 1200.0
+          childcare_fee_change_age_months: 36
+          childcare_support_monthly_gbp: 150.0
+          income_caps: []
+          after_childcare_monthly_gbp: 150.0
+          savings_start_age_months: 0
+          savings_monthly_gbp: 100.0
     remove_events: []
     overrides: []
 
@@ -338,10 +353,6 @@ scenarios:
           rsu_total_usd: 0.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          income_cap:
-            enabled: true
-            cap_gbp: 70000.0
-            end: {event: child_1, milestone: childcare_end, offset_months: 0}
           pay_rules: full
           bonus_net_share: 0.0
     remove_events: []
@@ -369,11 +380,25 @@ scenarios:
           rsu_total_usd: 0.0
           rsu_vest_years: 4
           rsu_cliff_months: 12
-          income_cap:
-            enabled: false
-            cap_gbp: 70000.0
-            end: {event: child_1, milestone: childcare_end, offset_months: 0}
           pay_rules: full
           bonus_net_share: 0.0
+      # The shared child without its income cap.
+      - id: child_1
+        type: child
+        name: First child
+        timing: {start: 12, end: null}
+        config:
+          parental_leave:
+            - {member: primary, months: 6, unpaid_monthly_pay_gbp: 750.0}
+          childcare_start_age_months: 12
+          childcare_end_age_months: 60
+          childcare_early_monthly_gbp: 1000.0
+          childcare_late_monthly_gbp: 1200.0
+          childcare_fee_change_age_months: 36
+          childcare_support_monthly_gbp: 150.0
+          income_caps: []
+          after_childcare_monthly_gbp: 150.0
+          savings_start_age_months: 0
+          savings_monthly_gbp: 100.0
     remove_events: []
     overrides: []

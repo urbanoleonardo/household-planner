@@ -28,11 +28,11 @@ from household_planner.events.base import (
     Timing,
     TimingReference,
 )
+from household_planner.events.child import ChildConfig, IncomeCap
 from household_planner.events.job import (
     DEPENDENTS,
     INCOME_CAP_ACTIVE,
     PARENTAL_LEAVE,
-    IncomeCap,
     JobConfig,
     LeaveFact,
     extra_sacrifice,
@@ -63,19 +63,38 @@ OFFER_A = JobConfig(
     rsu_total_usd=30_000.0,
     rsu_vest_years=4,
     rsu_cliff_months=12,
-    income_cap=IncomeCap(True, 70_000.0, 72),
     pay_rules="full",
     bonus_net_share=0.0,
 )
-NO_CAP = IncomeCap(False, 0.0, None)
 FLAT = dataclasses.replace(
     OFFER_A,
     member="partner",
     rsu_total_usd=0.0,
-    income_cap=NO_CAP,
     pay_rules="flat_salary",
     bonus_net_share=0.6,
 )
+
+
+HOUSEHOLD = SimpleNamespace(declare_account=lambda *args, **kwargs: None)
+CHILD = ChildConfig(
+    parental_leave=(),
+    childcare_start_age_months=12,
+    childcare_end_age_months=60,
+    childcare_early_monthly_gbp=0.0,
+    childcare_late_monthly_gbp=0.0,
+    childcare_fee_change_age_months=36,
+    childcare_support_monthly_gbp=0.0,
+    income_caps=(),
+    after_childcare_monthly_gbp=0.0,
+    savings_start_age_months=0,
+    savings_monthly_gbp=0.0,
+)
+
+
+def _capped(cap: IncomeCap) -> EventConfig:
+    """Return a child born at month 12 that holds an income cap."""
+    config = dataclasses.replace(CHILD, income_caps=(cap,))
+    return EventConfig("child_1", "child", "child_1", Timing(12, None), config)
 
 
 def _job(event_id: str, config: JobConfig, start: int = 0, end: int | None = None) -> EventConfig:
@@ -91,7 +110,9 @@ def _run(
 ) -> list[Ledger]:
     """Run job events and return each month's ledger."""
     view = resolve_scenario(events, HORIZON, "Example", ("primary", "partner"), REGISTRY)
-    run = SimpleNamespace(priors=priors, draws=DrawSource(1, N_PATHS), jurisdiction=UK)
+    run = SimpleNamespace(
+        priors=priors, draws=DrawSource(1, N_PATHS), jurisdiction=UK, household=HOUSEHOLD
+    )
     timeline = Timeline(RunContext(view, N_PATHS, run), REGISTRY)
     ledgers = []
     for month in range(months):
@@ -113,8 +134,10 @@ def _income(ledger: Ledger, member: str = "primary") -> np.ndarray:
 
 def test_income_cap_example() -> None:
     """Check that the income cap is active through month 71 and inactive from month 72."""
-    ledgers = _run(_job("primary_job", OFFER_A), months=73)
+    cap = IncomeCap("primary", 70_000.0, 0, 72)
+    ledgers = _run(_job("primary_job", OFFER_A), _capped(cap), months=73)
 
+    assert ledgers[0].facts[INCOME_CAP_ACTIVE] == {"primary"}
     assert ledgers[71].facts[INCOME_CAP_ACTIVE] == {"primary"}
     assert INCOME_CAP_ACTIVE not in ledgers[72].facts
 
@@ -144,7 +167,6 @@ STEADY = dataclasses.replace(
     OFFER_A,
     rsu_total_usd=0.0,
     bonus_target_pct=0.0,
-    income_cap=NO_CAP,
     salary_growth_mean=0.0,
     salary_growth_std=0.0,
 )
@@ -174,7 +196,7 @@ def test_jobs_starting_in_the_same_month_are_rejected() -> None:
 
 def test_ending_a_job_forfeits_unvested_rsus_and_unpaid_bonus() -> None:
     """Check that nothing from an ended job is paid afterwards."""
-    job = dataclasses.replace(OFFER_A, income_cap=NO_CAP)
+    job = OFFER_A
     ended = _run(_job("first", job, 0, 3), months=13)
     replaced = _run(_job("first", job), _job("second", STEADY, 3), months=13)
 
@@ -190,7 +212,6 @@ def test_consecutive_jobs_start_at_their_own_salary() -> None:
         OFFER_A,
         rsu_total_usd=0.0,
         bonus_target_pct=0.0,
-        income_cap=NO_CAP,
         salary_growth_mean=0.1,
         salary_growth_std=0.0,
     )
@@ -219,25 +240,45 @@ def test_flat_salary_pays_bonus_share_without_growth() -> None:
     assert ledgers[0].pension_spillover == []
 
 
-def test_disabled_income_cap_ignores_its_end() -> None:
-    """Check that a disabled cap's end is neither resolved nor validated."""
-    missing = TimingReference("nobody", "childcare_end", 0)
-    config = dataclasses.replace(OFFER_A, income_cap=IncomeCap(False, 70_000.0, missing))
+def test_income_cap_follows_the_member_across_jobs() -> None:
+    """Check that a cap applies to each job the member holds and not while they have none."""
+    cap = IncomeCap("primary", 70_000.0, 0, None)
+    second = dataclasses.replace(STEADY, base_salary_gbp=100_000.0)
+    ledgers = _run(_job("first", STEADY, 0, 3), _job("second", second, 5), _capped(cap), months=7)
 
-    ledgers = _run(_job("primary_job", config), months=1)
+    def capped(salary: float) -> np.ndarray:
+        gross = np.full(N_PATHS, salary)
+        net, _ = UK.net_pay(gross, 0.04, extra_sacrifice(gross, 0.04, 70_000.0), True)
+        return net / 12.0
 
-    assert INCOME_CAP_ACTIVE not in ledgers[0].facts
+    np.testing.assert_allclose(_income(ledgers[2]), capped(90_000.0))
+    assert INCOME_CAP_ACTIVE not in ledgers[3].facts
+    np.testing.assert_allclose(_income(ledgers[5]), capped(100_000.0))
 
 
-def test_enabled_income_cap_resolves_its_end() -> None:
-    """Check that an enabled cap can end at another event's milestone."""
+def test_income_cap_resolves_linked_months() -> None:
+    """Check that a cap's start and end can refer to other events."""
+    start = TimingReference("partner_job", "start", 0)
     end = TimingReference("partner_job", "end", 0)
-    config = dataclasses.replace(OFFER_A, income_cap=IncomeCap(True, 70_000.0, end))
+    cap = IncomeCap("primary", 70_000.0, start, end)
 
-    ledgers = _run(_job("primary_job", config), _job("partner_job", FLAT, 0, 5), months=6)
+    ledgers = _run(
+        _job("primary_job", OFFER_A), _job("partner_job", FLAT, 2, 5), _capped(cap), months=6
+    )
 
+    assert INCOME_CAP_ACTIVE not in ledgers[1].facts
+    assert INCOME_CAP_ACTIVE in ledgers[2].facts
     assert INCOME_CAP_ACTIVE in ledgers[4].facts
     assert INCOME_CAP_ACTIVE not in ledgers[5].facts
+
+
+def test_income_cap_during_flat_salary_is_rejected() -> None:
+    """Check that a cap cannot cover a flat-salary job's months."""
+    job = _job("partner_job", FLAT, 0, 10)
+    _run(job, _capped(IncomeCap("partner", 1.0, 10, None)), months=1)
+
+    with pytest.raises(ConfigError, match=r"income_caps\[0\].member"):
+        _run(job, _capped(IncomeCap("partner", 1.0, 9, None)), months=1)
 
 
 @pytest.mark.parametrize(
@@ -245,17 +286,10 @@ def test_enabled_income_cap_resolves_its_end() -> None:
     [
         (dataclasses.replace(OFFER_A, pay_rules="other"), "config.pay_rules"),
         (dataclasses.replace(FLAT, rsu_total_usd=1.0), "config.rsu_total_usd"),
-        (dataclasses.replace(FLAT, income_cap=IncomeCap(True, 1.0, None)), "income_cap.enabled"),
-        (
-            dataclasses.replace(
-                OFFER_A, income_cap=IncomeCap(True, 1.0, TimingReference("nobody", "end", 0))
-            ),
-            "config.income_cap.end",
-        ),
     ],
 )
 def test_invalid_jobs_are_rejected(config: JobConfig, message: str) -> None:
-    """Check that invalid pay rules and cap ends are rejected."""
+    """Check that invalid pay rules are rejected."""
     with pytest.raises(ConfigError, match=message):
         _run(_job("job", config), months=1)
 
@@ -283,7 +317,7 @@ EMPTY = {
 @pytest.mark.parametrize("pay_rules", ["full", "flat_salary"])
 def test_empty_settings_mean_none(pay_rules: str) -> None:
     """Check that a job with every optional setting empty pays only its base salary."""
-    config = dataclasses.replace(OFFER_A, **EMPTY, income_cap=NO_CAP, pay_rules=pay_rules)
+    config = dataclasses.replace(OFFER_A, **EMPTY, pay_rules=pay_rules)
     ledgers = _run(_job("primary_job", config), months=26, leave_from=20)
     net, _ = UK.net_pay(np.full(N_PATHS, 90_000.0), 0.0, 0.0, False)
 
@@ -301,7 +335,6 @@ def test_empty_growth_drops_its_variation() -> None:
         salary_growth_mean=None,
         rsu_total_usd=None,
         bonus_target_pct=None,
-        income_cap=NO_CAP,
     )
     ledgers = _run(_job("primary_job", config), months=25)
 
@@ -318,11 +351,11 @@ def test_empty_salary_sacrifice_is_off() -> None:
 
 def test_empty_settings_load_as_null() -> None:
     """Check that empty job settings load from null values."""
-    raw = dataclasses.asdict(dataclasses.replace(OFFER_A, **EMPTY, income_cap=NO_CAP))
+    raw = dataclasses.asdict(dataclasses.replace(OFFER_A, **EMPTY))
 
     loaded = load_value(JobConfig, raw, "config", "household", "Example")
 
-    assert loaded == dataclasses.replace(OFFER_A, **EMPTY, income_cap=NO_CAP)
+    assert loaded == dataclasses.replace(OFFER_A, **EMPTY)
 
 
 @pytest.mark.parametrize("name", [name for names in DEPENDENTS.values() for name in names])
@@ -344,7 +377,7 @@ def test_largest_bonus_limits_an_unvaried_bonus() -> None:
 
 def test_rsus_use_the_market_exchange_rate() -> None:
     """Check that RSUs convert at the market assumptions' exchange rate."""
-    config = dataclasses.replace(OFFER_A, bonus_target_pct=None, income_cap=NO_CAP)
+    config = dataclasses.replace(OFFER_A, bonus_target_pct=None)
     event = _job("primary_job", config)
     base = _run(event, months=13)
     doubled = _run(event, months=13, priors=dataclasses.replace(PRIORS, usd_to_gbp=1.6))
@@ -380,7 +413,9 @@ def _with_current(
 
 def _run_current(scenario: ResolvedScenario, months: int) -> list[Ledger]:
     """Run a scenario's jobs and return each month's ledger."""
-    run = SimpleNamespace(priors=PRIORS, draws=DrawSource(1, N_PATHS), jurisdiction=UK)
+    run = SimpleNamespace(
+        priors=PRIORS, draws=DrawSource(1, N_PATHS), jurisdiction=UK, household=HOUSEHOLD
+    )
     timeline = Timeline(RunContext(scenario.view(HORIZON), N_PATHS, run), REGISTRY)
     ledgers = []
     for month in range(months):
@@ -404,7 +439,7 @@ def test_example_partner_has_a_current_job() -> None:
 
 def test_current_job_grows_and_vests_from_month_0() -> None:
     """Check that a current job pays like a job event that starts at month 0."""
-    job = dataclasses.replace(OFFER_A, income_cap=NO_CAP)
+    job = OFFER_A
     current = _run_current(_with_current(CurrentJob(job)), 25)
     event = _run(_job("primary_job", job), months=25)
 
@@ -485,3 +520,14 @@ def test_invalid_current_jobs_are_located_on_the_member() -> None:
 
     with pytest.raises(ConfigError, match=f"{CURRENT}.member"):
         _with_current(CurrentJob(FLAT))
+
+
+def test_income_cap_applies_to_a_current_job() -> None:
+    """Check that a cap covers a current job and the job that replaces it."""
+    cap = _capped(IncomeCap("primary", 70_000.0, 0, 8))
+    ledgers = _run_current(_with_current(CurrentJob(STEADY), _job("offer", STEADY, 4), cap), 9)
+
+    assert all(INCOME_CAP_ACTIVE in ledger.facts for ledger in ledgers[:8])
+    assert INCOME_CAP_ACTIVE not in ledgers[8].facts
+    np.testing.assert_array_equal(_income(ledgers[3]), _income(ledgers[4]))
+    assert np.all(_income(ledgers[3]) < _net(90_000.0))

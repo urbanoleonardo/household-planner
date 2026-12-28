@@ -408,7 +408,10 @@ def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
     events = first.events if scope else household.shared_events
     event = next(e for e in events if e.id == event_id)
     empty = replace(event, config=replace(event.config, **dict.fromkeys(_EMPTY)))
-    config = replace(CONFIG, household=replace_event(household, scope, empty))
+    child = next(e for e in household.shared_events if e.type == "child")
+    uncapped = replace(child, config=replace(child.config, income_caps=()))
+    household = replace_event(replace_event(household, None, uncapped), scope, empty)
+    config = replace(CONFIG, household=household)
     state = _state(config)
     assert not any(
         u.scope == scope and u.event_id == event_id for u in investment_users(config, "usd_gbp")

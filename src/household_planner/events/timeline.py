@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from household_planner.events import PrimitiveRegistry
@@ -112,6 +113,12 @@ def resolve_scenario(
         for claim in primitive.claims(event)
     ]
     _check_claims(scenario, claims)
+    caps = []
+    for done, primitive in zip(done_events, primitives, strict=True):
+        held = getattr(primitive, "income_caps", None)
+        if held is not None:
+            caps += held(done, scenario)
+    scenario = replace(scenario, income_caps=tuple(caps))
     for done, primitive in zip(done_events, primitives, strict=True):
         primitive.validate(done, scenario)
         _member_position(scenario, done)

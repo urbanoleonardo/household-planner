@@ -66,9 +66,23 @@ def _earlier() -> dict[str, Any]:
                     "config": job,
                 },
             )
+    (cap,) = _shared(raw, "child_1")["config"].pop("income_caps")
+    for scenario in raw["scenarios"]:
+        uncapped = [e for e in scenario["events"] if e["type"] == "child"]
+        scenario["events"] = [e for e in scenario["events"] if e["type"] != "child"]
+        for event in scenario["events"]:
+            if event["type"] == "job":
+                event["config"]["income_cap"] = {
+                    "enabled": not uncapped,
+                    "cap_gbp": cap["cap_gbp"],
+                    "end": copy.deepcopy(cap["end"]),
+                }
     for event in _events(raw):
         if event["type"] == "job":
             event["config"]["usd_to_gbp"] = MARKET.usd_to_gbp
+            event["config"].setdefault(
+                "income_cap", {"enabled": False, "cap_gbp": 0.0, "end": None}
+            )
     return raw
 
 
@@ -163,7 +177,7 @@ def test_references_to_the_country_event_keep_their_month() -> None:
     migrated = migrate_household(raw)
 
     assert _shared(migrated, "holiday")["timing"] == {"start": 2, "end": 20}
-    assert migrated["scenarios"][0]["events"][0]["config"]["income_cap"]["end"] == 30
+    assert _shared(migrated, "child_1")["config"]["income_caps"][0]["end"] == 30
     assert _shared(migrated, "laptop")["timing"]["end"] == _ref("end", event="holiday")
 
 
@@ -360,7 +374,9 @@ def test_scenario_changes_to_a_current_job_become_overrides() -> None:
     assert migrated["scenarios"][0]["overrides"] == []
     job = _current_job(second)
     assert job.config.base_salary_gbp == 60000.0
-    assert job.config.income_cap.enabled and job.config.growth.rate == 0.02
+    assert job.config.growth.rate == 0.02
+    (moved,) = second.view(120).income_caps
+    assert (moved.member, moved.cap_gbp, moved.start, moved.end) == ("partner", 50000.0, 0, 48)
     assert job.end == 48
     assert [e.id for e in second.events if e.type == "job"] == ["primary_job"]
     assert _current_job(third) is None
@@ -430,3 +446,64 @@ def test_unused_shared_job_linked_to_a_scenario_event_converts(replaced: bool) -
     for scenario in resolve_scenarios(event_household_from_mapping(migrated, SCHEMA)):
         assert (_current_job(scenario) is not None) == replaced
         scenario.view(120)
+
+
+def _caps(raw: dict[str, Any], index: int = 0) -> list[tuple[str, str, int, int | None]]:
+    """Return the resolved income caps of one scenario of a converted household."""
+    scenario = resolve_scenarios(event_household_from_mapping(raw, SCHEMA))[index]
+    return [(c.event_id, c.member, c.start, c.end) for c in scenario.view(120).income_caps]
+
+
+def test_income_cap_moves_to_the_child_its_end_refers_to() -> None:
+    """Check that a cap goes to its referenced child, or else to the earliest child."""
+    raw = _earlier()
+    scenario = raw["scenarios"][0]
+    second = copy.deepcopy(_shared(raw, "child_1"))
+    second |= {"id": "child_2", "timing": {"start": 40, "end": None}}
+    scenario["events"].append(second)
+    job = scenario["events"][0]
+    job["config"]["income_cap"]["end"] = _ref("childcare_end", event="child_2")
+
+    assert _caps(migrate_household(raw)) == [("child_2", "primary", 0, 100)]
+
+    job["config"]["income_cap"]["end"] = 50
+    assert _caps(migrate_household(raw)) == [("child_1", "primary", 0, 50)]
+
+
+@pytest.mark.parametrize(
+    ("timing", "end", "expected"),
+    [
+        ({"start": 6, "end": None}, None, [(6, None)]),
+        ({"start": 6, "end": 30}, None, [(6, 30)]),
+        ({"start": 6, "end": 30}, 40, [(6, 30)]),
+        ({"start": 6, "end": 30}, 20, [(6, 20)]),
+        ({"start": 6, "end": None}, 6, []),
+    ],
+)
+def test_converted_income_caps_cover_the_same_months(
+    timing: dict[str, Any], end: int | None, expected: list[tuple[int, int | None]]
+) -> None:
+    """Check that a converted cap stays within its earlier job's months."""
+    raw = _earlier()
+    job = raw["scenarios"][0]["events"][0]
+    job["timing"] = timing
+    job["config"]["income_cap"]["end"] = end
+
+    assert [(start, stop) for _, _, start, stop in _caps(migrate_household(raw))] == expected
+
+
+def test_income_cap_without_a_child_is_refused() -> None:
+    """Check that a cap in a scenario without a child is refused and named."""
+    raw = _earlier()
+    scenario = raw["scenarios"][0]
+    scenario["remove_events"] = ["child_1"]
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert (error.scenario, error.event_id, error.key) == (
+        scenario["name"],
+        "primary_job",
+        "config.income_cap",
+    )

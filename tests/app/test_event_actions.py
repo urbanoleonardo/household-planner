@@ -26,6 +26,16 @@ HOUSEHOLD = CONFIG.household
 FIRST = HOUSEHOLD.scenarios[0].name
 
 
+def _linked() -> ConfigSet:
+    """Return the example with the first scenario's job ending when childcare ends."""
+    first, *rest = HOUSEHOLD.scenarios
+    job = first.events[0]
+    end = TimingReference("child_1", "childcare_end", 0)
+    job = replace(job, timing=replace(job.timing, end=end))
+    scenarios = (replace(first, events=(job,)), *rest)
+    return replace(CONFIG, household=replace(HOUSEHOLD, scenarios=scenarios))
+
+
 def _visit(check_: Callable[[User, Shell], Awaitable[None]], config: ConfigSet = CONFIG) -> None:
     shells: list[Shell] = []
     state = AppState(config, "Example", n_paths=5)
@@ -72,14 +82,18 @@ def test_new_events_fall_back_to_the_example_with_mapped_people() -> None:
     household = _empty().household
     job = events.new_event(household, None, "job")
     assert job.config.member == "person_0"
-    linked = next(e for e in HOUSEHOLD.scenarios[0].events if e.type == "job")
+    offer = next(e for e in HOUSEHOLD.scenarios[0].events if e.type == "job")
+    linked = replace(
+        offer, timing=replace(offer.timing, end=TimingReference("child_1", "start", 0))
+    )
     only = replace(household, scenarios=(replace(household.scenarios[0], events=(linked,)),))
     copied = events.new_event(only, None, "job")
-    assert not isinstance(copied.config.income_cap.end, TimingReference)
+    assert not isinstance(copied.timing.end, TimingReference)
     household = events.add_event(household, None, job)
     assert events.new_event(household, FIRST, "job").config.member == "person_1"
     child = events.new_event(household, None, "child")
     assert [leave.member for leave in child.config.parental_leave] == ["person_0"]
+    assert child.config.income_caps == ()
     for kind in ("child", "housing", "spending_goal"):
         household = events.add_event(household, None, events.new_event(household, None, kind))
     assert check(replace(CONFIG, household=household), [FIRST]) == []
@@ -95,7 +109,7 @@ def test_housing_is_offered_once() -> None:
 
 def test_removing_events_finds_links_and_clears_changes() -> None:
     """Check that linked events are named and a removed shared event leaves no changes."""
-    assert events.dependents(HOUSEHOLD, None, "child_1")
+    assert events.dependents(_linked().household, None, "child_1")
     assert events.dependents(HOUSEHOLD, None, "holiday") == []
     child = next(e for e in HOUSEHOLD.shared_events if e.id == "child_1")
     first, second, *rest = HOUSEHOLD.scenarios
@@ -159,7 +173,7 @@ def test_delete_warns_about_links() -> None:
         assert all(e.id != "child_1" for e in shell.state.config.household.shared_events)
         assert check(shell.state.config, [FIRST])
 
-    _visit(visit)
+    _visit(visit, _linked())
 
 
 def test_parental_leave_entries() -> None:

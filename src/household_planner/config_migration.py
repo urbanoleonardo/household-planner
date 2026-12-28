@@ -26,13 +26,21 @@ from household_planner.config_io import (
     value_to_plain,
 )
 from household_planner.events import REGISTRY
-from household_planner.events.base import EventConfig, ResolvedEvent, Timing, TimingReference
-from household_planner.events.job import IncomeCap, JobConfig
+from household_planner.events.base import (
+    EventConfig,
+    Month,
+    ResolvedEvent,
+    Timing,
+    TimingReference,
+)
+from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
+from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.events.timing import ResolvedEvents, TimingError, resolve_timing
 
 _COUNTRY = "country"
 _JOB = "job"
+_CHILD = "child"
 _RATE = "usd_to_gbp"
 _TIMING_ERROR = re.compile(
     r"scenario '.*?', event '(?P<event>.*?)', (?P<key>[^:]+): (?P<problem>.*)", re.DOTALL
@@ -44,6 +52,32 @@ class _LegacyCountry:
     """Settings of the removed `country` event."""
 
     jurisdiction: str
+
+
+@dataclass(frozen=True)
+class _LegacyIncomeCap:
+    """The income cap of a `job` event in the earlier format."""
+
+    enabled: bool
+    cap_gbp: float
+    end: Month | None
+
+
+@dataclass(frozen=True)
+class _LegacyChild:
+    """Settings of a `child` event in the earlier format."""
+
+    parental_leave: tuple[ParentalLeave, ...]
+    childcare_start_age_months: int
+    childcare_end_age_months: int
+    childcare_early_monthly_gbp: float
+    childcare_late_monthly_gbp: float
+    childcare_fee_change_age_months: int
+    childcare_support_monthly_gbp: float
+    after_childcare_monthly_gbp: float
+    savings_start_age_months: int
+    savings_monthly_gbp: float
+    growth: GrowthSetting | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +100,7 @@ class _LegacyJob:
     rsu_vest_years: int
     rsu_cliff_months: int
     usd_to_gbp: float
-    income_cap: IncomeCap
+    income_cap: _LegacyIncomeCap
     pay_rules: str
     bonus_net_share: float
     growth: GrowthSetting | None = None
@@ -82,7 +116,8 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
     for any scenario that uses a different one. Months that referred to that event become the
     months they resolved to. Jobs drop their own `usd_to_gbp`, which `migrate_market` moves to
     the market assumptions. Shared jobs that start at month 0 become their members' current
-    jobs, and scenario changes to them become overrides.
+    jobs, and scenario changes to them become overrides. Each job's income cap moves to the
+    child its end refers to, or else to the scenario's earliest child.
 
     Args:
         raw: The mapping of an earlier household file. It is left unchanged.
@@ -106,7 +141,8 @@ def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
                 )
     moved = _move_country(config, where)
     _job_rate(config, where)
-    migrated = event_household_to_mapping(_move_current_jobs(_convert_jobs(moved), where))
+    capped = _move_income_caps(moved, where)
+    migrated = event_household_to_mapping(_move_current_jobs(_convert_jobs(capped), where))
     current = EventSchema(EventConfig, Timing, REGISTRY.config_types())
     resolve_scenarios(event_household_from_mapping(migrated, current, where), where)
     return migrated
@@ -156,7 +192,11 @@ def _load_legacy(raw: object, where: str) -> EventHousehold:
         raise ConfigError(f"{where}: expected a mapping of config keys.")
     if _COUNTRY in raw:
         raise located_error(where, _COUNTRY, "is already in the current format.")
-    configs = dict(REGISTRY.config_types()) | {_COUNTRY: _LegacyCountry, _JOB: _LegacyJob}
+    configs = dict(REGISTRY.config_types()) | {
+        _COUNTRY: _LegacyCountry,
+        _JOB: _LegacyJob,
+        _CHILD: _LegacyChild,
+    }
     legacy = EventSchema(EventConfig, Timing, configs)
     placeholder = next(iter(jurisdictions.JURISDICTIONS))
     members = raw.get("members")
@@ -194,6 +234,67 @@ def _job_rate(config: EventHousehold, where: str) -> float | None:
             problem = f"is {value}, but {other} uses {rate}; jobs must share one rate."
             raise located_error(where, key, problem, scenario, event_id)
     return rate
+
+
+def _child(event: EventConfig[Any], caps: tuple[IncomeCap, ...] = ()) -> EventConfig[Any]:
+    """Return a child event with the current settings and the given income caps."""
+    if event.type != _CHILD:
+        return event
+    values = {f.name: getattr(event.config, f.name) for f in fields(_LegacyChild)}
+    return replace(event, config=ChildConfig(**values, income_caps=caps))
+
+
+def _move_income_caps(config: EventHousehold, where: str) -> EventHousehold:
+    """Move each job's income cap onto a child of the same scenario."""
+    resolved = resolve_scenarios(config, where)
+    rewritten = [_scenario_caps(scenario, where) for scenario in resolved]
+    shared = [_child(event) for event in config.shared_events]
+    scenarios = [
+        replace(scenario, events=tuple(events[e.id] for e in scenario.events))
+        for scenario, events in zip(config.scenarios, rewritten, strict=True)
+    ]
+    shared_events, scenarios = _settle_shared(
+        config, shared, scenarios, rewritten, resolved, where, lambda event: False
+    )
+    return replace(config, shared_events=shared_events, scenarios=tuple(scenarios))
+
+
+def _scenario_caps(scenario: ResolvedScenario, where: str) -> dict[str, EventConfig[Any]]:
+    """Return a scenario's events with its income caps held by its children."""
+    name = scenario.name
+    timing = _timing(scenario.events, scenario.simulation_months, name, where)
+    done = {event.id: event for event in timing.events}
+    children = sorted(
+        (event for event in timing.events if event.type == _CHILD), key=lambda e: e.timing.start
+    )
+    caps: dict[str, list[IncomeCap]] = {child.id: [] for child in children}
+    for event in scenario.events:
+        if event.type != _JOB or not event.config.income_cap.enabled:
+            continue
+        cap = event.config.income_cap
+        if event.config.pay_rules == "flat_salary":
+            raise located_error(
+                where, "config.income_cap.enabled", "must be false for flat_salary.", name, event.id
+            )
+        if not children:
+            raise located_error(
+                where, "config.income_cap", "needs a child event to hold it.", name, event.id
+            )
+        job = done[event.id].timing
+        end, end_month = event.timing.end, job.end
+        if cap.end is not None:
+            try:
+                cap_end = timing.resolve_month(cap.end, event.id, "config.income_cap.end")
+            except TimingError as error:
+                raise _located(error, where, name) from error
+            if end_month is None or cap_end <= end_month:
+                end, end_month = cap.end, cap_end
+        if end_month is not None and end_month <= job.start:
+            continue
+        target = cap.end.event if isinstance(cap.end, TimingReference) else None
+        child_id = target if target in caps else children[0].id
+        caps[child_id].append(IncomeCap(event.config.member, cap.cap_gbp, event.timing.start, end))
+    return {event.id: _child(event, tuple(caps.get(event.id, ()))) for event in scenario.events}
 
 
 def _convert_jobs(config: EventHousehold) -> EventHousehold:

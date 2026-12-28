@@ -61,7 +61,6 @@ def test_own_event_is_edited_reset_and_run() -> None:
             "Pay",
             "Bonus",
             "Pension",
-            "Income cap",
             "Parental leave",
             "Share awards (RSUs)",
         ):
@@ -114,15 +113,13 @@ def test_milestones_and_linked_timing() -> None:
     """Check that milestones are listed and linked timing is shown and kept."""
 
     async def check(user: User, state: AppState) -> None:
-        user.find(marker="event:primary_job").click()
+        user.find(marker="Shared setup").click()
+        user.find(marker="event:child_1").click()
         await user.should_see("Linked: First child, childcare ends")
         await user.should_see("Last active month: Dec 2035")
-        _set(user, "config.income_cap.cap_gbp", "60000")
-        cap = _event(state, "primary_job").config.income_cap
-        assert cap.end == CONFIG.household.scenarios[0].events[0].config.income_cap.end
-
-        user.find(marker="close-editor").click()
-        user.find(marker="event:child_1").click()
+        _set(user, "config.income_caps.0.cap_gbp", "60000")
+        (cap,) = _event(state, "child_1").config.income_caps
+        assert cap.end == CONFIG.household.shared_events[0].config.income_caps[0].end
         await user.should_see("Childcare ends: Jan 2036")
 
     _visit(check)
@@ -147,7 +144,7 @@ def test_hidden_settings_take_the_values_the_engine_requires() -> None:
         user.find(marker="event:primary_job").click()
         _set(user, "config.pay_rules", "flat_salary")
         job = _event(state, "primary_job").config
-        assert job.rsu_total_usd == 0.0 and not job.income_cap.enabled
+        assert job.rsu_total_usd == 0.0
         user.find(marker="reset:config.pay_rules").click()
         assert state.config == CONFIG
 

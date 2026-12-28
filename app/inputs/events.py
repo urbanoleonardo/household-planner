@@ -180,7 +180,7 @@ def new_event(
         leaves: dict[str, ParentalLeave] = {}
         for leave in settings.parental_leave:
             leaves.setdefault(leave.member, leave)
-        settings = replace(settings, parental_leave=tuple(leaves.values()))
+        settings = replace(settings, parental_leave=tuple(leaves.values()), income_caps=())
     taken = {e.id for e in _all_events(config)} | reserved
     number = 1
     while f"{kind}_{number}" in taken:
