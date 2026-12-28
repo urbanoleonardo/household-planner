@@ -13,6 +13,7 @@ from household_planner.config import MarketPriors
 from household_planner.draws import DrawSource
 from household_planner.fits import FitError, SavedFit
 from household_planner.house_prices import HousePriceProcess
+from household_planner.rates import InterestRatesProcess
 
 Fits = Mapping[str, SavedFit]
 
@@ -175,7 +176,11 @@ class InflationProcess:
 
 
 # Processes that saved fits can drive. Each names the drivers it needs.
-FITTED_PROCESSES: tuple[type[Any], ...] = (InflationProcess, HousePriceProcess)
+FITTED_PROCESSES: tuple[type[Any], ...] = (
+    InflationProcess,
+    HousePriceProcess,
+    InterestRatesProcess,
+)
 
 
 def _drivers(process: type[Any], fits: Fits) -> tuple[str, ...]:
@@ -244,14 +249,19 @@ class Macro:
         self._cumulative = np.ones(n_paths)
         self.processes = build_processes(fits or {}, draws, calendar)
         self._inflation_process: InflationProcess | None = self.processes.get(InflationProcess.name)
+        self.interest_rates: InterestRatesProcess | None = self.processes.get(
+            InterestRatesProcess.name
+        )
 
     def inflation(self, month: int) -> Inflation:
-        """Draw this month's CPI and add it to the cumulative index."""
+        """Draw this month's CPI, add it to the cumulative index, and update fitted rates."""
         rpi = None
         if self._inflation_process is None:
             annual = self._fixed_cpi(month)
         else:
             annual, rpi = self._inflation_process.step(month)
+        if self.interest_rates is not None:
+            self.interest_rates.step(month, annual)
         monthly = _monthly(annual)
         self._cumulative = self._cumulative * (1.0 + monthly)
         return Inflation(annual=annual, monthly=monthly, cumulative=self._cumulative, rpi=rpi)

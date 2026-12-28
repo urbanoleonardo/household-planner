@@ -65,7 +65,7 @@ def settle(
     cpi_cum: np.ndarray,
     emergency: EmergencyFundConfig,
     macro: Macro,
-    cash_isa_rate: float,
+    cash_isa_rate: float | np.ndarray,
 ) -> None:
     """Apply one month's ledger to the household's balances.
 
@@ -79,7 +79,7 @@ def settle(
         cpi_cum: Cumulative CPI index.
         emergency: Emergency fund targets and the cash stress threshold.
         macro: Source of this month's ISA and pension returns.
-        cash_isa_rate: Monthly cash ISA rate.
+        cash_isa_rate: Monthly cash ISA rate, one value or one per path.
 
     Raises:
         ValueError: If the ledger names an unknown member or account.
