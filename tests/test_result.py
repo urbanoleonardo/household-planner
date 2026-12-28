@@ -34,7 +34,8 @@ def test_result_keeps_existing_output_names() -> None:
 
     assert names[0] == "name"
     optional = ("monthly", "per_path", "market_paths")
-    assert set(names[1:]) == {*WEALTH, "low_cash_pct", *HOUSING, *optional}
+    reporting = ("members", "savings")
+    assert set(names[1:]) == {*WEALTH, "low_cash_pct", *HOUSING, *optional, *reporting}
 
 
 def test_every_output_has_a_basis() -> None:
@@ -44,6 +45,8 @@ def test_every_output_has_a_basis() -> None:
         "monthly",
         "per_path",
         "market_paths",
+        "members",
+        "savings",
     }
 
     assert set(OUTPUT_BASIS) == outputs

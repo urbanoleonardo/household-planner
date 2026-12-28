@@ -268,15 +268,17 @@ or a percentage.
 
 - **Inputs:** summary values and optional detailed outputs from the engine.
 - **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances,
-  mortgage outcomes, cash stress, and house budgets. When the run asks for them, `monthly` holds
-  monthly metrics, `per_path` holds each future's final results, and `market_paths` holds the
-  market drivers. The trace output is delivered during the run by `trace.py` and is not stored
-  in the result.
+  mortgage outcomes, cash stress, and house budgets. `members` holds each adult's pension,
+  savings share, and wealth. `savings` splits accessible savings into cash, the ISA, and other
+  savings. When the run asks for them, `monthly` holds monthly metrics, including each member's
+  pension, `per_path` holds each future's final results, and `market_paths` holds the market
+  drivers. The trace output is delivered during the run by `trace.py` and is not stored in the
+  result.
 
 ### `src/household_planner/monthly.py`
 
 `MonthlyRecorder` summarizes wealth, monthly flows, the home, and low cash for each month. It
-keeps percentiles and shares and no per-path values.
+also records each member's pension. It keeps percentiles and shares and no per-path values.
 
 - **Inputs:** the household state, cumulative CPI, and the ledger of each month.
 - **Outputs:** monthly metrics by name.
@@ -284,10 +286,12 @@ keeps percentiles and shares and no per-path values.
 ### `src/household_planner/comparison.py`
 
 Builds each future's final results and compares two runs future by future with
-`compare_results`.
+`compare_results`. It also summarizes each adult's pension and wealth, and splits accessible
+savings into cash, the ISA, and other savings.
 
 - **Inputs:** the final household state, or two results run with `per_path=True`.
-- **Outputs:** `PerPathResults`, or a `PairedDifference` for each wealth metric.
+- **Outputs:** `PerPathResults`, a `PairedDifference` for each wealth metric, each adult's
+  reporting figures, or the savings breakdown.
 
 ### `src/household_planner/market_paths.py`
 

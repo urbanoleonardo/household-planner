@@ -18,7 +18,13 @@ from household_planner.monthly import (
     WEALTH_METRICS,
     MonthlyRecorder,
 )
-from household_planner.result import MonthlyRange, MonthlyShare, OutputBasis, SimulationResult
+from household_planner.result import (
+    MonthlyRange,
+    MonthlyShare,
+    OutputBasis,
+    SimulationResult,
+    member_pension_metric,
+)
 
 SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
@@ -53,8 +59,15 @@ def test_every_month_has_each_metric(months: int) -> None:
     result = _run(months, _stressed())
     metrics = result.monthly
 
-    assert set(metrics) == {*WEALTH_METRICS, *FLOW_METRICS, *HOME_METRICS, LOW_CASH}
-    for name in WEALTH_METRICS:
+    member_metrics = {member_pension_metric(member) for member in SCENARIO.members}
+    assert set(metrics) == {
+        *WEALTH_METRICS,
+        *FLOW_METRICS,
+        *HOME_METRICS,
+        LOW_CASH,
+        *member_metrics,
+    }
+    for name in (*WEALTH_METRICS, *member_metrics):
         metric = metrics[name]
         assert isinstance(metric, MonthlyRange)
         assert (metric.group, metric.basis) == ("wealth", OutputBasis.TODAYS_MONEY)
@@ -75,6 +88,8 @@ def test_every_month_has_each_metric(months: int) -> None:
     )
     assert metrics["accessible_savings"].p50[-1] == result.end_liquid
     assert metrics["pension"].p50[-1] == result.end_pension
+    for member in result.members:
+        assert metrics[member_pension_metric(member.member)].p50[-1] == member.end_pension
     assert metrics["child_savings"].p50[-1] == result.end_child_savings
     assert share.values[-1] == result.low_cash_pct
 
