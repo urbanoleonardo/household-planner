@@ -4,7 +4,7 @@
 
 This is the first public release of Household Planner. It simulates a household's wealth under
 different scenarios and compares them. Each scenario is a starting household plus a series of
-life events, such as a new job, a child, or a planned house move. The simulator runs thousands
+life events, such as a new job, a child, or the budget for a future home. The simulator runs thousands
 of possible futures and shows the range of outcomes that could follow.
 
 ### What you can do
@@ -19,8 +19,8 @@ of possible futures and shows the range of outcomes that could follow.
 - Fit the economic models to historical data for inflation, house prices, interest rates, share
   and bond returns, the US dollar exchange rate, and the correlations between these drivers.
   Without saved fits, the simulation uses the fixed market assumptions in the config.
-- Value share awards with the stock market and the exchange rate, and split savings and
-  pensions across investment mixes.
+- With saved investment fits, value share awards with the stock market and the exchange rate,
+  and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.
 - Save and reload sets of inputs, and export inputs as YAML and results as CSV.
 - Keep personal data in a folder outside the repository. The repository contains only synthetic
@@ -30,11 +30,16 @@ The [README](README.md) explains how to install the tool, run the app, and fit t
 
 ### Known limitations
 
-- Only UK tax, National Insurance, pension, and stamp duty rules are included.
+- Only UK tax, National Insurance, pension, and stamp duty rules are included. Stamp duty
+  leaves out the 12% band above £1.5m, and the pension annual allowance is applied month by
+  month.
 - Total wealth leaves out the home and children's savings.
 - Savings are not drawn down when cash runs out.
 - Every household needs a mortgage, and the mortgage payment continues after the loan is paid
-  off.
+  off. The budget for a future home combines a loan in future pounds with a deposit in today's
+  money.
+- The estate charge is off by default and can be switched on only from Python. The pension
+  access and state pension ages are not used yet.
 - A household's country is chosen by a life event, and each job has its own exchange rate.
 - The results are not financial advice.
 
@@ -47,5 +52,5 @@ v0.1.0 configs keep working as they do now.
 
 ### Licence
 
-The code is MIT licensed. The historical series in `data/` are under the Open Government
-Licence v3.0.
+The code is [MIT licensed](LICENSE). The historical series in `data/` are under the Open
+Government Licence v3.0, with attribution in [Data sources](data/README.md).
