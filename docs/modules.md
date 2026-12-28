@@ -65,6 +65,17 @@ inflation fits, `InflationProcess` runs the yearly CPI and RPI processes describ
 - **Outputs:** monthly inflation and returns for each path, with monthly and trailing 12-month
   RPI when inflation fits are given.
 
+### `src/household_planner/house_prices.py`
+
+House price growth from saved fits. With a `house_prices.<area>.<property_type>` fit,
+`HousePriceProcess` runs the yearly real growth described in `docs/modeling/house-prices.md`,
+and the engine applies it to the home value every month.
+
+- **Owner:** C9 Market and inflation dynamics.
+- **Inputs:** saved house price fits, the draw source, the home's area and property type, and
+  monthly inflation.
+- **Outputs:** yearly real and monthly nominal house price growth for each path.
+
 ### `src/household_planner/spending.py`
 
 Baseline spending: fixed bills, the estate charge, living costs, discretionary spending, and
