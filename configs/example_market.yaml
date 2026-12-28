@@ -40,7 +40,8 @@ mortgage_rate_mapping_bounds: [0.01, 0.99]
 mortgage_rate_bounds: [0.030, 0.088]
 # Shortest remaining term, in months, used to compute a remortgage payment.
 min_remaining_term_months: 12
-# LTV at or below which a path counts toward the p_under_85 output at the first remortgage.
+# LTV at or below which a path counts toward the ltv_within_threshold_pct output at the first
+# remortgage.
 ltv_report_threshold: 0.8501
 
 # Cash savings

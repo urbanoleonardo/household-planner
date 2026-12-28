@@ -92,7 +92,7 @@ item follows CPI with no margin and personal variation is off. The partner's job
 `growth: {mode: fixed, rate: 0.0}`, which keeps that salary flat and pays the partner's bonus at
 target. The primary earner's bonus is also paid at target.
 
-| Scenario | Baseline `y10_p50` | Fixed raise at today's mean | CPI plus 1% |
+| Scenario | Baseline `end_wealth_p50` | Fixed raise at today's mean | CPI plus 1% |
 | --- | --- | --- | --- |
 | Offer A with income cap | £891,102 | £913,949 | £917,041 |
 | Offer A without income cap | £789,834 | £811,725 | £812,779 |
