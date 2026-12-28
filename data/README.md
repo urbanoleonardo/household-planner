@@ -4,10 +4,10 @@ This folder holds the public economic series used to fit and check the market mo
 subfolder has one CSV file per series and a `metadata.yaml` that records its source, period,
 release and retrieval dates, version, SHA-256 checksum, and licence.
 
-All stored series are licensed under the
+All stored series remain under the
 [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
-Sources whose terms restrict redistribution are downloaded locally and kept outside the
-repository.
+The repository's [MIT license](../LICENSE) does not cover them. Sources whose terms restrict
+redistribution are downloaded locally and kept outside the repository.
 
 ## Inflation
 
