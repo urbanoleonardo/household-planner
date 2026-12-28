@@ -128,6 +128,19 @@ No blocking check fails.
   autocorrelation, and the 1- and 5-year ranges pass. The largest monthly move and fat tails
   carry the accepted limit of the investment models. The 10-year median and width warn.
 
+- **Each driver.** The simulated-history checks of each driver's own model are rerun on
+  histories simulated together. CPI, Bank Rate, and house prices pass all of them. Equity and
+  USD/GBP pass apart from their accepted fat-tail limits. The mortgage rate passes its spread
+  and persistence checks.
+- **Largest yearly mortgage rate jump.** This is an accepted limit, saved as a warning. The
+  observed 4.70-point rise to October 2022 lies above the 1.61 to 4.10 points seen in 95% of
+  simulated histories. Bank Rate and mortgage spread shocks usually offset each other, so
+  correlating them shrinks the largest simulated jumps. With independent shocks the range is
+  2.35 to 5.51 points. The standard deviation of yearly mortgage rate changes is 1.13 points
+  in the correlated model and 1.09 observed, against 1.55 with independent shocks. The
+  2022 rise is the one year in which both rose sharply, and the next largest yearly change is
+  1.51 points. Sampled in January to September, the largest jump is 2.25 to 3.50 points.
+
 | Annualized bond return, p10 / p50 / p90 | Model | Since 1997 |
 | --- | --- | --- |
 | 1 year | -5.20% / 3.22% / 11.71% | -4.35% / 4.06% / 11.20% |
@@ -153,6 +166,8 @@ pounds. Treating the two shocks as independent would imply 19.96%.
 - The RPI gaps, the savings spread, and the LTV premium keep independent shocks. The savings
   spread and LTV premium have too short a history to join.
 - Monthly correlations between equity, the bond yield, and USD/GBP reuse the yearly values.
+- The mortgage rate rarely jumps as far as it did in 2022, because Bank Rate and mortgage spread
+  shocks usually offset each other.
 - The bond yield's pass-through is uncertain, and its 10-year range from today's yield stays
   narrow.
 - The backtest has 20 yearly forecasts.

@@ -50,6 +50,9 @@ CORRELATION_TOLERANCE = 0.3
 BACKTEST_START = 10
 HORIZONS = (1, 5)
 BACKTEST_PATHS = 500
+MORTGAGE_JUMP_LIMIT = (
+    "Offsetting Bank Rate and mortgage spread shocks understate a rare jump in which both rise."
+)
 
 Draws = dict[str, np.ndarray]
 
@@ -563,6 +566,81 @@ def bond_checks(
     ]
 
 
+def _history_checks(
+    observed: np.ndarray, simulated: np.ndarray, statistics: Any
+) -> list[ValidationResult]:
+    """Check that observed statistics fall inside simulated histories of the same length."""
+    stats = statistics(simulated)
+    checks = []
+    for name, value in statistics(observed[:, None]).items():
+        low, high = np.percentile(stats[name], [2.5, 97.5])
+        value = float(value[0])
+        detail = f"Observed {value:.4f}; 95% of simulated histories {low:.4f} to {high:.4f}."
+        checks.append(_check(name, low <= value <= high, detail, value))
+    return checks
+
+
+def _house_checks(observed: np.ndarray, simulated: np.ndarray) -> list[ValidationResult]:
+    """Apply the house price model's simulated-history checks to joint histories."""
+    houses = _models()[3]
+    checks = []
+    for check in _history_checks(observed, simulated, houses.history_statistics):
+        if "width" in check.name:
+            status = "pass" if check.status == "pass" else "warn"
+            check = replace(check, name=f"{check.name} in simulated histories", status=status)
+        checks.append(check)
+    model = float(np.median(houses.history_statistics(simulated)["Persistence"]))
+    seen = float(houses.history_statistics(observed[:, None])["Persistence"][0])
+    gap = abs(model - seen)
+    detail = f"Median simulated persistence {model:.2f}; observed {seen:.2f}."
+    limit = houses.PERSISTENCE_TOLERANCE
+    checks.append(_check("Persistence against history", gap <= limit, detail, gap, limit))
+    return checks
+
+
+def driver_checks(
+    history: History, drivers: Mapping[str, Draws], correlation: np.ndarray, seed: int
+) -> list[ValidationResult]:
+    """Apply each driver's simulated-history checks to histories simulated together."""
+    inflation, rates, investments, _ = _models()
+    y = history.yearly
+    years = len(history.months)
+    paths, logs = simulate(drivers, correlation, _start(history, 0), years, seed)
+    n_paths = correlation.shape[0]
+
+    def led(start: float, values: np.ndarray) -> np.ndarray:
+        return np.vstack([np.full(n_paths, start), values[:-1]])
+
+    mortgage = rates.mortgage_rate(y[BANK_RATE], y[MORTGAGE_SPREAD])
+    found = {
+        "CPI": _history_checks(y[CPI], paths[CPI], inflation.history_statistics),
+        "Bank Rate": rates.predictive_checks(y[BANK_RATE], led(y[BANK_RATE][0], paths[BANK_RATE])),
+        "Mortgage rate": rates.predictive_checks(
+            mortgage, led(mortgage[0], paths[MORTGAGE_SPREAD])
+        ),
+        "House prices": _house_checks(y[HOUSE_PRICES], paths[HOUSE_PRICES]),
+    }
+    for label, name, model in (
+        ("Equity", DEFAULT_INDEX, investments.EQUITY_NORMAL),
+        ("USD/GBP", USD_GBP, investments.FX_WALK),
+    ):
+        checks = investments.predictive_checks(history.monthly[name].ravel(), logs[name])
+        found[label] = investments.accept_limits(checks, model, label)
+    jumps = np.abs(np.diff(led(mortgage[0], paths[MORTGAGE_SPREAD]), axis=0)).max(axis=0)
+    rare = np.abs(np.diff(mortgage)).max() > np.percentile(jumps, 97.5)
+    found["Mortgage rate"] = [
+        investments._accepted(check, MORTGAGE_JUMP_LIMIT)
+        if rare and check.name == "Largest yearly jump"
+        else check
+        for check in found["Mortgage rate"]
+    ]
+    return [
+        replace(check, name=f"{label}: {check.name}")
+        for label, results in found.items()
+        for check in results
+    ]
+
+
 def level_check(
     history: History, drivers: Mapping[str, Draws], correlation: np.ndarray, seed: int
 ) -> ValidationResult:
@@ -624,6 +702,7 @@ def fit_driver_correlations(
     detail = f"Bond forecast score is {ratio:.3f} times that of a yield without Bank Rate."
     checks.append(_info("Bond: Backtest against an unlinked yield", detail, ratio))
     checks += bond_checks(history, drivers, correlation, record, seed + 9)
+    checks += driver_checks(history, drivers, correlation, seed + 11)
     draws = {"correlation": correlation} | {
         f"yield_{name}": drivers[BOND_INDEX][name] for name in YIELD_PARAMETERS
     }

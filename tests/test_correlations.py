@@ -191,7 +191,22 @@ def test_fit_is_saved_with_evidence_and_validation(tmp_path: Any) -> None:
     names = {check.name for check in fit.validation}
     assert "Joint score against the historical distribution" in names
     assert "Bond: 1-year width" in names
+    for label in ("CPI", "Bank Rate", "Mortgage rate", "House prices", "Equity", "USD/GBP"):
+        assert f"{label}: Spread" in names
+    assert "Mortgage rate: Largest yearly jump" in names
     assert np.isfinite(scores["model"])
+
+
+def test_rare_mortgage_jump_is_an_accepted_limit() -> None:
+    """Check that a mortgage jump beyond the simulated histories is recorded as a limit."""
+    history = _history()
+    drivers = c.fit_drivers(history, 200, 1)
+    spread = history.yearly[MORTGAGE_SPREAD].copy()
+    spread[15] += 0.2
+    history = replace(history, yearly=dict(history.yearly) | {MORTGAGE_SPREAD: spread})
+    checks = c.driver_checks(history, drivers, np.broadcast_to(_matrix(), (200, K, K)), 2)
+    jump = next(x for x in checks if x.name == "Mortgage rate: Largest yearly jump")
+    assert jump.status == "warn" and c.MORTGAGE_JUMP_LIMIT in jump.detail
 
 
 def test_short_or_invalid_history_is_rejected() -> None:
