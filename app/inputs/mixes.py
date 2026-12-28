@@ -53,11 +53,7 @@ CSS = """
 }
 .hp-holding-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hp-holding-head .hp-btn { padding: 4px 10px; font-size: 13px; }
-.hp-holding-body {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0;
-}
-.hp-holding-body > .hp-field:first-child { grid-column: 1 / -1; }
-.hp-holding-body > .hp-field:not(.hp-wide) > .hp-label { flex: 1 0 auto; }
+.hp-mix-fields { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .hp-mix-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .hp-mix-total { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .hp-mix-total:empty { display: none; }
@@ -308,7 +304,7 @@ class _MixPanel:
                             remove = button("Remove", partial(self.remove, i))
                             remove.props["aria-label"] = f"Remove holding {i + 1}"
                             remove.mark(f"remove:{key}.{i}")
-                    with box("hp-holding-body"):
+                    with box("hp-mix-fields"):
                         for name in HOLDING_PARTS:
                             definition = _holding_def(holding, name)
                             part = (*self.path, i, name)
@@ -596,7 +592,7 @@ class MixForm(GrowthForm):
         kind = field_def(panel.home, "property_type")
         with box("hp-growth"):
             text("House prices", tag="h3")
-            with box("hp-growth-body"):
+            with box("hp-mix-fields"):
                 control = self._plain_field(path, definition, definition.label)
                 other = self._plain_field(panel.part("property_type"), kind, kind.label)
                 panel.note = text("", "hp-muted hp-mix-note").mark(f"fits:{_key(path)}")

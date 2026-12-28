@@ -300,6 +300,20 @@ def test_saved_fits_guide_the_controls(tmp_path: Path) -> None:
     _visit(state, visit)
 
 
+def test_mix_and_house_price_fields_are_stacked() -> None:
+    """Check that holding and house price fields use the one-column layout."""
+    state = _state()
+
+    async def visit(user: User, shell: Shell) -> None:
+        _set(user, ISA, True)
+        form = _form(shell)
+        for path in (("starting_balances", "isa_mix", 0, "weight"), ("mortgage", "area")):
+            holder = form._controls[path].element.parent_slot.parent
+            assert "hp-mix-fields" in holder.classes
+
+    _visit(state, visit)
+
+
 def test_mix_edits_are_saved(tmp_path: Path) -> None:
     """Check that mixes and the house price series survive a saved set."""
     state = _state()
