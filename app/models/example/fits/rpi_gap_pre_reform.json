@@ -1,0 +1,43 @@
+{
+  "format_version": 1,
+  "driver": "rpi_gap_pre_reform",
+  "model": "yearly_independent_normal",
+  "data": [
+    {
+      "source": "Synthetic RPI index",
+      "start": "2010-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 20
+    },
+    {
+      "source": "Synthetic CPI index",
+      "start": "2010-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 20
+    }
+  ],
+  "seed": 2026,
+  "diagnostics": null,
+  "draws": {
+    "mean": [0.0074, 0.0074, 0.0075, 0.0067, 0.0076, 0.011, 0.0081, 0.0094, 0.0071, 0.0093, 0.0062, 0.0079, 0.0126, 0.0081, 0.0108, 0.0097, 0.0088, 0.008, 0.011, 0.0087],
+    "persistence": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "shock_scale": [0.0104, 0.0084, 0.0091, 0.0094, 0.0093, 0.0079, 0.0084, 0.0088, 0.0082, 0.0096, 0.0095, 0.0072, 0.0074, 0.0078, 0.0091, 0.0108, 0.0087, 0.0092, 0.008, 0.0081]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {
+      "name": "Spread",
+      "status": "pass",
+      "detail": "Synthetic example check.",
+      "value": null,
+      "threshold": null
+    }
+  ],
+  "initial_state": {
+    "rpi_gap_pre_reform": 0.0016
+  }
+}
