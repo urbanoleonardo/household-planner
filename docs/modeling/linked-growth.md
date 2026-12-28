@@ -34,10 +34,14 @@ Personal variation is off unless the setting turns it on.
 
 ## Sources
 
-- The approved uncertainty modeling design for Household Planner, in its section on user
-  settings and optional links.
+- This is a design choice of Household Planner and is not fitted to data. Economic drivers such
+  as inflation are fitted to historical data, while pay and spending are the household's own
+  inputs. The user enters each amount and chooses whether it grows at a set rate or follows an
+  economic driver plus or minus a margin. Personal variation stays off by default, so the
+  outcome range reflects the economy and the links the user chose. Personal risks, such as a
+  lower bonus, can be explored as separate scenarios.
 - [ONS consumer price inflation](https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/d7bt/mm23)
-  for the CPI driver.
+  for the CPI driver, whose fitted model is described in the [inflation note](inflation.md).
 
 ## Parameters
 
@@ -69,8 +73,8 @@ growth: {mode: linked, driver: cpi, rate: 0.01}
 | Spending goals | Follow CPI |
 | One-off costs | The expected yearly amount, following CPI |
 
-Personal variation starts off for all of them. The design gives no default for spending goals,
-so they take the same CPI default as other spending.
+Personal variation starts off for all of them. Spending goals take the same CPI default as other
+spending.
 
 ## Worked examples
 

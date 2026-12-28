@@ -1,0 +1,17 @@
+# Modeling notes
+
+Each note describes one modeling assumption: its rule, sources, parameters, worked examples,
+expected effect, and limits. A note is accepted by a maintainer before its assumption is built.
+
+| Note | Assumption | Status |
+| --- | --- | --- |
+| [Inflation model](inflation.md) | CPI is a yearly autoregression, and RPI is CPI plus a gap that changes after the February 2030 reform. | Accepted |
+| [House price model](house-prices.md) | Real house price growth for an area and property type is a yearly autoregression, blended with a broader group for local series. | Accepted |
+| [Interest rate models](interest-rates.md) | Bank Rate is mean-reverting and responds to CPI. Mortgage rates add a spread by LTV, and the savings rate subtracts a spread. | Accepted |
+| [Investment models](investment.md) | Equity returns are independent monthly draws, bond returns follow a mean-reverting gilt yield, and USD/GBP is a random walk with no trend. | Accepted |
+| [Correlations between drivers](correlations.md) | The yearly shocks of seven drivers are drawn together with fitted correlations, and the gilt yield reverts toward a level that moves with Bank Rate. | Accepted |
+| [Linked growth for pay and spending](linked-growth.md) | Pay and spending can grow at a fixed yearly rate or follow CPI plus or minus a margin, with personal variation off by default. | Accepted |
+
+The economic models apply only when a run is given their saved fits. Without them, the
+simulation uses the fixed market assumptions in the config. The
+[module map](../modules.md#fitting-and-simulation) shows which modules fit and run each model.
