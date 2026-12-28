@@ -80,7 +80,9 @@ DRIVERS: dict[str, MarketUnit] = {
 }
 """The unit of each named market driver.
 
-`mortgage_rate` is the rate before the loan-to-value spread. `home_value_growth` is the yearly
+`mortgage_rate` is the rate before the loan-to-value spread and before the bounds on the loan
+rate. With fitted interest rates, it and `reference_mortgage_rate` are Bank Rate plus the
+mortgage spread, which can be below zero. `home_value_growth` is the yearly
 nominal growth. `rpi` is the month's RPI change and `rpi_trailing` the change over 12 months.
 Index returns from fitted investments are monthly returns in each index's own currency. With
 fitted investments, `pension_return` follows the default pension mix, and a member's own mix is
@@ -175,8 +177,9 @@ class MarketPathRecorder:
         self.declare(CPI, bounded=InflationProcess.name not in macro.processes)
         self.declare(ISA_RETURN)
         self.declare(PENSION_RETURN)
-        for driver in (CASH_ISA_RATE, HOME_VALUE_GROWTH, MORTGAGE_RATE):
+        for driver in (CASH_ISA_RATE, HOME_VALUE_GROWTH):
             self.declare(driver, bounded=True)
+        self.declare(MORTGAGE_RATE, bounded=macro.interest_rates is None)
         if InflationProcess.name in macro.processes:
             self.declare(RPI)
             self.declare(RPI_TRAILING)
@@ -189,8 +192,9 @@ class MarketPathRecorder:
             for member in self.pensions:
                 self.declare(f"{PENSION_RETURN}.{member}", unit=_MONTHLY)
         if macro.interest_rates is not None:
-            for driver in (BANK_RATE, REFERENCE_MORTGAGE_RATE, SAVINGS_RATE):
-                self.declare(driver, bounded=True)
+            self.declare(BANK_RATE, bounded=True)
+            self.declare(REFERENCE_MORTGAGE_RATE)
+            self.declare(SAVINGS_RATE, bounded=True)
         if self.house_prices is not None:
             self.declare(HOUSE_PRICES_REAL, bounded=True)
             self.declare(HOUSE_PRICES_NOMINAL, bounded=True)
@@ -325,11 +329,11 @@ def _rates(recorder: MarketPathRecorder, inflation: Inflation) -> None:
 
     bank = rates.bank_rate
     bank_cut = rates.paths[BANK_RATE].value < RATE_FLOOR
-    mortgage_cut = bank + rates.paths[MORTGAGE_SPREAD].value < RATE_FLOOR
+    mortgage = bank + rates.paths[MORTGAGE_SPREAD].value
     savings_cut = bank - rates.paths[SAVINGS_SPREAD].value < RATE_FLOOR
     recorder.observe(BANK_RATE, bank, clipped=bank_cut)
     for driver in (REFERENCE_MORTGAGE_RATE, MORTGAGE_RATE):
-        recorder.observe(driver, rates.reference_mortgage_rate, clipped=mortgage_cut)
+        recorder.observe(driver, mortgage)
     for driver in (SAVINGS_RATE, CASH_ISA_RATE):
         recorder.observe(driver, rates.savings_rate, clipped=savings_cut)
 
@@ -652,7 +656,7 @@ class SuppliedPaths:
             def mortgage_rate(ltv: np.ndarray) -> np.ndarray:
                 premium = rates.paths[LTV_PREMIUM]
                 spread = model.ltv_premium(premium.parameters, premium.value, ltv)
-                return np.maximum(rates.reference_mortgage_rate + spread, model.RATE_FLOOR)
+                return model.mortgage_rate(rates.reference_mortgage_rate, 0.0, spread)
 
             rates.mortgage_rate = mortgage_rate
 

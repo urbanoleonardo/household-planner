@@ -283,6 +283,32 @@ def test_fitted_ltv_premium_applies_to_a_supplied_mortgage_rate(
     np.testing.assert_array_equal(result.market_paths["mortgage_rate"].values, 0.06)
 
 
+@pytest.mark.parametrize("driver", ["mortgage_rate", "reference_mortgage_rate", None])
+def test_floored_fitted_mortgage_rate_replays(
+    monkeypatch: pytest.MonkeyPatch, driver: str | None
+) -> None:
+    """Check that replaying a mortgage rate below the floor keeps the original loan rate."""
+    fits = _fits(
+        **{
+            BANK_RATE: _yearly(BANK_RATE, 0.005, 0.0),
+            MORTGAGE_SPREAD: _yearly(MORTGAGE_SPREAD, -0.02, 0.005),
+            LTV_PREMIUM: _yearly(LTV_PREMIUM, 0.02, 0.0, profile=np.ones((1, 5))),
+        }
+    )
+    seen = _watch(monkeypatch)
+    original = _run(fits=fits, market_paths="paths")
+    paths = original.market_paths
+    reference = paths["reference_mortgage_rate"].values
+    assert (reference[24] < 0.0).any()
+    np.testing.assert_array_equal(seen[24]["rate"], np.maximum(reference[24] + 0.02, 0.0))
+
+    seen.clear()
+    supplied = paths if driver is None else {driver: paths[driver]}
+    replay = _run(fits=fits, supplied_paths=supplied)
+    np.testing.assert_array_equal(seen[24]["rate"], np.maximum(reference[24] + 0.02, 0.0))
+    assert replay == replace(original, market_paths=None)
+
+
 def test_other_drivers_are_still_simulated() -> None:
     """Check that drivers left out keep their simulated values."""
     plain = _run(months=6, market_paths="paths").market_paths
