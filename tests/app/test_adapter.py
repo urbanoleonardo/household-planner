@@ -18,13 +18,19 @@ from household_planner.config import (
     ConfigError,
     ConfigSet,
 )
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.base import Timing, TimingReference
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.result import OUTPUT_BASIS, SimulationResult
 
-HOUSING = ("p_under_85", "pmt_p50", "age6_house", "age7_house", "age9_house")
-BUDGETS = ("age6_house", "age7_house", "age9_house")
+HOUSING = (
+    "ltv_within_threshold_pct",
+    "remortgage_payment_p50",
+    "home_budget_1",
+    "home_budget_2",
+    "home_budget_3",
+)
+BUDGETS = ("home_budget_1", "home_budget_2", "home_budget_3")
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +77,7 @@ def test_load_inputs_rejects_missing_folder(tmp_path: Path) -> None:
 
 
 def test_results_equal_engine(config: ConfigSet) -> None:
-    """Check that chosen scenarios run in order and match `run_10y_sim`."""
+    """Check that chosen scenarios run in order and match `run_simulation`."""
     scenarios = resolve_scenarios(config.household)
     chosen = (scenarios[2], scenarios[0])
 
@@ -79,7 +85,7 @@ def test_results_equal_engine(config: ConfigSet) -> None:
 
     assert [run.name for run in runs] == [s.name for s in chosen]
     for run, scenario in zip(runs, chosen, strict=True):
-        expected = run_10y_sim(scenario, config.market, n_paths=20, seed=7, monthly=True)
+        expected = run_simulation(scenario, config.market, n_paths=20, seed=7, monthly=True)
         assert run.result == expected
         for output in run.outputs:
             assert output.value == getattr(run.result, output.key)
@@ -91,9 +97,9 @@ def test_results_arrive_one_at_a_time(config: ConfigSet, monkeypatch: pytest.Mon
 
     def counting_run(scenario: ResolvedScenario, *args: Any, **kwargs: Any) -> SimulationResult:
         calls.append(scenario.name)
-        return run_10y_sim(scenario, *args, **kwargs)
+        return run_simulation(scenario, *args, **kwargs)
 
-    monkeypatch.setattr(adapter, "run_10y_sim", counting_run)
+    monkeypatch.setattr(adapter, "run_simulation", counting_run)
     runs = run_scenarios(config, n_paths=5)
     assert calls == []
 
@@ -105,7 +111,7 @@ def test_results_arrive_one_at_a_time(config: ConfigSet, monkeypatch: pytest.Mon
 
 def test_defaults_match_engine() -> None:
     """Check that the adapter's run defaults are the engine's."""
-    defaults = inspect.signature(run_10y_sim).parameters
+    defaults = inspect.signature(run_simulation).parameters
     assert adapter.DEFAULT_PATHS == defaults["n_paths"].default
     assert adapter.DEFAULT_SEED == defaults["seed"].default
     assert defaults["months"].default is None
@@ -142,7 +148,7 @@ def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:
     outputs = _run_first(replace(config, market=market))
 
     assert (
-        outputs["p_under_85"].label
+        outputs["ltv_within_threshold_pct"].label
         == "Chance loan-to-value is at or below 75.00% at the first remortgage"
     )
 
@@ -159,7 +165,7 @@ def test_house_budgets_use_check_months(config: ConfigSet) -> None:
     outputs = _run_first(replace(config, household=replace(household, shared_events=events)))
 
     assert [outputs[key].check_month for key in BUDGETS] == [78, 90, 114]
-    assert outputs["age6_house"].label == "Next-home budget in Jul 2036"
+    assert outputs["home_budget_1"].label == "Next-home budget in Jul 2036"
 
 
 def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
@@ -171,8 +177,8 @@ def test_missing_housing_outputs_are_empty(config: ConfigSet) -> None:
 
     for key, output in outputs.items():
         assert (output.value is None) == (key in HOUSING), key
-    assert outputs["age6_house"].label == "Next-home budget (check 1)"
-    assert outputs["age6_house"].check_month is None
+    assert outputs["home_budget_1"].label == "Next-home budget (check 1)"
+    assert outputs["home_budget_1"].check_month is None
 
 
 def test_runs_use_the_configured_period(config: ConfigSet) -> None:

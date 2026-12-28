@@ -17,7 +17,7 @@ from household_planner.config import (
     MarketPriors,
     load_config_set,
 )
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
@@ -95,7 +95,7 @@ def _run(
     """Simulate the scenarios one at a time."""
     for scenario in scenarios:
         length = scenario.simulation_months if months is None else months
-        result = run_10y_sim(
+        result = run_simulation(
             scenario,
             market,
             n_paths=n_paths,

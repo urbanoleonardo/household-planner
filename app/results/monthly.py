@@ -541,7 +541,7 @@ def _select(
 
 def _about(state: AppState, metric: Metric) -> str:
     levels = {
-        o.threshold or 0.0 for run in state.results for o in run.outputs if o.key == "crunch_pct"
+        o.threshold or 0.0 for run in state.results for o in run.outputs if o.key == "low_cash_pct"
     }
     cash = f"£{levels.pop():,.0f}" if len(levels) == 1 else "its warning level"
     about = metric.about.replace("{cash}", cash)

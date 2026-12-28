@@ -30,7 +30,7 @@ from app.state import AppState
 from household_planner import macro
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import DEFAULT_CONFIG_FOLDER
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import resolve_scenarios
 from household_planner.fits import DataSource, SavedFit, write_fit
 
@@ -93,7 +93,7 @@ def test_no_saved_fits_keep_fixed_values(folder: Path) -> None:
     config = load_inputs(folder)
     scenario = resolve_scenarios(config.household)[0]
     (run,) = run_scenarios(config, [scenario.name], n_paths=5, seed=7, fits=loaded.used)
-    assert run.result == run_10y_sim(scenario, config.market, n_paths=5, seed=7, monthly=True)
+    assert run.result == run_simulation(scenario, config.market, n_paths=5, seed=7, monthly=True)
     assert not run.fits
 
 
@@ -108,7 +108,7 @@ def test_runs_use_and_record_saved_fits(folder: Path) -> None:
     config = load_inputs(folder)
     scenario = resolve_scenarios(config.household)[0]
     (run,) = run_scenarios(config, [scenario.name], n_paths=5, seed=7, fits=loaded.used)
-    expected = run_10y_sim(scenario, config.market, n_paths=5, seed=7, monthly=True, fits=fits)
+    expected = run_simulation(scenario, config.market, n_paths=5, seed=7, monthly=True, fits=fits)
     assert run.result == expected
     assert run.fits[macro.CPI].file == "cpi.json"
     assert run.fits[macro.CPI].fit == fits[macro.CPI]
@@ -143,9 +143,9 @@ def test_later_drivers_load_without_new_code(folder: Path, monkeypatch: pytest.M
 
     def recording_run(*args: Any, **kwargs: Any) -> Any:
         passed.append(kwargs["fits"])
-        return run_10y_sim(*args, **kwargs)
+        return run_simulation(*args, **kwargs)
 
-    monkeypatch.setattr(adapter, "run_10y_sim", recording_run)
+    monkeypatch.setattr(adapter, "run_simulation", recording_run)
     config = load_inputs(folder)
     name = config.household.scenarios[0].name
     (run,) = run_scenarios(config, [name], n_paths=5, fits=loaded.used)
@@ -186,9 +186,9 @@ def test_prefix_drivers_load_and_are_passed_on(
 
     def recording_run(*args: Any, **kwargs: Any) -> Any:
         passed.append(kwargs.pop("fits"))
-        return run_10y_sim(*args, **kwargs)
+        return run_simulation(*args, **kwargs)
 
-    monkeypatch.setattr(adapter, "run_10y_sim", recording_run)
+    monkeypatch.setattr(adapter, "run_simulation", recording_run)
     config = load_inputs(folder)
     name = config.household.scenarios[0].name
     (run,) = run_scenarios(config, [name], n_paths=5, fits=loaded.used)

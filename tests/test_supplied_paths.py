@@ -19,7 +19,7 @@ from household_planner.config import (
     load_market_priors,
 )
 from household_planner.draws import DrawSource
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import housing
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.fits import DataSource, SavedFit
@@ -116,7 +116,7 @@ def _run(
     scenario: ResolvedScenario = SCENARIO, priors: MarketPriors = PRIORS, **settings: Any
 ) -> SimulationResult:
     options = {"n_paths": PATHS, "months": 61, "seed": 7, "per_path": True} | settings
-    return run_10y_sim(scenario, priors, **options)
+    return run_simulation(scenario, priors, **options)
 
 
 def _constant(value: float, months: int = 61) -> np.ndarray:

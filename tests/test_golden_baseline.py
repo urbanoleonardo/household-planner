@@ -8,24 +8,24 @@ import numpy as np
 import pytest
 
 from household_planner.config import load_market_priors
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE_PATH = ROOT / "tests" / "golden_baseline.json"
 GOLDEN_FIELDS = (
-    "y10_liq",
-    "y10_pen",
-    "y10_jisa",
-    "y10_p10",
-    "y10_p50",
-    "y10_p90",
-    "age6_house",
-    "age7_house",
-    "age9_house",
-    "p_under_85",
-    "pmt_p50",
-    "crunch_pct",
+    "end_liquid",
+    "end_pension",
+    "end_child_savings",
+    "end_wealth_p10",
+    "end_wealth_p50",
+    "end_wealth_p90",
+    "home_budget_1",
+    "home_budget_2",
+    "home_budget_3",
+    "ltv_within_threshold_pct",
+    "remortgage_payment_p50",
+    "low_cash_pct",
 )
 
 
@@ -58,7 +58,7 @@ def test_golden_baseline_matches_exactly() -> None:
     mismatches = []
     for scenario, expected in zip(scenarios, expected_rows, strict=True):
         assert set(expected) == {"name", *GOLDEN_FIELDS}, scenario.name
-        result = run_10y_sim(
+        result = run_simulation(
             scenario,
             market,
             use_rpi_estate_charge=False,

@@ -151,18 +151,18 @@ class SimulationResult:
     """
 
     name: str
-    y10_liq: int
-    y10_pen: int
-    y10_jisa: int
-    y10_p10: int
-    y10_p50: int
-    y10_p90: int
-    crunch_pct: float
-    p_under_85: float | None = None
-    pmt_p50: int | None = None
-    age6_house: int | None = None
-    age7_house: int | None = None
-    age9_house: int | None = None
+    end_liquid: int
+    end_pension: int
+    end_child_savings: int
+    end_wealth_p10: int
+    end_wealth_p50: int
+    end_wealth_p90: int
+    low_cash_pct: float
+    ltv_within_threshold_pct: float | None = None
+    remortgage_payment_p50: int | None = None
+    home_budget_1: int | None = None
+    home_budget_2: int | None = None
+    home_budget_3: int | None = None
     monthly: Mapping[str, MonthlyMetric] | None = None
     per_path: PerPathResults | None = None
     market_paths: Mapping[str, MarketOutput] | None = None
@@ -170,18 +170,18 @@ class SimulationResult:
 
 OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(
     {
-        "y10_liq": OutputBasis.TODAYS_MONEY,
-        "y10_pen": OutputBasis.TODAYS_MONEY,
-        "y10_jisa": OutputBasis.TODAYS_MONEY,
-        "y10_p10": OutputBasis.TODAYS_MONEY,
-        "y10_p50": OutputBasis.TODAYS_MONEY,
-        "y10_p90": OutputBasis.TODAYS_MONEY,
-        "crunch_pct": OutputBasis.PERCENTAGE,
-        "p_under_85": OutputBasis.PERCENTAGE,
-        "pmt_p50": OutputBasis.NOMINAL,
-        "age6_house": OutputBasis.TODAYS_MONEY,
-        "age7_house": OutputBasis.TODAYS_MONEY,
-        "age9_house": OutputBasis.TODAYS_MONEY,
+        "end_liquid": OutputBasis.TODAYS_MONEY,
+        "end_pension": OutputBasis.TODAYS_MONEY,
+        "end_child_savings": OutputBasis.TODAYS_MONEY,
+        "end_wealth_p10": OutputBasis.TODAYS_MONEY,
+        "end_wealth_p50": OutputBasis.TODAYS_MONEY,
+        "end_wealth_p90": OutputBasis.TODAYS_MONEY,
+        "low_cash_pct": OutputBasis.PERCENTAGE,
+        "ltv_within_threshold_pct": OutputBasis.PERCENTAGE,
+        "remortgage_payment_p50": OutputBasis.NOMINAL,
+        "home_budget_1": OutputBasis.TODAYS_MONEY,
+        "home_budget_2": OutputBasis.TODAYS_MONEY,
+        "home_budget_3": OutputBasis.TODAYS_MONEY,
     }
 )
 """The basis of each output in `SimulationResult`.

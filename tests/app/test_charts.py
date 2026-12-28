@@ -42,7 +42,13 @@ def _state(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> AppState:
 
 
 def _without_housing(run: ScenarioResult) -> ScenarioResult:
-    housing = {"p_under_85", "pmt_p50", "age6_house", "age7_house", "age9_house"}
+    housing = {
+        "ltv_within_threshold_pct",
+        "remortgage_payment_p50",
+        "home_budget_1",
+        "home_budget_2",
+        "home_budget_3",
+    }
     outputs = tuple(
         replace(o, value=None, check_month=None, check_date=None) if o.key in housing else o
         for o in run.outputs
@@ -97,10 +103,10 @@ def test_wealth_chart_spans_p10_to_p90(config: ConfigSet, runs: tuple[ScenarioRe
     axes = charts.wealth_chart(rows, 10.0).axes[0]
 
     for row, bar, marker in zip(rows, axes.patches, axes.lines, strict=True):
-        assert bar.get_x() == row.value("y10_p10")
-        assert bar.get_x() + bar.get_width() == row.value("y10_p90")
+        assert bar.get_x() == row.value("end_wealth_p10")
+        assert bar.get_x() + bar.get_width() == row.value("end_wealth_p90")
         assert to_hex(bar.get_facecolor()) == row.color
-        assert list(marker.get_xdata()) == [row.value("y10_p50")] * 2
+        assert list(marker.get_xdata()) == [row.value("end_wealth_p50")] * 2
     assert "£" in axes.get_xlabel()
 
 
@@ -112,9 +118,9 @@ def test_split_chart_stacks_and_hatches_pension(
     patches = charts.split_chart(rows, 5.0).axes[0].patches
 
     for row, liquid, pension in zip(rows, patches[::2], patches[1::2], strict=True):
-        assert liquid.get_width() == row.value("y10_liq") and liquid.get_hatch() is None
-        assert pension.get_x() == row.value("y10_liq")
-        assert pension.get_width() == row.value("y10_pen") and pension.get_hatch()
+        assert liquid.get_width() == row.value("end_liquid") and liquid.get_hatch() is None
+        assert pension.get_x() == row.value("end_liquid")
+        assert pension.get_width() == row.value("end_pension") and pension.get_hatch()
         assert to_hex(pension.get_facecolor()) == row.color
 
 
@@ -159,8 +165,8 @@ def test_house_chart_dates_do_not_overlap(
 
 def test_rate_chart_uses_two_decimals(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
     """Check rate labels and scenario colors."""
-    rows = [_with(row, crunch_pct=4.5) for row in charts.series_of(_state(config, runs))]
-    figure = charts.rate_chart(rows, "crunch_pct", "Paths with cash stress (%)", 5.0)
+    rows = [_with(row, low_cash_pct=4.5) for row in charts.series_of(_state(config, runs))]
+    figure = charts.rate_chart(rows, "low_cash_pct", "Paths with cash stress (%)", 5.0)
     axes = figure.axes[0]
 
     assert _texts(figure).count("4.50%") == len(rows)

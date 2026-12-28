@@ -23,7 +23,7 @@ from household_planner.config_io import (
     event_household_to_mapping,
     write_config_set,
 )
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import load_scenarios, resolve_period, resolve_scenarios
@@ -190,13 +190,13 @@ def test_engine_uses_the_scenario_length_unless_given_one() -> None:
     scenario = resolve_scenarios(_load(_raw(simulation_months=132)))[0]
     market = CONFIG.market
 
-    default = run_10y_sim(scenario, market, n_paths=20)
-    longer = run_10y_sim(scenario, market, n_paths=20, months=132)
-    shorter = run_10y_sim(scenario, market, n_paths=20, months=120)
+    default = run_simulation(scenario, market, n_paths=20)
+    longer = run_simulation(scenario, market, n_paths=20, months=132)
+    shorter = run_simulation(scenario, market, n_paths=20, months=120)
 
     assert default == longer
     assert shorter != longer
-    assert shorter == run_10y_sim(resolve_scenarios(HOUSEHOLD)[0], market, n_paths=20)
+    assert shorter == run_simulation(resolve_scenarios(HOUSEHOLD)[0], market, n_paths=20)
 
 
 def test_export_keeps_the_period(tmp_path: Path) -> None:

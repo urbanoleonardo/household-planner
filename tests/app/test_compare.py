@@ -19,8 +19,8 @@ from app.results import compare
 from app.state import AppState
 from household_planner.config import ConfigSet
 
-MONEY = Output("y10_p50", "Median wealth", Basis.TODAYS_MONEY, 100_000)
-RATE = Output("crunch_pct", "Chance of cash stress", Basis.PERCENTAGE, 10.0)
+MONEY = Output("end_wealth_p50", "Median wealth", Basis.TODAYS_MONEY, 100_000)
+RATE = Output("low_cash_pct", "Chance of cash stress", Basis.PERCENTAGE, 10.0)
 
 
 @pytest.fixture(scope="module")
@@ -209,12 +209,12 @@ def test_card_names_a_differing_reference_check_month(
     """Check that a card shows the reference's check month when it differs."""
     outputs = tuple(
         replace(o, check_month=60, check_date="Jan 2035", label="Next-home budget in Jan 2035")
-        if o.key == "age6_house"
+        if o.key == "home_budget_1"
         else o
         for o in runs[1].outputs
     )
     state = _state(config, (runs[0], replace(runs[1], outputs=outputs)))
-    base_date = next(o.check_date for o in runs[0].outputs if o.key == "age6_house")
+    base_date = next(o.check_date for o in runs[0].outputs if o.key == "home_budget_1")
 
     async def check(user: User, shell: Shell) -> None:
         card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))

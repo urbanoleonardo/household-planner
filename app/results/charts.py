@@ -110,7 +110,10 @@ class Series:
     @property
     def has_remortgage(self) -> bool:
         """Whether the remortgage outputs are present."""
-        return all(self.outputs[key].value is not None for key in ("p_under_85", "pmt_p50"))
+        return all(
+            self.outputs[key].value is not None
+            for key in ("ltv_within_threshold_pct", "remortgage_payment_p50")
+        )
 
     @property
     def has_housing(self) -> bool:
@@ -162,31 +165,31 @@ def _pair(rows: Sequence[Series], reference: str, key: str) -> tuple[Series, Ser
 
 
 def _end(rows: Sequence[Series]) -> str:
-    return rows[0].outputs["y10_p50"].period[1]
+    return rows[0].outputs["end_wealth_p50"].period[1]
 
 
 def wealth_title(rows: Sequence[Series], reference: str) -> str:
     """Compare the reference's typical total wealth with the best other scenario."""
-    base, other = _pair(rows, reference, "y10_p50")
+    base, other = _pair(rows, reference, "end_wealth_p50")
     if other is None:
-        return f"{base.name} typically ends with {short_money(base.value('y10_p50'))}"
-    gap = base.value("y10_p50") - other.value("y10_p50")
+        return f"{base.name} typically ends with {short_money(base.value('end_wealth_p50'))}"
+    gap = base.value("end_wealth_p50") - other.value("end_wealth_p50")
     if gap == 0:
         return f"{base.name} and {other.name} typically end with the same total wealth"
     side = "ahead of" if gap > 0 else "behind"
     title = f"{base.name} typically ends {short_money(abs(gap))} {side} {other.name}"
     ahead, behind = (base, other) if gap > 0 else (other, base)
-    if behind.value("y10_p10") > ahead.value("y10_p10"):
+    if behind.value("end_wealth_p10") > ahead.value("end_wealth_p10"):
         title += f", but {behind.name} holds up better in a pessimistic future"
     return title
 
 
 def split_title(rows: Sequence[Series], reference: str) -> str:
     """Compare the reference's accessible savings with the highest other scenario."""
-    base, other = _pair(rows, reference, "y10_liq")
+    base, other = _pair(rows, reference, "end_liquid")
     if other is None:
-        return f"{base.name} typically holds {short_money(base.value('y10_liq'))} in accessible savings"
-    gap = base.value("y10_liq") - other.value("y10_liq")
+        return f"{base.name} typically holds {short_money(base.value('end_liquid'))} in accessible savings"
+    gap = base.value("end_liquid") - other.value("end_liquid")
     if gap == 0:
         return f"{base.name} typically holds the same accessible savings as {other.name}"
     word = "more" if gap > 0 else "less"
@@ -254,16 +257,16 @@ def _article(value: float) -> str:
 
 def remortgage_title(rows: Sequence[Series], reference: str) -> str:
     """Compare the reference's chance of meeting the loan-to-value threshold."""
-    base, other = _pair(rows, reference, "p_under_85")
-    threshold = percent(base.outputs["p_under_85"].threshold or 0.0)
-    chance = base.value("p_under_85")
+    base, other = _pair(rows, reference, "ltv_within_threshold_pct")
+    threshold = percent(base.outputs["ltv_within_threshold_pct"].threshold or 0.0)
+    chance = base.value("ltv_within_threshold_pct")
     title = (
         f"{base.name} has {_article(chance)} {percent(chance)} chance of a loan-to-value "
         f"at or below {threshold}"
     )
     if other is None:
         return title
-    theirs = percent(other.value("p_under_85"))
+    theirs = percent(other.value("ltv_within_threshold_pct"))
     if theirs == percent(chance):
         return f"{title}, the same as {other.name}"
     return f"{title}, against {theirs} for {other.name}"
@@ -271,13 +274,13 @@ def remortgage_title(rows: Sequence[Series], reference: str) -> str:
 
 def stress_title(rows: Sequence[Series], reference: str) -> str:
     """Compare the reference's chance of running low on cash with the most exposed other."""
-    base, other = _pair(rows, reference, "crunch_pct")
-    mine = base.value("crunch_pct")
+    base, other = _pair(rows, reference, "low_cash_pct")
+    mine = base.value("low_cash_pct")
     if other is None:
         if mine == 0:
             return f"{base.name} does not run low on cash"
         return f"{base.name} has {_article(mine)} {percent(mine)} chance of running low on cash"
-    theirs = other.value("crunch_pct")
+    theirs = other.value("low_cash_pct")
     if mine == theirs == 0:
         return "No scenario runs low on cash"
     if mine == theirs:
@@ -287,7 +290,7 @@ def stress_title(rows: Sequence[Series], reference: str) -> str:
     higher, lower = (other, base) if theirs > mine else (base, other)
     return (
         f"{higher.name} is more likely to run low on cash than {lower.name} "
-        f"({percent(higher.value('crunch_pct'))} against {percent(lower.value('crunch_pct'))})"
+        f"({percent(higher.value('low_cash_pct'))} against {percent(lower.value('low_cash_pct'))})"
     )
 
 
@@ -398,14 +401,18 @@ def _axis_label(label: str, width: float) -> str:
 def wealth_chart(rows: Sequence[Series], width: float) -> Figure:
     """Draw each scenario's wealth from the 10th to the 90th percentile."""
     notes = [
-        f"Typical {short_money(row.value('y10_p50'))} "
-        f"({short_money(row.value('y10_p10'))}–{short_money(row.value('y10_p90'))})"
+        f"Typical {short_money(row.value('end_wealth_p50'))} "
+        f"({short_money(row.value('end_wealth_p10'))}–{short_money(row.value('end_wealth_p90'))})"
         for row in rows
     ]
     stacked = _stacked(rows, notes, width)
     figure, axes = _rows_figure(rows, width, stacked)
     for index, row in enumerate(rows):
-        low, mid, high = row.value("y10_p10"), row.value("y10_p50"), row.value("y10_p90")
+        low, mid, high = (
+            row.value("end_wealth_p10"),
+            row.value("end_wealth_p50"),
+            row.value("end_wealth_p90"),
+        )
         axes.barh(index, high - low, left=low, height=0.36, color=row.color)
         axes.plot([mid, mid], [index - 0.22, index + 0.24], color=INK, linewidth=2)
         _row_label(axes, index, row.name, notes[index], width, stacked)
@@ -418,13 +425,13 @@ def wealth_chart(rows: Sequence[Series], width: float) -> Figure:
 def split_chart(rows: Sequence[Series], width: float) -> Figure:
     """Draw accessible savings and pension as one stacked bar per scenario."""
     notes = [
-        f"{short_money(row.value('y10_liq'))} savings · {short_money(row.value('y10_pen'))} pension"
+        f"{short_money(row.value('end_liquid'))} savings · {short_money(row.value('end_pension'))} pension"
         for row in rows
     ]
     stacked = _stacked(rows, notes, width)
     figure, axes = _rows_figure(rows, width, stacked)
     for index, row in enumerate(rows):
-        liquid, pension = row.value("y10_liq"), row.value("y10_pen")
+        liquid, pension = row.value("end_liquid"), row.value("end_pension")
         axes.barh(index, liquid, height=0.36, color=row.color, label="Accessible savings")
         axes.barh(
             index,
@@ -622,7 +629,7 @@ def _late_budgets(rows: Sequence[Series]) -> str | None:
 
 
 def _late_remortgages(rows: Sequence[Series]) -> str | None:
-    names = [row.name for row in rows if row.outputs["p_under_85"].after_end]
+    names = [row.name for row in rows if row.outputs["ltv_within_threshold_pct"].after_end]
     if not names:
         return None
     return f"The first remortgage falls after the simulation ends in {_who(names, rows)}."
@@ -739,29 +746,29 @@ def _remortgage(rows: Sequence[Series], reference: str) -> None:
         _empty_housing(topic, "No remortgage results to show", "chart:remortgage", rows, late)
         return
     title = _housed_title(housed, rows, reference, partial(remortgage_title, housed))
-    threshold = percent(housed[0].outputs["p_under_85"].threshold or 0.0)
+    threshold = percent(housed[0].outputs["ltv_within_threshold_pct"].threshold or 0.0)
     caption = (
         "Chance that the mortgage is within that share of the home's value, with the typical "
         "payment afterwards in future pounds."
     )
 
     def payment(row: Series) -> str:
-        return f" · typical payment £{row.value('pmt_p50'):,.0f} a month"
+        return f" · typical payment £{row.value('remortgage_payment_p50'):,.0f} a month"
 
     label = f"Share of simulated futures with loan-to-value at or below {threshold} (%)"
     with _card(topic, title, caption, "chart:remortgage"):
-        draw = partial(rate_chart, housed, "p_under_85", label, extra=payment)
+        draw = partial(rate_chart, housed, "ltv_within_threshold_pct", label, extra=payment)
         _image(draw, title, housed, "ltv")
         _missing_housing(rows, _late_remortgages(rows))
 
 
 def _stress(rows: Sequence[Series], reference: str) -> None:
     title = stress_title(rows, reference)
-    levels = {row.outputs["crunch_pct"].threshold or 0.0 for row in rows}
+    levels = {row.outputs["low_cash_pct"].threshold or 0.0 for row in rows}
     level = f"£{levels.pop():,.0f}" if len(levels) == 1 else "its warning level"
     caption = f"Share of simulated futures in which cash drops below {level} at any point."
     with _card("Running low on cash", title, caption, "chart:stress"):
-        draw = partial(rate_chart, rows, "crunch_pct", "Share of simulated futures (%)")
+        draw = partial(rate_chart, rows, "low_cash_pct", "Share of simulated futures (%)")
         _image(draw, title, rows, "stress")
 
 

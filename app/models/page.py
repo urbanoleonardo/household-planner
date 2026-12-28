@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from functools import partial
 
 from nicegui import ui
@@ -57,6 +58,17 @@ def fixed_text(values: Range | None, basis: str = "") -> str:
     limits = "" if values.low is None else f", from {range_text(values)}"
     shown = f"{rate(values.typical)} {basis}" if basis else rate(values.typical)
     return f"The simulation uses a fixed assumption of {shown}{limits}."
+
+
+def _length(span: int) -> str:
+    return "1 month" if span == 1 else f"{span} months"
+
+
+def fitted_basis(driver: Driver, span: int) -> str:
+    """Describe what fitted figures measure over steps of `span` months."""
+    if span == 12:
+        return driver.basis
+    return f"over {_length(span)} {driver.basis}".strip()
 
 
 def _section(title: str) -> ui.element:
@@ -155,11 +167,17 @@ def _history(driver: Driver, fitted: Fitted | None) -> None:
 
 
 def _futures(
-    driver: Driver, fitted: Fitted | None, fixed: Range | None, period: SimulationPeriod
+    driver: Driver,
+    fitted: Fitted | None,
+    fixed: Range | None,
+    period: SimulationPeriod,
+    detail: str = "",
 ) -> None:
     with _section("Simulated futures"):
         if fitted is None:
-            text(fixed_text(fixed, driver.basis))
+            text(fixed_text(fixed, driver.fixed_basis or driver.basis))
+            if detail:
+                text(detail, "hp-muted")
             return
         futures = fitted.futures
         if futures is None:
@@ -167,10 +185,17 @@ def _futures(
             return
         last = futures.bands[:, -1]
         when = month_label(futures.months[-1])
-        title = f"{driver.subject} is typically {rate(float(last[2]))} in the year from {when}"
-        text(title, tag="h3")
         span = f"{month_label(period.start)} to {month_label(period.end)}"
-        text(f"Each point is that year's rate, over the simulation period {span}.", "hp-muted")
+        window = f"the year from {when}"
+        reading = f"Each point is that year's rate, over the simulation period {span}."
+        if futures.span != 12:
+            length = _length(futures.span)
+            window = f"the {length} starting {when}"
+            reading = f"The value is the return over the {length} of the simulation, {span}."
+            driver = replace(driver, unit=driver.unit.replace("per year", f"over {length}"))
+        title = f"{driver.subject} is typically {rate(float(last[2]))} in {window}"
+        text(title, tag="h3")
+        text(reading, "hp-muted")
         charts.show_futures(driver, futures, title, period)
         bad, good = charts.ends(driver)
         _legend(
@@ -183,7 +208,7 @@ def _futures(
             )
         )
         text(
-            f"Values for the year from {when}. Pessimistic is the {PERCENTILES[bad]}th "
+            f"Values for {window}. Pessimistic is the {PERCENTILES[bad]}th "
             f"percentile and optimistic the {PERCENTILES[good]}th. Based on "
             f"{futures.n_paths:,} simulated futures.",
             "hp-muted",
@@ -237,17 +262,27 @@ def _checks(fitted: Fitted | None) -> None:
 
 
 def _used_by(
-    driver: Driver, users: Sequence[InputLink], open_input: Callable[[InputLink], None]
+    driver: Driver,
+    users: Sequence[InputLink],
+    open_input: Callable[[InputLink], None],
+    unfitted: bool = False,
 ) -> None:
     with _section("Used by"):
         if not users:
             text(f"No inputs follow {driver.phrase}.", "hp-muted")
             return
+        verb = "follows"
+        if unfitted and driver.needs_fit:
+            verb = "would follow"
+            text(
+                f"These inputs would follow {driver.phrase} once a saved fit is available.",
+                "hp-muted",
+            )
         with box("hp-mlist", "ul"):
             for user in users:
                 with box("hp-mused", "li"):
                     where = "" if user.scope is None else f" ({user.scope})"
-                    text(f"{user.label}{where} · follows {driver.phrase}", tag="span")
+                    text(f"{user.label}{where} · {verb} {driver.phrase}", tag="span")
                     link = text("Edit in Inputs", "hp-model-link", "button")
                     link.props["aria-label"] = f"Edit {user.label} in Inputs"
                     link.on("click", partial(open_input, user))
@@ -260,6 +295,7 @@ def render(
     period: SimulationPeriod,
     users: Sequence[InputLink],
     open_input: Callable[[InputLink], None],
+    detail: str = "",
 ) -> None:
     """Draw the seven sections of a driver page."""
     with box("hp-mhead"):
@@ -281,8 +317,8 @@ def render(
     _data(driver, fitted)
     with box("hp-mgrid"):
         _history(driver, fitted)
-        _futures(driver, fitted, fixed, period)
+        _futures(driver, fitted, fixed, period, detail)
     with box("hp-mgrid"):
         _parameters(fitted)
         _checks(fitted)
-    _used_by(driver, users, open_input)
+    _used_by(driver, users, open_input, fitted is None)

@@ -19,7 +19,7 @@ from household_planner.config import (
 )
 from household_planner.config_io import event_household_to_mapping
 from household_planner.config_migration import migrate_household
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import resolve_scenarios
@@ -97,7 +97,7 @@ def test_converted_config_matches_with_saved_fits() -> None:
     )
     run = {"n_paths": 5, "months": 24, "fits": fits, "monthly": True}
 
-    assert run_10y_sim(converted, MARKET, **run) == run_10y_sim(current, MARKET, **run)
+    assert run_simulation(converted, MARKET, **run) == run_simulation(current, MARKET, **run)
 
 
 def test_scenario_country_becomes_an_override(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -19,7 +19,7 @@ from household_planner.config import (
     load_market_priors,
 )
 from household_planner.config_io import event_household_to_mapping
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import resolve_scenarios
@@ -98,9 +98,9 @@ def test_scenario_can_override_the_country(second_country: str) -> None:
 
     assert reloaded == config
     assert (changed.household.country, other.household.country) == (second_country, "uk")
-    expected = run_10y_sim(changed, MARKET, jurisdiction=_HalfPay(), **RUN)
-    assert run_10y_sim(changed, MARKET, **RUN) == expected
-    assert run_10y_sim(changed, MARKET, jurisdiction=UKJurisdiction(), **RUN) != expected
+    expected = run_simulation(changed, MARKET, jurisdiction=_HalfPay(), **RUN)
+    assert run_simulation(changed, MARKET, **RUN) == expected
+    assert run_simulation(changed, MARKET, jurisdiction=UKJurisdiction(), **RUN) != expected
 
 
 @pytest.mark.parametrize(

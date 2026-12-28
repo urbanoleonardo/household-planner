@@ -132,7 +132,7 @@ Of the 69 blended series, 62 keep the autoregression and 7 property-type series 
 
 ## In the engine
 
-`run_10y_sim` runs this process when `fits` holds a `house_prices.<area>.<property_type>` fit.
+`run_simulation` runs this process when `fits` holds a `house_prices.<area>.<property_type>` fit.
 Without one it keeps the fixed assumptions.
 
 - The optional `mortgage.area` and `mortgage.property_type` settings choose the fit. When unset

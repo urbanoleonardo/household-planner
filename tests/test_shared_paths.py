@@ -10,7 +10,7 @@ import pytest
 
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.draws import DrawSource
-from household_planner.engine import run_10y_sim
+from household_planner.engine import run_simulation
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 
@@ -62,7 +62,7 @@ def record(monkeypatch: pytest.MonkeyPatch) -> Callable[..., dict[Key, _Draw]]:
 
     def run(scenario: ResolvedScenario, **settings: Any) -> dict[Key, _Draw]:
         calls.clear()
-        run_10y_sim(scenario, MARKET, **({"n_paths": 20, "seed": 7} | settings))
+        run_simulation(scenario, MARKET, **({"n_paths": 20, "seed": 7} | settings))
         return dict(calls)
 
     return run
@@ -190,11 +190,11 @@ def test_shorter_run_matches_the_start_of_a_longer_run(record: Any) -> None:
 
 def test_shared_inputs_give_identical_outputs() -> None:
     """Check that outputs driven by shared inputs match across the example scenarios."""
-    results = [run_10y_sim(s, MARKET, n_paths=200, seed=7) for s in SCENARIOS]
+    results = [run_simulation(s, MARKET, n_paths=200, seed=7) for s in SCENARIOS]
 
-    assert len({r.y10_jisa for r in results}) == 1
-    assert len({r.pmt_p50 for r in results}) == 1
-    assert len({r.y10_pen for r in results}) > 1
+    assert len({r.end_child_savings for r in results}) == 1
+    assert len({r.remortgage_payment_p50 for r in results}) == 1
+    assert len({r.end_pension for r in results}) > 1
 
 
 def _moments(draw: _Draw) -> tuple[float, float]:
