@@ -7,8 +7,9 @@ ones take it over.
 ## Separation of concerns
 
 - **General simulation core:** `engine.py` runs the monthly loop. `draws.py`, `macro.py`,
-  `investments.py`, `spending.py`, `ledger.py`, `settlement.py`, and `result.py` hold the shared simulation parts,
-  and `tax_and_mortgage.py`, `inflation.py`, and `calibration_pymc.py` hold supporting logic. The
+  `investments.py`, `spending.py`, `ledger.py`, `settlement.py`, and `result.py` hold the shared
+  simulation parts, and `tax_and_mortgage.py`, `inflation.py`, and `calibration_pymc.py` hold
+  supporting logic. The
   core reads household values from config, calls country rules through the `Jurisdiction`
   protocol, and applies the scenario's life events.
 - **Jurisdiction rules:** `jurisdictions/` holds country-specific tax, pension, and property-tax
@@ -79,6 +80,17 @@ the exchange rate.
 - **Inputs:** the saved investment fits, the draw source, and the household's investment mixes.
 - **Outputs:** monthly index returns, gilt yield, and USD/GBP for each path, and the returns of
   the ISA and each pension.
+
+### `src/household_planner/house_prices.py`
+
+House price growth from saved fits. With a `house_prices.<area>.<property_type>` fit,
+`HousePriceProcess` runs the yearly real growth described in `docs/modeling/house-prices.md`,
+and the engine applies it to the home value every month.
+
+- **Owner:** C9 Market and inflation dynamics.
+- **Inputs:** saved house price fits, the draw source, the home's area and property type, and
+  monthly inflation.
+- **Outputs:** yearly real and monthly nominal house price growth for each path.
 
 ### `src/household_planner/spending.py`
 

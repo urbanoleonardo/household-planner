@@ -16,6 +16,7 @@ from app.inputs.form import Form
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
+    PROPERTY_TYPES,
     GrowthSetting,
     Holding,
     load_market_priors,
@@ -219,3 +220,22 @@ def test_investment_mixes_render_only_when_set() -> None:
     _form(replace(balances, isa_mix=(Holding("equity_developed", 1.0),)), present)
     full = replace(_event("job"), pay_rules="full", rsu_total_usd=1_000.0)
     _form(replace(full, rsu_index="equity_developed", rsu_company_std=0.2), job)
+
+
+def test_house_price_settings_render_only_when_set() -> None:
+    """Check that the area and property type appear only when a config sets them."""
+
+    def unset(user: Any, form: Any) -> None:
+        assert ("area",) not in form._controls and ("property_type",) not in form._controls
+
+    def present(user: Any, form: Any) -> None:
+        assert form.problems == {}
+        assert user.find("House price area code")
+        _widget(user, "area").set_value("X00000002")
+        kind = _widget(user, "property_type")
+        assert tuple(kind.options) == PROPERTY_TYPES
+        kind.set_value("terraced")
+        assert (form.value.area, form.value.property_type) == ("X00000002", "terraced")
+
+    _form(HOUSEHOLD.mortgage, unset)
+    _form(replace(HOUSEHOLD.mortgage, area="X00000001", property_type="flat"), present)
