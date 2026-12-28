@@ -34,10 +34,14 @@ HOME_CURRENCY = "GBP"
 INDEX_CURRENCIES = {**dict.fromkeys(EQUITY_INDICES, "USD"), BOND_INDEX: HOME_CURRENCY}
 """The currency each index's returns are modeled in."""
 DEFAULT_INDEX = "equity_developed"
-"""The index accounts and RSUs follow when none is chosen."""
-DEFAULT_MIX = (Holding(DEFAULT_INDEX, 1.0),)
+"""The equity index of the default mixes and of RSUs without a chosen index."""
 
 Mix = tuple[Holding, ...]
+
+DEFAULT_ISA_MIX: Mix = (Holding(DEFAULT_INDEX, 1.0),)
+"""The mix of an ISA without a chosen mix."""
+DEFAULT_PENSION_MIX: Mix = (Holding(DEFAULT_INDEX, 0.7), Holding(BOND_INDEX, 0.3))
+"""The mix of a pension without a chosen mix."""
 
 
 def log_return(parameters: Mapping[str, np.ndarray], shock: np.ndarray) -> np.ndarray:
@@ -227,13 +231,13 @@ class InvestmentProcess:
         self.fx_before = self._fx_log
         self._next = 0
         self._month: InvestmentMonth | None = None
-        self._isa: Mix = DEFAULT_MIX
+        self._isa: Mix = DEFAULT_ISA_MIX
         self._pensions: dict[str, Mix] = {}
 
     def follow(self, household: StartingHousehold) -> None:
-        """Use the household's ISA and pension mixes. Unset mixes use `DEFAULT_MIX`."""
-        self._isa = household.starting_balances.isa_mix or DEFAULT_MIX
-        self._pensions = {m.id: m.pension_mix or DEFAULT_MIX for m in household.members}
+        """Use the household's ISA and pension mixes. Unset mixes use the defaults."""
+        self._isa = household.starting_balances.isa_mix or DEFAULT_ISA_MIX
+        self._pensions = {m.id: m.pension_mix or DEFAULT_PENSION_MIX for m in household.members}
 
     def step(self, month: int) -> InvestmentMonth:
         """Draw this month's drivers. Months must be taken in order."""
@@ -287,8 +291,12 @@ class InvestmentProcess:
         return self.mix_return(self._isa)
 
     def pension_return(self, member: str | None = None) -> np.ndarray:
-        """Return this month's return of a member's pension, or of the default mix."""
-        mix = DEFAULT_MIX if member is None else self._pensions.get(member, DEFAULT_MIX)
+        """Return this month's return of a member's pension, or of the default pension mix."""
+        mix = (
+            DEFAULT_PENSION_MIX
+            if member is None
+            else self._pensions.get(member, DEFAULT_PENSION_MIX)
+        )
         return self.mix_return(mix)
 
 

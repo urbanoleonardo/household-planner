@@ -33,7 +33,6 @@ from household_planner.investments import (
     BOND_AR1,
     BOND_WALK,
     CORRELATION_MODEL,
-    DEFAULT_INDEX,
     EQUITY_CORRELATION,
     EQUITY_FAT,
     EQUITY_NORMAL,
@@ -314,14 +313,18 @@ def test_accounts_mix_and_share_index_draws() -> None:
     )
 
 
-def test_unset_mixes_follow_the_default_index() -> None:
-    """Check that accounts without a mix follow the default index."""
+def test_unset_mixes_follow_the_defaults() -> None:
+    """Check that an unset ISA is all equity and an unset pension is 70% equity, 30% bonds."""
     model, _ = _macro(_fits())
-    model.investments.follow(SCENARIO.household)
-    expected = model.investments.holding_return(Holding(DEFAULT_INDEX, 1.0))
+    process = model.investments
+    equity = process.holding_return(Holding(WORLD, 1.0))
+    pension = 0.7 * equity + 0.3 * process.holding_return(Holding(BOND_INDEX, 1.0))
 
-    np.testing.assert_allclose(model.isa_return(), expected)
-    np.testing.assert_allclose(model.investments.pension_return("primary"), expected)
+    np.testing.assert_allclose(model.pension_return(), pension)
+    process.follow(SCENARIO.household)
+    np.testing.assert_allclose(model.isa_return(), equity)
+    for member in SCENARIO.members:
+        np.testing.assert_allclose(process.pension_return(member), pension)
 
 
 def test_settlement_grows_each_pension_with_its_mix() -> None:

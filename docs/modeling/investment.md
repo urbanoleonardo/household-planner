@@ -169,12 +169,44 @@ kept only if its forecast score is at least 5% better and it fails no more check
 The Student-t versions pass the largest-move and fat-tail checks and the US large-cap forecast
 spread, with nearly the same forecast score. The normal versions are kept.
 
+## In the engine
+
+`run_10y_sim` runs these processes when `fits` holds the `equity_us_large_cap`,
+`equity_developed`, `equity_correlation`, `bond_returns`, and `usd_gbp` fits. Without them it
+keeps the fixed assumptions.
+
+- Each path takes one set of fitted parameters. The three equity fits share one joint draw.
+- The ISA's mix is `starting_balances.isa_mix`, and each member's pension mix is
+  `pension_mix`. Each holding names an index, its weight, an optional `annual_fee`, and whether
+  it is `hedged`. Weights add up to 1 and are rebalanced monthly.
+- Equity indices are in USD and bonds in GBP. Unhedged equity holdings are converted to pounds
+  with that month's change in USD/GBP. A hedged holding keeps the foreign return. The fee is
+  then subtracted.
+- Accounts that hold the same index share its draws. Child savings follow the ISA's return.
+  The shared macro shock does not move these returns.
+- RSUs grow with an equity index from the start of the job, chosen by `rsu_index`. They are
+  valued at the start of the vesting month. The job's `usd_to_gbp` is the rate at the start of
+  the simulation and moves with the simulated USD/GBP. `rsu_company_std` optionally adds
+  yearly company-specific variation and is off by default.
+
+When no mix is set, these defaults apply, unhedged and with no fees:
+
+| Account | Default |
+| --- | --- |
+| ISA | 100% developed-market equity |
+| Pension | 70% developed-market equity and 30% bonds |
+| RSUs | 100% developed-market equity |
+
+The ISA's fixed assumption is equity-like and RSUs are shares, so both default to equity.
+Pensions default to a 70/30 mix, which is steadier and closer to the fixed pension assumption.
+Set each account's mix to its actual holdings where they are known.
+
 ## Expected effect
 
-The engine does not use these fits yet, so current results are unchanged. Once it does, the
-10-year range of equity returns narrows. The synthetic ISA assumption gives -6.70% / 5.88% /
-19.45% a year over 10 years. US large-cap equity converted to pounds gives 1.22% / 9.42% / 17.94%,
-before fees.
+With these fits, the 10-year range of equity returns narrows. The synthetic ISA assumption gives
+-6.70% / 5.88% / 19.45% a year over 10 years. US large-cap equity converted to pounds gives
+1.22% / 9.42% / 17.94%, before fees. Accounts that share an index now move together. Runs
+without saved fits are unchanged.
 
 ## Limits
 
@@ -196,6 +228,10 @@ before fees.
   drivers are modeled. In history, developed equity and the dollar's value in pounds have a
   monthly correlation of about -0.40.
 - The backtest has 26 yearly forecasts, so differences of a few percent are noise.
+- A currency-hedged holding keeps the foreign return and leaves out the interest-rate
+  difference between the two currencies.
+- RSUs grow with a total-return index, which includes dividends.
+- The default mixes charge no fees.
 
 ## Reproducing
 
