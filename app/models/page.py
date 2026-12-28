@@ -9,10 +9,11 @@ from nicegui import ui
 
 from app.models import charts
 from app.models.driver import PERCENTILES, Driver, Fitted, InputLink, Range, number, points, rate
+from app.models.licences import licence_of
 from app.outputs import month_label
 from app.style import box, text
 from household_planner.calendar import SimulationPeriod
-from household_planner.fits import EVIDENCE_STRENGTHS
+from household_planner.fits import EVIDENCE_STRENGTHS, DataSource
 
 STATUS = {
     "pass": "Checks passed",
@@ -21,7 +22,7 @@ STATUS = {
     "": "Not checked yet",
 }
 CHECK = {"pass": "Passed", "warn": "Warning", "fail": "Failed"}
-NOT_YET = "Available once this model is fitted."
+NOT_YET = "Shown once a saved fit for this driver is available."
 
 
 def status(fitted: Fitted | None) -> None:
@@ -72,12 +73,22 @@ def _legend(items: Sequence[tuple[str, str]]) -> None:
                 text(label, tag="span")
 
 
+def attribution(sources: Sequence[DataSource]) -> None:
+    """Show the licence attribution of data sources."""
+    for licence in dict.fromkeys(licence_of(source) for source in sources):
+        with box("hp-muted hp-mlicence"):
+            text(licence.attribution, tag="span")
+            if licence.url.startswith("https://"):
+                link = text("Licence", "hp-mlicence-link", "a")
+                link.props(f'href="{licence.url}" target=_blank rel="noopener noreferrer"')
+
+
 def _data(driver: Driver, fitted: Fitted | None) -> None:
     with _section("Data"):
         if fitted is None:
             with box("hp-mfacts", "dl"):
                 for name, value in (
-                    ("Planned source", driver.source),
+                    ("Data source for a fitted model", driver.source),
                     ("Period", "—"),
                     ("Release date", "—"),
                     ("Observations", "—"),
@@ -86,21 +97,26 @@ def _data(driver: Driver, fitted: Fitted | None) -> None:
             return
         rows = [
             (
-                source.source,
                 f"{month_label(source.start)} to {month_label(source.end)}",
                 f"{source.release_date.day} {source.release_date:%b %Y}",
                 f"{source.observations} {fitted.observations}",
             )
             for source in fitted.data
         ]
-        names = ("Source", "Period", "Release date", "Observations")
-        shared = len({row[1:] for row in rows}) == 1
-        if shared and len(rows) > 1:
-            _, period, released, count = rows[0]
-            rows = [("; ".join(row[0] for row in rows), period, released, f"{count} each")]
-        for row in rows:
+        groups = [(source,) for source in fitted.data]
+        if len(rows) > 1 and len(set(rows)) == 1 and len({licence_of(s) for s in fitted.data}) == 1:
+            groups = [fitted.data]
+            rows = [(*rows[0][:2], f"{rows[0][2]} each")]
+        for group, row in zip(groups, rows, strict=True):
             with box("hp-mfacts", "dl"):
-                for name, value in zip(names, row, strict=True):
+                with box():
+                    text("Source", tag="dt")
+                    with box(tag="dd"):
+                        text("; ".join(source.source for source in group))
+                        attribution(group)
+                for name, value in zip(
+                    ("Period", "Release date", "Observations"), row, strict=True
+                ):
                     _fact(name, value)
 
 
@@ -253,8 +269,8 @@ def render(
                 evidence(fitted.evidence)
     if fitted is None:
         text(
-            "This driver still uses the fixed values. The description below is of its "
-            "planned model.",
+            "This driver uses fixed values. The description below is of the model a saved "
+            "fit would use.",
             "hp-mnote hp-warn",
         )
     elif fitted.note:

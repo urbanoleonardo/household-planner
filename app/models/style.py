@@ -51,6 +51,8 @@ CSS = """
 .hp-mfacts { display: grid; grid-template-columns: 2fr 1.4fr 1fr 1fr; gap: 12px; margin: 0; }
 .hp-mfacts dt { font-size: 12.5px; color: var(--muted); }
 .hp-mfacts dd { margin: 0; font-weight: 550; overflow-wrap: anywhere; }
+.hp-mlicence { font-weight: 400; margin-top: 4px; }
+.hp-mlicence-link { margin-left: 6px; color: var(--accent); text-decoration: underline; }
 .hp-mlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); }
 .hp-mlegend > span { display: inline-flex; align-items: center; gap: 6px; }
 .hp-mlegend i { width: 18px; height: 0; border-top: 2px solid var(--ink); flex: none; }
@@ -84,6 +86,7 @@ CSS = """
   .hp-models { padding: 12px 12px 96px; }
   .hp button.hp-tab { padding: 6px 10px; font-size: 14px; }
   .hp button.hp-model-link { min-height: 40px; }
+  .hp-mlicence-link { display: inline-flex; align-items: center; min-height: 40px; margin-left: 0; }
   .hp .hp-mobile { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding-left: 6px; padding-right: 6px; }
   .hp .hp-mobile .hp-btn { padding: 6px 2px; font-size: 14px; }
   .hp-mtable thead { display: none; }

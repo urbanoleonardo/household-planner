@@ -261,6 +261,7 @@ def test_driver_page_sections() -> None:
                 user.find(marker=f"section:{section}")
             await user.should_see("Pessimistic")
             await user.should_see(catalog.NOT_RUN)
+            await user.should_see(SYNTHETIC)
             user.find("Edit in Inputs").click()
             assert opened == [user_link]
 
