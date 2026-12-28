@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from nicegui import ui
 
 from app.edits import Path, value_at
-from app.inputs import editor, period
+from app.inputs import editor, mixes, period
 from app.inputs.fields import (
     FieldDef,
     Kind,
@@ -338,6 +338,8 @@ def check(
     fallback = (baseline or config).household.household
     household = config.household
     checker.limits(None, HOUSEHOLD, household.household)
+    for path, message in mixes.problems(household.household):
+        checker.add(checker.field(None, HOUSEHOLD, household.household, path, message))
     checker.limits(None, MARKET, config.market)
     shared_ok = True
     try:
@@ -493,6 +495,13 @@ class Validation:
             found[problem.location] = problem
         for problem in self._cached:
             found.setdefault(problem.location, problem)
+        household = state.config.household.household
+        missing = mixes.missing_series(household.mortgage, state.fits)
+        if missing is not None:
+            checker = _Checker(state.config, state.current_month)
+            path = ("mortgage", "area")
+            problem = checker.field(None, HOUSEHOLD, household, path, missing)
+            found.setdefault(problem.location, problem)
         return list(found.values())
 
     def attach(self) -> None:
@@ -539,6 +548,8 @@ class Validation:
         self.problems = self.collect(names)
         if not self.problems:
             self.showing = False
+        for form in self._forms():
+            form._sync_fits()
         self._mark()
         self._enable_reset()
 
@@ -655,7 +666,9 @@ class Validation:
         for form in self._forms():
             if form.key == key and problem.path in form._controls:
                 control = form._controls[problem.path]
-                shell.root.client.run_javascript(_FOCUS % control.element.id)
+                panel = form._mixes.get(problem.path)
+                target = panel.focus_target() if panel is not None else None
+                shell.root.client.run_javascript(_FOCUS % (target or control.element).id)
                 return
         note = self._placed.get(problem.location)
         if note is not None and not note.is_deleted:
