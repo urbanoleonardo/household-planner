@@ -50,12 +50,13 @@ def range_text(values: Range) -> str:
     return f"{rate(values.low)} to {rate(values.high)}"
 
 
-def fixed_text(values: Range | None) -> str:
+def fixed_text(values: Range | None, basis: str = "") -> str:
     """Describe the configured assumption of a driver without a fit."""
     if values is None:
         return "The simulation has no separate assumption for this driver."
     limits = "" if values.low is None else f", from {range_text(values)}"
-    return f"The simulation uses a fixed assumption of {rate(values.typical)}{limits}."
+    shown = f"{rate(values.typical)} {basis}" if basis else rate(values.typical)
+    return f"The simulation uses a fixed assumption of {shown}{limits}."
 
 
 def _section(title: str) -> ui.element:
@@ -158,7 +159,7 @@ def _futures(
 ) -> None:
     with _section("Simulated futures"):
         if fitted is None:
-            text(fixed_text(fixed))
+            text(fixed_text(fixed, driver.basis))
             return
         futures = fitted.futures
         if futures is None:

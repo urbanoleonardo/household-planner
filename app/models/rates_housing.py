@@ -108,12 +108,13 @@ MORTGAGE_DRIVER = Driver(
     f"The mortgage rate at {REFERENCE}",
     "mortgage rates",
     "Bank of England quoted 2-year fixed rates",
-    f"Mortgage rates are Bank Rate plus a spread that depends on the loan-to-value. These charts "
-    f"show the 2-year fixed rate at {REFERENCE}, and each remortgage takes the rate for its own "
-    "loan-to-value. Other fixed terms are not modeled, and the range can be wider than history "
+    f"Mortgage rates are Bank Rate plus a spread that depends on the loan-to-value. The figures "
+    f"here are the 2-year fixed rate at {REFERENCE}, and each remortgage takes the rate for its "
+    "own loan-to-value. Other fixed terms are not modeled, and the range can be wider than history "
     "because the spread moves on its own.",
     _fixed_mortgage,
     high_is_bad=True,
+    basis=f"at {REFERENCE}",
 )
 SAVINGS_DRIVER = Driver(
     "savings",
@@ -133,10 +134,11 @@ HOUSING_DRIVER = Driver(
     "house price growth",
     "UK House Price Index",
     "House price growth after CPI inflation is estimated for an area and property type, and the "
-    "simulation adds CPI back to it. The values for this driver are growth after inflation. With little local data, the estimate leans on a wider area. "
+    "simulation adds CPI back to it. With little local data, the estimate leans on a wider area. "
     "It describes an area's average rather than one home, has no link to interest rates, and "
     "its long-run range is wider than history.",
     _fixed_housing,
+    basis="growth after inflation",
 )
 
 
@@ -348,7 +350,7 @@ def _parameters(
     link = rates_model.LINKS.get(fit.model)
     other = "CPI" if link is rates_model.INFLATION_LINK else "Bank Rate"
     if link is not None:
-        mean = f"{mean} at {rate(link.center)} {other}"
+        mean = f"{mean} when {other} is {rate(link.center)}"
     prefix = f"{of} " if of else ""
     found = [Parameter.of(mean, draws["mean"], unit)]
     if fit.model != INDEPENDENT:

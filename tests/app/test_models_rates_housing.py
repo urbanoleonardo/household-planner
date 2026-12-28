@@ -18,8 +18,8 @@ from app import adapter
 from app.fits import FITS_FOLDER
 from app.inputs.editor import open_event
 from app.layout import Shell
-from app.models import catalog, charts, links
-from app.models.driver import Futures, FuturesRequest
+from app.models import catalog, charts, links, page
+from app.models.driver import Futures, FuturesRequest, rate
 from app.models.inflation import EXAMPLE_NOTE, EngineFutures
 from app.models.licences import SYNTHETIC, licence_of
 from app.models.rates_housing import (
@@ -103,6 +103,15 @@ def test_tab_and_overview_drivers(config: ConfigSet) -> None:
         assert driver.fixed(config) is not None
     assert charts.ends(BANK_RATE_DRIVER) == charts.ends(MORTGAGE_DRIVER) == (4, 0)
     assert charts.ends(SAVINGS_DRIVER) == charts.ends(HOUSING_DRIVER) == (0, 4)
+
+
+def test_fixed_figures_state_their_basis(config: ConfigSet) -> None:
+    """Check that fixed mortgage and house price figures say what they measure."""
+    mortgage = page.fixed_text(MORTGAGE_DRIVER.fixed(config), MORTGAGE_DRIVER.basis)
+    housing = page.fixed_text(HOUSING_DRIVER.fixed(config), HOUSING_DRIVER.basis)
+    assert f"at {REFERENCE}, from" in mortgage
+    assert housing.endswith("growth after inflation.")
+    assert page.fixed_text(BANK_RATE_DRIVER.fixed(config)).endswith("%.")
 
 
 def test_pages_read_saved_fits(config: ConfigSet) -> None:
@@ -209,9 +218,11 @@ def test_example_fits_and_replaced_source(config: ConfigSet) -> None:
 def test_used_by(config: ConfigSet) -> None:
     """Check which inputs follow each driver."""
     labels = {name: [user.label for user in links.users_of(config, name)] for name in IDS}
-    assert labels["housing"] == ["Home value"]
-    assert labels["mortgage"] and all(x.endswith("Remortgage rate") for x in labels["mortgage"])
-    assert labels["savings"] and all(x.endswith("Remortgage savings") for x in labels["savings"])
+    assert labels["housing"] == ["Home value (Purchase price)"]
+    assert labels["mortgage"] and all(
+        x.endswith("Remortgage rate (Refinance every)") for x in labels["mortgage"]
+    )
+    assert labels["savings"] and all(x.endswith("remortgage paydown") for x in labels["savings"])
     assert len(labels["policy"]) == len(labels["mortgage"]) + len(labels["savings"])
     assert all("(through " in label for label in labels["policy"])
 
@@ -239,13 +250,20 @@ def test_rates_tab_in_the_app(config: ConfigSet, tmp_path: Path) -> None:
     async def check(user: User, shell: Shell) -> None:
         shell.show("models")
         await user.should_see("5 of 9 drivers are fitted to data.", retries=100)
+        with user.scope(marker="card:mortgage"):
+            await user.should_see(f"at {REFERENCE}")
+        with user.scope(marker="card:housing"):
+            await user.should_see("growth after inflation")
         user.find(marker="tab:rates").click()
-        await user.should_see("Long-run average at 2.00% CPI")
+        await user.should_see("Long-run average when CPI is 2.00%")
         await user.should_see("Pessimistic is the 90th percentile")
         user.find(marker="driver:mortgage").click()
         await user.should_see(f"The mortgage rate at {REFERENCE} is typically")
         user.find(marker="driver:housing").click()
         await user.should_see("This driver uses fixed values.")
+        fixed = HOUSING_DRIVER.fixed(config)
+        assert fixed is not None
+        await user.should_see(f"fixed assumption of {rate(fixed.typical)} growth after inflation.")
         user.find("Edit in Inputs").click()
         assert shell.root.props["data-pane"] == "inputs"
         user.find(marker="model:mortgage.purchase_price_gbp").click()

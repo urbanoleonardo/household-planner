@@ -292,7 +292,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "home_value_growth_std": _spread("Home value growth variation"),
             "home_value_growth_bounds": _growth("Home value growth limit", items=_BOUNDS),
             "mortgage_rate_triangle": _rate(
-                "Remortgage rate", items=("low", "most likely", "high")
+                "Remortgage rate (Refinance every)", items=("low", "most likely", "high")
             ),
             "mortgage_rate_mapping_slope": _factor("Remortgage rate sensitivity", "slope"),
             "mortgage_rate_mapping_bounds": _factor(
@@ -628,8 +628,12 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),
     (JobConfig, "base_salary_gbp"): ("", "growth", ""),
     (SpendingGoalConfig, "monthly_gbp"): ("", "growth", ""),
-    (config.LoanConfig, "purchase_price_gbp"): ("housing", "", "Home value"),
-    (RemortgageConfig, "interval_months"): ("mortgage", "", "Remortgage rate"),
-    (RemortgageConfig, "ltv_pot_monthly_gbp"): ("savings", "", "Remortgage savings"),
+    (config.LoanConfig, "purchase_price_gbp"): ("housing", "", "Home value (Purchase price)"),
+    (RemortgageConfig, "interval_months"): ("mortgage", "", "Remortgage rate (Refinance every)"),
+    (RemortgageConfig, "ltv_pot_monthly_gbp"): (
+        "savings",
+        "",
+        "Monthly saving toward the remortgage paydown",
+    ),
 }
 """Inputs that can follow an economic driver: default driver, growth setting, and display name."""

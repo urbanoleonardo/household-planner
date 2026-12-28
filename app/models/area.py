@@ -308,6 +308,8 @@ class ModelsArea:
                     overall = fitted.futures.overall
                     with box():
                         text(rate(overall.typical), "hp-mvalue")
+                        if driver.basis:
+                            text(driver.basis, "hp-muted")
                         text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
                 elif fitted.note:
                     text("Saved fit that the simulation cannot use", "hp-muted")
@@ -325,6 +327,8 @@ class ModelsArea:
                         text("No separate assumption", "hp-muted")
                     else:
                         text(rate(fixed.typical), "hp-mvalue")
+                        if driver.basis:
+                            text(driver.basis, "hp-muted")
                         limits = "" if fixed.low is None else f" · {page.range_text(fixed)}"
                         text(f"Fixed assumption{limits}", "hp-muted hp-mnum")
                 text("No fitted model", "hp-muted")

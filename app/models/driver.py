@@ -125,6 +125,7 @@ class Driver:
         high_is_bad: Whether the pessimistic outcome is the high end.
         unit: Unit of the chart's value axis.
         marker: A month to mark on the simulated futures, with its label.
+        basis: What the driver's figures measure, shown beside them.
     """
 
     id: str
@@ -137,6 +138,7 @@ class Driver:
     high_is_bad: bool = False
     unit: str = "% per year"
     marker: tuple[CalendarMonth, str] | None = None
+    basis: str = ""
 
 
 @dataclass(frozen=True)
