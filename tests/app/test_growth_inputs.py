@@ -15,8 +15,9 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app import layout
-from app.adapter import load_inputs
+from app.adapter import load_inputs, run_scenarios
 from app.inputs import growth
+from app.inputs.editor import replace_event
 from app.inputs.fields import FLAT_WITH_GROWTH
 from app.inputs.household import FORMS
 from app.inputs.validation import check
@@ -379,24 +380,46 @@ def test_flat_salary_label_holds_when_the_editor_opens() -> None:
     _visit(state, visit)
 
 
-def test_job_with_empty_settings_opens_and_takes_growth() -> None:
-    """Check that a job whose optional settings are empty can be edited."""
+@pytest.mark.parametrize("event_id", ["primary_job", "partner_job"])
+def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
+    """Check that editing a job keeps its empty settings empty and the config runnable."""
     household = CONFIG.household
-    first, *rest = household.scenarios
-    event = first.events[0]
+    first = household.scenarios[0]
+    scope = first.name if event_id == "primary_job" else None
+    events = first.events if scope else household.shared_events
+    event = next(e for e in events if e.id == event_id)
     empty = replace(event, config=replace(event.config, **dict.fromkeys(_EMPTY)))
-    scenarios = (replace(first, events=(empty, *first.events[1:])), *rest)
-    config = replace(CONFIG, household=replace(household, scenarios=scenarios))
+    config = replace(CONFIG, household=replace_event(household, scope, empty))
     state = _state(config)
-    assert not check(config, state.scenario_names, config)
-    assert not any(u.scope == first.name for u in investment_users(config, "usd_gbp"))
+    assert not any(
+        u.scope == scope and u.event_id == event_id for u in investment_users(config, "usd_gbp")
+    )
+
+    def edited() -> Any:
+        now = state.config.household
+        pool = now.scenarios[0].events if scope else now.shared_events
+        job = next(e for e in pool if e.id == event_id).config
+        assert all(getattr(job, name) is None for name in _EMPTY)
+        assert not check(state.config, state.scenario_names, config)
+        run_scenarios(state.config, [first.name], n_paths=2, months=13)
+        return job
 
     async def visit(user: User, shell: Shell) -> None:
-        _click(user, "event:primary_job")
+        if scope is None:
+            _click(user, "Shared setup")
+        _click(user, f"event:{event_id}")
+        _set(user, "config.base_salary_gbp", "60000")
+        assert edited().base_salary_gbp == 60_000.0
         _set(user, PAY, True)
-        assert _job(state).growth == GrowthSetting("fixed", 0.0)
-        _set(user, "config.pay_rules", "flat_salary")
-        _set(user, "config.pay_rules", "full")
-        assert _job(state).rsu_total_usd is None
+        assert edited().growth == GrowthSetting("fixed", 0.0)
+        _set(user, "config.bonus_variation", True)
+        edited()
+        _set(user, "config.bonus_variation", False)
+        edited()
+        for rules in ("flat_salary", "full", "flat_salary"):
+            _set(user, "config.pay_rules", rules)
+            assert edited().pay_rules == rules
+        _set(user, PAY, False)
+        edited()
 
     _visit(state, visit)

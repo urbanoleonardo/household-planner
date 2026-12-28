@@ -262,7 +262,9 @@ class _EventForm(EditableForm):
     def _settle(self, path: Path, value: Any) -> Any:
         owner = type(value_at(self.value, path[:-1]))
         key = (owner, path[-1])
-        return HIDDEN_VALUES[key] if key in HIDDEN_VALUES else super()._settle(path, value)
+        if key in HIDDEN_VALUES and value_at(self._baseline, path) is not None:
+            return HIDDEN_VALUES[key]
+        return super()._settle(path, value)
 
     def edit(self, path: Path, value: Any) -> None:
         hidden = {p for p in self._controls if not self._applies(p)}
