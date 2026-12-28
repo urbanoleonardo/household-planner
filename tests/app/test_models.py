@@ -224,6 +224,7 @@ def test_driver_page_sections() -> None:
     """Check that a driver page draws its seven sections."""
     fits = example_fits(PERIOD.start)
     fitted = read_inflation(FuturesRequest(fits, PERIOD, 20, 1), EngineFutures(), {})["cpi"]
+    fitted = replace(fitted, note=catalog.NOT_RUN)
     user_link = InputLink("Living costs", "cpi", None, None, "household", ("spending",))
     opened: list[InputLink] = []
 
@@ -236,6 +237,7 @@ def test_driver_page_sections() -> None:
             for section in SECTIONS:
                 user.find(marker=f"section:{section}")
             await user.should_see("Pessimistic")
+            await user.should_see(catalog.NOT_RUN)
             user.find("Edit in Inputs").click()
             assert opened == [user_link]
 

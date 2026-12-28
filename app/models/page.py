@@ -8,7 +8,7 @@ from functools import partial
 from nicegui import ui
 
 from app.models import charts
-from app.models.driver import PERCENTILES, Driver, Fitted, InputLink, Range, points, rate
+from app.models.driver import PERCENTILES, Driver, Fitted, InputLink, Range, number, points, rate
 from app.outputs import month_label
 from app.style import box, text
 from household_planner.calendar import SimulationPeriod
@@ -201,6 +201,8 @@ def _parameters(fitted: Fitted | None) -> None:
             note += " A larger variation means a wider range of outcomes."
         if any(p.unit is points for p in fitted.parameters):
             note += " pp stands for percentage points."
+        if any(p.unit is number for p in fitted.parameters) and fitted.note:
+            note += " Values use the saved fit's own units."
         text(note, "hp-muted")
 
 
@@ -256,6 +258,8 @@ def render(
             "planned model.",
             "hp-mnote hp-warn",
         )
+    elif fitted.note:
+        text(fitted.note, "hp-mnote hp-warn")
     with _section("In plain words"):
         text(driver.plain)
     _data(driver, fitted)
