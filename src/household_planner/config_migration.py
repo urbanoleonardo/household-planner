@@ -1,0 +1,288 @@
+"""Conversion of household configs written in an earlier format."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, fields, is_dataclass, replace
+from typing import Any
+
+from household_planner import jurisdictions
+from household_planner.config import (
+    ConfigError,
+    EventHousehold,
+    EventScenario,
+    EventSchema,
+    Override,
+    event_household_from_mapping,
+    located_error,
+)
+from household_planner.config_io import event_household_to_mapping
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, ResolvedEvent, Timing, TimingReference
+from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+from household_planner.events.timing import ResolvedEvents, TimingError, resolve_timing
+
+_COUNTRY = "country"
+_TIMING_ERROR = re.compile(
+    r"scenario '.*?', event '(?P<event>.*?)', (?P<key>[^:]+): (?P<problem>.*)", re.DOTALL
+)
+
+
+@dataclass(frozen=True)
+class _LegacyCountry:
+    """Settings of the removed `country` event."""
+
+    jurisdiction: str
+
+
+def migrate_household(raw: object, where: str = "household") -> dict[str, Any]:
+    """Convert an earlier household mapping to the current format.
+
+    Each scenario's single `country` event becomes the household's `country`, with an override
+    for any scenario that uses a different one. Months that referred to that event become the
+    months they resolved to.
+
+    Args:
+        raw: The mapping of an earlier household file. It is left unchanged.
+        where: Name of the input used in error messages.
+
+    Returns:
+        A new mapping in the current format.
+
+    Raises:
+        ConfigError: If the input is invalid or cannot be represented in the current format.
+    """
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: expected a mapping of config keys.")
+    if _COUNTRY in raw:
+        raise located_error(where, _COUNTRY, "is already in the current format.")
+    configs = REGISTRY.config_types()
+    legacy = EventSchema(EventConfig, Timing, dict(configs) | {_COUNTRY: _LegacyCountry})
+    placeholder = next(iter(jurisdictions.JURISDICTIONS))
+    config = event_household_from_mapping(raw | {_COUNTRY: placeholder}, legacy, where)
+    for scenario in config.scenarios:
+        for i, override in enumerate(scenario.overrides):
+            if override.key.split(".")[0] == _COUNTRY:
+                raise located_error(
+                    where,
+                    f"overrides[{i}].key",
+                    "does not name a scalar household value.",
+                    scenario.name,
+                )
+    migrated = event_household_to_mapping(_move_country(config, where))
+    current = EventSchema(EventConfig, Timing, configs)
+    resolve_scenarios(event_household_from_mapping(migrated, current, where), where)
+    return migrated
+
+
+def _move_country(config: EventHousehold, where: str) -> EventHousehold:
+    """Replace the `country` events with the household's country."""
+    countries: list[str] = []
+    rewritten: list[dict[str, EventConfig[Any]]] = []
+    resolved = resolve_scenarios(config, where)
+    for scenario in resolved:
+        country, events = _scenario_without_country(scenario, where)
+        countries.append(country)
+        rewritten.append({event.id: event for event in events})
+
+    shared_ids = {event.id for event in config.shared_events if event.type == _COUNTRY}
+    shared = [event for event in config.shared_events if event.type != _COUNTRY]
+    kept_ids = {event.id for event in shared}
+    scenarios = []
+    for scenario, country, events in zip(config.scenarios, countries, rewritten, strict=True):
+        own = [events[event.id] for event in scenario.events if event.type != _COUNTRY]
+        overrides = scenario.overrides
+        if country != countries[0]:
+            overrides += (Override(_COUNTRY, country),)
+        removed = [i for i in scenario.remove_events if i not in shared_ids]
+        # A country event that replaced another shared event still leaves that event out.
+        removed += [e.id for e in scenario.events if e.type == _COUNTRY and e.id in kept_ids]
+        scenarios.append(
+            replace(
+                scenario,
+                events=tuple(own),
+                remove_events=tuple(removed),
+                overrides=overrides,
+            )
+        )
+    shared_events, scenarios = _settle_shared(config, shared, scenarios, rewritten, resolved, where)
+    return replace(
+        config,
+        household=replace(config.household, country=countries[0]),
+        shared_events=shared_events,
+        scenarios=tuple(scenarios),
+    )
+
+
+def _settle_shared(
+    config: EventHousehold,
+    shared: list[EventConfig[Any]],
+    scenarios: list[EventScenario],
+    rewritten: list[dict[str, EventConfig[Any]]],
+    resolved: tuple[ResolvedScenario, ...],
+    where: str,
+) -> tuple[tuple[EventConfig[Any], ...], list[EventScenario]]:
+    """Store each shared event's rewritten timing, copying it into scenarios that differ."""
+    settled = []
+    scenarios = list(scenarios)
+    for event in shared:
+        users = [
+            i
+            for i, scenario in enumerate(scenarios)
+            if event.id in rewritten[i] and event.id not in {e.id for e in scenario.events}
+        ]
+        if users:
+            kept = rewritten[users[0]][event.id]
+        else:
+            kept = _unused_shared(config, event, resolved, where)
+        settled.append(kept)
+        for i in users:
+            version = rewritten[i][event.id]
+            if version != kept:
+                scenarios[i] = replace(scenarios[i], events=(*scenarios[i].events, version))
+    return tuple(settled), scenarios
+
+
+def _unused_shared(
+    config: EventHousehold,
+    event: EventConfig[Any],
+    resolved: tuple[ResolvedScenario, ...],
+    where: str,
+) -> EventConfig[Any]:
+    """Rewrite a shared event that no scenario inherits, so restoring it still works."""
+    targets: set[str] = set()
+
+    def collect(reference: TimingReference, key: str) -> TimingReference:
+        targets.add(reference.event)
+        return reference
+
+    _fix_references(event, collect)
+    contexts = [("shared_events", config.shared_events)]
+    contexts += [(s.name, (*(e for e in s.events if e.id != event.id), event)) for s in resolved]
+    failure: ConfigError | None = None
+    for name, events in contexts:
+        removed = [e.id for e in events if e.type == _COUNTRY and e.id in targets]
+        if not removed:
+            continue
+        try:
+            timing = _resolve(events, config.simulation_months, name)
+            fixed = event
+            for country_id in removed:
+                fixed = _fix_references(fixed, _fixer(timing, country_id, event.id))
+        except TimingError as error:
+            failure = failure or _located(error, where, name)
+            continue
+        event = fixed
+        targets.difference_update(removed)
+    leftover = {
+        e.id for _, events in contexts for e in events if e.type == _COUNTRY and e.id in targets
+    }
+    if leftover and failure is not None:
+        raise failure
+    return event
+
+
+def _resolve(events: tuple[EventConfig[Any], ...], horizon: int, name: str) -> ResolvedEvents:
+    """Resolve the timing of earlier events."""
+    return resolve_timing(
+        events,
+        horizon,
+        name,
+        lambda e: {} if e.type == _COUNTRY else REGISTRY.get(e.type).milestones(e),
+    )
+
+
+def _located(error: TimingError, where: str, name: str) -> ConfigError:
+    """Turn a timing error into a located config error."""
+    match = _TIMING_ERROR.match(str(error))
+    if match is None:
+        return error
+    return located_error(where, match["key"], match["problem"], name, match["event"])
+
+
+def _scenario_without_country(
+    scenario: ResolvedScenario, where: str
+) -> tuple[str, tuple[EventConfig[Any], ...]]:
+    """Return a scenario's country and its other events with timing kept."""
+    name = scenario.name
+    countries = [event for event in scenario.events if event.type == _COUNTRY]
+    if not countries:
+        raise located_error(where, "type", "no country event to convert.", name, _COUNTRY)
+    if len(countries) > 1:
+        ids = ", ".join(f"'{event.id}'" for event in countries)
+        raise located_error(
+            where,
+            "type",
+            f"cannot convert more than one country event ({ids}).",
+            name,
+            countries[1].id,
+        )
+    (event,) = countries
+    key = event.config.jurisdiction
+    if key not in jurisdictions.JURISDICTIONS:
+        known = ", ".join(jurisdictions.JURISDICTIONS)
+        raise located_error(
+            where,
+            "config.jurisdiction",
+            f"unknown jurisdiction '{key}'; use {known}.",
+            name,
+            event.id,
+        )
+
+    horizon = scenario.simulation_months
+    try:
+        timing = _resolve(scenario.events, horizon, name)
+        resolved = next(done for done in timing.events if done.id == event.id)
+        _check_coverage(resolved, horizon, where, name)
+        kept = tuple(
+            _fix_references(other, _fixer(timing, event.id, other.id))
+            for other in scenario.events
+            if other.type != _COUNTRY
+        )
+    except TimingError as error:
+        located = _located(error, where, name)
+        if located is error:
+            raise
+        raise located from error
+    return key, kept
+
+
+def _check_coverage(event: ResolvedEvent[Any], horizon: int, where: str, scenario: str) -> None:
+    """Refuse a country event that does not cover the whole simulation."""
+    problem = "country event must cover the whole simulation."
+    if event.timing.start != 0:
+        raise located_error(where, "timing.start", problem, scenario, event.id)
+    if event.timing.end is not None and event.timing.end < horizon:
+        raise located_error(where, "timing.end", problem, scenario, event.id)
+
+
+def _fixer(
+    timing: ResolvedEvents, removed: str, event_id: str
+) -> Callable[[TimingReference, str], int | TimingReference]:
+    """Return a function that turns references to a removed event into months."""
+
+    def fix(reference: TimingReference, key: str) -> int | TimingReference:
+        if reference.event != removed:
+            return reference
+        return timing.resolve_month(reference, event_id, key)
+
+    return fix
+
+
+def _fix_references(
+    value: Any, fix: Callable[[TimingReference, str], int | TimingReference], key: str = ""
+) -> Any:
+    """Return a copy of a config value with each timing reference passed through `fix`."""
+    if isinstance(value, TimingReference):
+        return fix(value, key)
+    if is_dataclass(value) and not isinstance(value, type):
+        prefix = f"{key}." if key else ""
+        changes = {
+            f.name: _fix_references(getattr(value, f.name), fix, f"{prefix}{f.name}")
+            for f in fields(value)
+        }
+        return replace(value, **changes)
+    if isinstance(value, tuple):
+        return tuple(_fix_references(item, fix, f"{key}[{i}]") for i, item in enumerate(value))
+    return value

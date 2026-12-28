@@ -10,11 +10,10 @@ from typing import Any
 from household_planner import config
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.child import ChildConfig, ParentalLeave
-from household_planner.events.country import CountryConfig
 from household_planner.events.housing import HousingConfig, HousingGoalConfig, RemortgageConfig
 from household_planner.events.job import IncomeCap, JobConfig
 from household_planner.events.spending_goal import SpendingGoalConfig
-from household_planner.jurisdictions import JURISDICTIONS
+from household_planner.jurisdictions import COUNTRY_NAMES
 
 
 class Kind(StrEnum):
@@ -171,6 +170,7 @@ def _bonus_choice(job: JobConfig) -> bool:
 
 _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     config.StartingHousehold: {
+        "Country": {"country": _choice("Country", COUNTRY_NAMES)},
         "Members": {"members": _section("Members", items=("Member {n}",))},
         "Starting balances": {"starting_balances": _section("Starting balances")},
         "Monthly spending": {"spending": _section("Monthly spending")},
@@ -341,11 +341,6 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "": {"config": _section("Settings")},
     },
     Timing: {"": {"start": _month("Starts", low=0), "end": _month("Ends", above=0)}},
-    CountryConfig: {
-        "Country rules": {
-            "jurisdiction": _choice("Country", {key: key.upper() for key in JURISDICTIONS})
-        }
-    },
     JobConfig: {
         "Pay": {
             "member": _MEMBER,
@@ -517,7 +512,6 @@ EVENT_TYPES: Mapping[str, str] = {
     "child": "Birth, parental leave, childcare, and child savings.",
     "spending_goal": "A monthly amount spent on a goal or saved toward a target.",
     "housing": "Remortgaging and the budget for a future home.",
-    "country": "The tax and pension rules in force.",
 }
 """Descriptions of the event types offered by Add event, in display order."""
 

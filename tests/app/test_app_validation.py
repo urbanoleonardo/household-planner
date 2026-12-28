@@ -19,8 +19,9 @@ from app.inputs.validation import EVENT, HOUSEHOLD, SCENARIO, check
 from app.layout import Shell
 from app.state import AppState
 from household_planner.calendar import CalendarMonth, SimulationPeriod
-from household_planner.config import CURRENT_MONTH, ConfigSet
+from household_planner.config import CURRENT_MONTH, ConfigSet, Override
 from household_planner.events.base import Timing, TimingReference
+from household_planner.events.scenario import ResolvedScenario
 
 CONFIG: ConfigSet = load_inputs()
 NAMES = tuple(s.name for s in CONFIG.household.scenarios)
@@ -82,15 +83,21 @@ def test_engine_errors_are_readable() -> None:
     assert problem.message == "Must be at least Smallest one-off cost."
 
 
-def test_missing_country_is_a_scenario_problem() -> None:
-    """Check that a scenario without a country has a clear label."""
-    first = replace(CONFIG.household.scenarios[0], remove_events=("country",))
-    config = replace(CONFIG, household=replace(CONFIG.household, scenarios=(first,)))
+def _bad_override() -> ConfigSet:
+    first = CONFIG.household.scenarios[0]
+    first = replace(first, overrides=(Override("country", "fr"),))
+    return replace(CONFIG, household=replace(CONFIG.household, scenarios=(first,)))
 
-    (problem,) = check(config, NAMES)
 
+def test_unknown_country_is_a_problem() -> None:
+    """Check that an unknown country is reported on the household or the scenario."""
+    (problem,) = check(_household(("country",), "fr"), NAMES, CONFIG)
+    assert problem.area == HOUSEHOLD
+    assert problem.where == "Shared setup › Country"
+
+    (problem,) = check(_bad_override(), NAMES)
     assert problem.area == SCENARIO
-    assert problem.where == f"{first.name} › Country"
+    assert problem.where == f"{NAMES[0]} › Household overrides"
 
 
 def test_hidden_fields_do_not_block() -> None:
@@ -202,8 +209,7 @@ def test_reset_all_clears_unreadable_entries() -> None:
 
 def test_link_without_a_field_targets_its_note() -> None:
     """Check that a scenario-level link goes to the note at the top of the timeline."""
-    first = replace(CONFIG.household.scenarios[0], remove_events=("country",))
-    config = replace(CONFIG, household=replace(CONFIG.household, scenarios=(first,)))
+    config = _bad_override()
 
     async def visit(user: User, shell: Shell) -> None:
         user.find(marker="Shared setup").click()
@@ -223,17 +229,28 @@ def _period(months: int, start: str = "2030-01") -> ConfigSet:
     return replace(CONFIG, household=household)
 
 
-def test_validation_uses_the_configured_period() -> None:
+def test_validation_uses_the_configured_period(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that validation covers the configured length and the given current month."""
-    country = replace(_shared("country"), timing=Timing(0, 12))
-    assert check(_with_event(country, _period(12)), NAMES) == []
-    assert check(_with_event(country, _period(24)), NAMES)
+    horizons: list[int] = []
+    view = ResolvedScenario.view
+
+    def record(scenario: ResolvedScenario, horizon: int) -> Any:
+        horizons.append(horizon)
+        return view(scenario, horizon)
+
+    monkeypatch.setattr(ResolvedScenario, "view", record)
+    assert check(_period(12), NAMES) == []
+    assert horizons and set(horizons) == {12}
+
+    horizons.clear()
+    late = replace(_shared("holiday"), timing=Timing(5, 3))
     broken = replace_at(
-        _with_event(country, _period(24)),
+        _with_event(late, _period(24)),
         ("household", "household", "spending", "shock_max_gbp"),
         10.0,
     )
     assert any(p.area == EVENT for p in check(broken, NAMES, CONFIG))
+    assert horizons and set(horizons) == {24}
 
     holiday = replace(_shared("holiday"), timing=Timing(5, 3))
     rolling = _with_event(holiday, _period(12, CURRENT_MONTH))

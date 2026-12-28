@@ -56,7 +56,7 @@ def _see(config: ConfigSet, expected: str, selected: str | None = FIRST.name) ->
     asyncio.run(visit())
 
 
-def test_scenario_events_come_first_and_country_last() -> None:
+def test_scenario_events_come_first() -> None:
     """Check the order and badges of a scenario's timeline."""
     changed = replace(_shared("holiday"), name="Longer holiday")
     config = _with_scenario(events=(*FIRST.events, changed))
@@ -67,11 +67,10 @@ def test_scenario_events_come_first_and_country_last() -> None:
         ("primary_job", OWN),
         ("holiday", CHANGED),
     ]
-    shared = rows[2:-1]
+    shared = rows[2:]
     assert all(row.badge == SHARED for row in shared)
     starts = [row.event.timing.start for row in shared]
     assert starts == sorted(starts)
-    assert rows[-1].event.type == "country"
 
 
 def test_shared_setup_lists_shared_events() -> None:
@@ -79,7 +78,6 @@ def test_shared_setup_lists_shared_events() -> None:
     rows = timeline_rows(HOUSEHOLD, None)
 
     assert {row.event.id for row in rows} == {event.id for event in HOUSEHOLD.shared_events}
-    assert rows[-1].event.type == "country"
 
 
 def test_dates_and_milestones_come_from_timing_resolution() -> None:

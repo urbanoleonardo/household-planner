@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 SHARED = "Shared"
 OWN = "This scenario"
 CHANGED = "Changed here"
-COUNTRY = "country"
 _AXIS_YEARS = (1, 2, 5, 10, 20)
 _AXIS_LABELS = 5
 
@@ -32,7 +31,6 @@ ICONS = {
     "child": "child_care",
     "spending_goal": "savings",
     "housing": "home",
-    COUNTRY: "public",
 }
 """The icon of each event type."""
 
@@ -98,7 +96,7 @@ def timeline_rows(
 
     Returns:
         The scenario's own events, then changed shared events, then shared events, each by
-        start month, and country last.
+        start month.
 
     Raises:
         ConfigError: If the events or their timing cannot be resolved.
@@ -118,7 +116,6 @@ def timeline_rows(
         rows.append(TimelineRow(event, badge))
     rows.sort(
         key=lambda row: (
-            row.event.type == COUNTRY,
             (OWN, CHANGED, SHARED).index(row.badge),
             row.event.timing.start,
         )
@@ -157,8 +154,6 @@ def summary(
             if calendar is not None:
                 when = f"in {month_label(calendar.month_at(event.timing.milestones['remortgage']))}"
             return f"Remortgage {when} · target loan-to-value {r.target_ltv:.2%}"
-        case "country":
-            return f"{c.jurisdiction.upper()} tax and pension rules"
         case _:
             return readable(event.type)
 
@@ -307,7 +302,7 @@ def render(shell: Shell) -> None:
             return
         if not rows:
             text(
-                "No life events yet. Use Add event to add a country and a job.",
+                "No life events yet. Use Add event to add a job.",
                 "hp-muted",
             )
             return

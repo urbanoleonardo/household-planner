@@ -251,14 +251,14 @@ def test_growth_settings_round_trip() -> None:
     """Check that growth settings load from a file and export unchanged."""
     raw = _raw()
     raw["spending"]["living_growth"] = {"mode": "linked", "driver": "cpi", "rate": 0.01}
-    job = raw["shared_events"][1]["config"]
+    job = raw["shared_events"][0]["config"]
     job["growth"] = {"mode": "fixed", "rate": 0.03, "variation_std": 0.01}
     job["bonus_variation"] = True
 
     loaded = event_household_from_mapping(raw, SCHEMA)
 
     assert loaded.household.spending.living_growth == GrowthSetting("linked", 0.01)
-    assert loaded.shared_events[1].config.growth == GrowthSetting("fixed", 0.03, "cpi", 0.01)
+    assert loaded.shared_events[0].config.growth == GrowthSetting("fixed", 0.03, "cpi", 0.01)
     assert event_household_from_mapping(event_household_to_mapping(loaded), SCHEMA) == loaded
 
 

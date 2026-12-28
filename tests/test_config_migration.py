@@ -1,0 +1,213 @@
+"""Tests for converting earlier household configs."""
+
+import copy
+from datetime import date
+from typing import Any
+
+import numpy as np
+import pytest
+import yaml
+
+from household_planner import config, jurisdictions, macro
+from household_planner.calendar import CalendarMonth
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    ConfigError,
+    EventSchema,
+    event_household_from_mapping,
+    load_market_priors,
+)
+from household_planner.config_io import event_household_to_mapping
+from household_planner.config_migration import migrate_household
+from household_planner.engine import run_simulation
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, Timing
+from household_planner.events.scenario import resolve_scenarios
+from household_planner.fits import DataSource, SavedFit
+from household_planner.jurisdictions.uk import UKJurisdiction
+
+SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+
+
+def _example() -> dict[str, Any]:
+    """Return the example household file as a plain mapping."""
+    return yaml.safe_load((DEFAULT_CONFIG_FOLDER / "example_household.yaml").read_text("utf-8"))
+
+
+def _country(event_id: str = "country", start: Any = 0, end: Any = None, key: str = "uk") -> Any:
+    """Return a raw `country` event of the earlier format."""
+    return {
+        "id": event_id,
+        "type": "country",
+        "name": "Country",
+        "timing": {"start": start, "end": end},
+        "config": {"jurisdiction": key},
+    }
+
+
+def _earlier() -> dict[str, Any]:
+    """Return the example household in the earlier format."""
+    raw = _example()
+    del raw["country"]
+    raw["shared_events"].insert(0, _country())
+    return raw
+
+
+def _shared(raw: dict[str, Any], event_id: str) -> dict[str, Any]:
+    """Return a shared event of a raw household."""
+    return next(event for event in raw["shared_events"] if event["id"] == event_id)
+
+
+def _ref(milestone: str, offset: int = 0, event: str = "country") -> dict[str, Any]:
+    """Return a raw timing reference."""
+    return {"event": event, "milestone": milestone, "offset_months": offset}
+
+
+def test_earlier_example_converts_to_the_current_example() -> None:
+    """Check that the earlier example becomes the current one and the input is untouched."""
+    raw = _earlier()
+    before = copy.deepcopy(raw)
+
+    migrated = migrate_household(raw)
+
+    assert raw == before
+    expected = event_household_from_mapping(_example(), SCHEMA)
+    loaded = event_household_from_mapping(migrated, SCHEMA)
+    assert loaded == expected
+    assert event_household_to_mapping(loaded) == migrated
+
+
+def test_converted_config_matches_with_saved_fits() -> None:
+    """Check that a converted config gives the same results with saved fits."""
+    source = DataSource(
+        "Synthetic", CalendarMonth(2000, 1), CalendarMonth(2020, 1), date(2020, 2, 1), "s", 21
+    )
+    draws = {name: np.array([v]) for name, v in (("mean", 0.02), ("persistence", 0.4))}
+    draws["shock_scale"] = np.array([0.01])
+    fits = {
+        driver: SavedFit(
+            driver, macro.YEARLY_AR1, (source,), 3, None, draws, "limited", (), {driver: 0.02}
+        )
+        for driver in macro.InflationProcess.drivers
+    }
+    (current, *_) = resolve_scenarios(event_household_from_mapping(_example(), SCHEMA))
+    (converted, *_) = resolve_scenarios(
+        event_household_from_mapping(migrate_household(_earlier()), SCHEMA)
+    )
+    run = {"n_paths": 5, "months": 24, "fits": fits, "monthly": True}
+
+    assert run_simulation(converted, MARKET, **run) == run_simulation(current, MARKET, **run)
+
+
+def test_scenario_country_becomes_an_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that a scenario with its own country gets a country override."""
+    monkeypatch.setattr(
+        jurisdictions, "JURISDICTIONS", dict(jurisdictions.JURISDICTIONS) | {"zz": UKJurisdiction}
+    )
+    monkeypatch.setattr(config, "COUNTRIES", (*config.COUNTRIES, "zz"))
+    raw = _earlier()
+    second = raw["scenarios"][1]
+    second["remove_events"] = ["country"]
+    second["events"].append(_country("abroad", key="zz"))
+
+    migrated = migrate_household(raw)
+
+    assert migrated["country"] == "uk"
+    assert migrated["scenarios"][0]["overrides"] == []
+    assert migrated["scenarios"][1]["remove_events"] == []
+    assert migrated["scenarios"][1]["overrides"] == [{"key": "country", "value": "zz"}]
+
+
+def test_references_to_the_country_event_keep_their_month() -> None:
+    """Check that timing and config months linked to the country event are fixed in place."""
+    raw = _earlier()
+    _shared(raw, "country")["timing"]["end"] = 120
+    _shared(raw, "holiday")["timing"] = {"start": _ref("start", 2), "end": _ref("end", -100)}
+    job = raw["scenarios"][0]["events"][0]
+    job["config"]["income_cap"]["end"] = _ref("start", 30)
+    _shared(raw, "laptop")["timing"]["end"] = _ref("end", event="holiday")
+
+    migrated = migrate_household(raw)
+
+    assert _shared(migrated, "holiday")["timing"] == {"start": 2, "end": 20}
+    assert migrated["scenarios"][0]["events"][0]["config"]["income_cap"]["end"] == 30
+    assert _shared(migrated, "laptop")["timing"]["end"] == _ref("end", event="holiday")
+
+
+def test_shared_reference_that_differs_by_scenario_is_copied() -> None:
+    """Check that a shared event keeps each scenario's resolved month."""
+    raw = _earlier()
+    _shared(raw, "country")["timing"]["end"] = 120
+    _shared(raw, "gifts")["timing"]["end"] = _ref("end")
+    raw["scenarios"][1]["events"].append(_country(end=150))
+
+    migrated = migrate_household(raw)
+    scenarios = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    ends = [next(e.timing.end for e in s.events if e.id == "gifts") for s in scenarios]
+    assert ends == [120, 150, 120, 120]
+
+
+def test_country_event_replacing_a_shared_event_leaves_it_out() -> None:
+    """Check that a shared event replaced by a country event stays out of that scenario."""
+    raw = _earlier()
+    scenario = raw["scenarios"][1]
+    scenario["remove_events"] = ["country"]
+    scenario["events"].append(_country("partner_job"))
+
+    migrated = migrate_household(raw)
+    first, second, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    assert migrated["scenarios"][1]["remove_events"] == ["partner_job"]
+    assert "partner_job" in {event.id for event in first.events}
+    assert "partner_job" not in {event.id for event in second.events}
+
+
+def test_unused_shared_event_keeps_its_resolved_month() -> None:
+    """Check that a shared event no scenario uses can be restored after conversion."""
+    raw = _earlier()
+    _shared(raw, "holiday")["timing"]["start"] = _ref("start", 2)
+    for scenario in raw["scenarios"]:
+        scenario["remove_events"] = ["holiday"]
+
+    migrated = migrate_household(raw)
+    migrated["scenarios"][0]["remove_events"] = []
+    restored, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    holiday = next(event for event in restored.view(120).events if event.id == "holiday")
+    assert holiday.timing.start == 2
+
+
+@pytest.mark.parametrize(
+    ("events", "event_id", "key"),
+    [
+        ([_country(end=120), _country("later", start=120)], "later", "type"),
+        ([_country(start=1)], "country", "timing.start"),
+        ([_country(end=60)], "country", "timing.end"),
+        ([_country(key="fr")], "country", "config.jurisdiction"),
+        ([_country(start=_ref("start", event="missing"))], "country", "timing.start"),
+        ([], "country", "type"),
+    ],
+)
+def test_unconvertible_country_events_are_refused(
+    events: list[dict[str, Any]], event_id: str, key: str
+) -> None:
+    """Check that a refusal names the scenario and the event."""
+    raw = _earlier()
+    scenario = raw["scenarios"][1]
+    if not events:
+        scenario["remove_events"] = ["country"]
+    scenario["events"] += events
+
+    with pytest.raises(ConfigError) as caught:
+        migrate_household(raw)
+
+    error = caught.value
+    assert (error.scenario, error.event_id, error.key) == (scenario["name"], event_id, key)
+
+
+def test_current_format_is_refused() -> None:
+    """Check that a config already in the current format is not converted again."""
+    with pytest.raises(ConfigError, match="already in the current format"):
+        migrate_household(_example())

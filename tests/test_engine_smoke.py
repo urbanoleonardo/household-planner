@@ -85,9 +85,7 @@ def test_events_after_the_horizon_change_no_output() -> None:
     months = 24
     scenario = SCENARIOS[0]
     events = tuple(
-        dataclasses.replace(e, timing=Timing(e.timing.start, months))
-        if e.type in ("job", "country")
-        else e
+        dataclasses.replace(e, timing=Timing(e.timing.start, months)) if e.type == "job" else e
         for e in scenario.events
         if e.type != "housing"
     )
@@ -114,10 +112,10 @@ def test_events_after_the_horizon_are_validated() -> None:
     assert (caught.value.scenario, caught.value.event_id) == (scenario.name, late.id)
 
 
-def test_engine_requires_a_country_event() -> None:
-    """Check that a scenario without a country event is rejected."""
+def test_engine_rejects_an_unknown_country() -> None:
+    """Check that a scenario with an unknown country is rejected."""
     scenario = SCENARIOS[0]
-    events = tuple(event for event in scenario.events if event.type != "country")
+    household = dataclasses.replace(scenario.household, country="fr")
 
-    with pytest.raises(ConfigError, match="country event is required"):
-        run_simulation(dataclasses.replace(scenario, events=events), MARKET, n_paths=5)
+    with pytest.raises(ConfigError, match="unknown country 'fr'"):
+        run_simulation(dataclasses.replace(scenario, household=household), MARKET, n_paths=5)
