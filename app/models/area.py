@@ -306,6 +306,8 @@ class ModelsArea:
                         text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
                 elif fitted.note:
                     text("Saved fit that the simulation cannot use", "hp-muted")
+                else:
+                    text("The simulation uses this fitted model", "hp-muted")
                 page.evidence(fitted.evidence)
                 with box():
                     text(", ".join(source.source for source in fitted.data), "hp-muted")

@@ -16,11 +16,16 @@ from app.models.driver import (
     Parameter,
     Range,
     number,
+    sources,
+    weakest,
 )
 from app.models.inflation import INFLATION
-from household_planner.config import ConfigSet
+from household_planner.config import BOND_INDEX, EQUITY_INDICES, ConfigSet
 from household_planner.fits import SavedFit
+from household_planner.house_prices import HousePriceProcess
+from household_planner.investments import EQUITY_CORRELATION, USD_GBP
 from household_planner.macro import cash_isa_monthly_rate
+from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 
 TABS: tuple[DriverTab, ...] = (INFLATION,)
 """The driver tabs after Overview. A later phase adds its tab here."""
@@ -77,6 +82,24 @@ OTHER = "other"
 NOT_RUN = "The simulation cannot use this saved fit, so it still uses its fixed assumption."
 
 
+FIT_GROUPS: dict[str, str] = {
+    **dict.fromkeys((*EQUITY_INDICES, EQUITY_CORRELATION), "equity"),
+    BOND_INDEX: "bonds",
+    USD_GBP: "fx",
+    BANK_RATE: "policy",
+    MORTGAGE_SPREAD: "mortgage",
+    LTV_PREMIUM: "mortgage",
+    SAVINGS_SPREAD: "savings",
+}
+"""The Overview driver that each saved fit of the engine's other processes belongs to."""
+
+
+def _group(name: str) -> str:
+    if name.startswith(HousePriceProcess.driver_prefix):
+        return "housing"
+    return FIT_GROUPS.get(name, name)
+
+
 def _other_driver(driver_id: str) -> Driver:
     planned = next((d for d in PLANNED if d.id == driver_id), None)
     plain = "This page shows the data, parameters, and checks stored in this saved fit."
@@ -86,26 +109,39 @@ def _other_driver(driver_id: str) -> Driver:
     return Driver(driver_id, name, name, name.lower(), "", plain, lambda c: None)
 
 
-def _other_page(fit: SavedFit) -> Fitted:
+def _other_page(fits: tuple[SavedFit, ...]) -> Fitted:
+    several = len(fits) > 1
+
+    def label(fit: SavedFit, name: str) -> str:
+        return f"{driver_label(fit.driver)}: {name}" if several else name
+
     parameters = tuple(
-        Parameter.of(readable(name), values, number)
+        Parameter.of(label(fit, readable(name)), values, number)
+        for fit in fits
         for name, values in fit.draws.items()
         if values.ndim == 1
     )
-    note = "" if supports(fit.driver) else NOT_RUN
-    return Fitted(
-        fit.data, fit.evidence_strength, fit.validation, parameters, None, None, "readings", note
+    checks = tuple(
+        replace(check, name=label(fit, check.name)) for fit in fits for check in fit.validation
     )
+    note = "" if all(supports(fit.driver) for fit in fits) else NOT_RUN
+    return Fitted(sources(fits), weakest(fits), checks, parameters, None, None, "readings", note)
 
 
-def _claimed() -> set[str]:
-    return {name for tab in TABS for name in (*tab.fits, *(d.id for d in tab.drivers))}
+def _others(fits: Mapping[str, SavedFit]) -> dict[str, tuple[SavedFit, ...]]:
+    """Group the saved fits that no tab shows by their Overview driver."""
+    claimed = {name for tab in TABS for name in (*tab.fits, *(d.id for d in tab.drivers))}
+    groups: dict[str, tuple[SavedFit, ...]] = {}
+    for name, fit in fits.items():
+        group = _group(name)
+        if name not in claimed and group not in claimed:
+            groups[group] = (*groups.get(group, ()), fit)
+    return groups
 
 
 def tabs(fits: Mapping[str, SavedFit] | None = None) -> tuple[DriverTab, ...]:
     """Return the driver tabs, with one more for saved fits no tab shows."""
-    claimed = _claimed()
-    extra = tuple(_other_driver(name) for name in fits or {} if name not in claimed)
+    extra = tuple(_other_driver(name) for name in _others(fits or {}))
     if not extra:
         return TABS
     return (*TABS, DriverTab(OTHER, "Other saved fits", extra))
@@ -116,18 +152,17 @@ def read_pages(request: FuturesRequest, futures: FuturesSource) -> dict[str, Fit
     pages: dict[str, Fitted] = {}
     for tab in TABS:
         pages.update(tab.read(request, futures))
-    claimed = _claimed()
-    for name, fit in request.fits.items():
-        if name not in claimed:
-            pages[name] = _other_page(fit)
+    for name, fits in _others(request.fits).items():
+        pages[name] = _other_page(fits)
     return pages
 
 
 def drivers(shown: tuple[DriverTab, ...] = TABS) -> tuple[Driver, ...]:
     """Return every driver on the Overview."""
-    listed = tuple(driver for tab in shown for driver in tab.drivers)
-    ids = {driver.id for driver in listed}
-    return (*listed, *(driver for driver in PLANNED if driver.id not in ids))
+    listed = tuple(driver for tab in shown if tab.id != OTHER for driver in tab.drivers)
+    others = {driver.id: driver for tab in shown if tab.id == OTHER for driver in tab.drivers}
+    planned = tuple(others.pop(driver.id, driver) for driver in PLANNED)
+    return (*listed, *planned, *others.values())
 
 
 def tab_of(driver_id: str, shown: tuple[DriverTab, ...] = TABS) -> DriverTab | None:
