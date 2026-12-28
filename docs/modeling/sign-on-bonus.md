@@ -94,10 +94,11 @@ sacrifice, and £6,000 employer, divided by 12.
   £870 of cash from the £1,500 above the limit.
 - **Flat salary.** Under `flat_salary` with `bonus_net_share` of 0.6, a £10,000 sign-on bonus
   adds £6,000 of cash income.
-- **Parental leave.** A job starting in month 12 during unpaid leave with £750 of leave pay
-  gives £6,550 of cash income that month with a £10,000 sign-on bonus, or £6,750 under
-  `flat_salary` with `bonus_net_share` of 0.6. During paid leave it adds the same £5,800 to the
-  usual pay.
+- **Parental leave.** A job with `paid_parental_leave_weeks` of 0 starts in month 12, the first
+  month of a parental leave that pays £750 a month after paid leave. With a £10,000 sign-on
+  bonus it gives £6,550 of cash income that month, or £6,750 under `flat_salary` with
+  `bonus_net_share` of 0.6. With `paid_parental_leave_weeks` of 12, month 12 is paid leave, and
+  the same sign-on bonus adds £5,800 to the usual pay.
 
 ## Expected effect
 
@@ -108,9 +109,9 @@ monthly pension limit is in the pension and the rest is in accessible savings.
 
 On the synthetic example configs, with 50,000 paths, 120 months, seed 2026, and the estate
 charge off, a £10,000 sign-on bonus on the primary earner's offer in month 0 changes the
-year-10 medians in today's money by:
+medians at the end of the simulation in today's money by:
 
-| Scenario | Accessible savings | Pension | Total wealth |
+| Scenario | `end_liquid` | `end_pension` | `end_wealth_p50` |
 | --- | --- | --- | --- |
 | Offer A with income cap | +£5,866 | +£3,816 | +£10,025 |
 | Offer A without income cap | +£8,381 | £0 | +£8,046 |
@@ -119,7 +120,7 @@ year-10 medians in today's money by:
 
 Each column is the change in its own median, so the first two need not add up to the third.
 The same £10,000 on the partner's `flat_salary` job, treated as a New job in month 0 with
-`bonus_net_share` of 0.6, raises median total wealth by £8,323 in Offer A without income cap.
+`bonus_net_share` of 0.6, raises `end_wealth_p50` by £8,323 in Offer A without income cap.
 A £10,000 sign-on bonus on a New job that replaces Offer A without income cap in month 60
 raises it by £6,123. The gain on each path varies with the investment returns that path earns.
 
