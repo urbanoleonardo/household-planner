@@ -87,7 +87,7 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ("home_budget_3", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
     (
         "remortgage_payment_p50",
-        "Monthly mortgage payment after the first remortgage (in future pounds)",
+        "Monthly mortgage payment after the current home's first remortgage (in future pounds)",
         Basis.NOMINAL,
         Group.HOUSING,
     ),
@@ -99,7 +99,7 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ),
     (
         "ltv_within_threshold_pct",
-        "Chance loan-to-value is at or below {ltv:.2f}% at the first remortgage",
+        "Chance loan-to-value is at or below {ltv:.2f}% at the current home's first remortgage",
         Basis.PERCENTAGE,
         Group.RISKS,
     ),
@@ -119,7 +119,7 @@ class Output:
         basis: What the value measures.
         value: The engine's value, or `None` when the output is empty.
         check_month: Month of a house budget check, counted from 0 at the start of the
-            simulation, or `None` for other outputs and scenarios without housing.
+            simulation, or `None` for other outputs and scenarios without a New home event.
         check_date: The same check month as a calendar month, such as `Jan 2036`.
         threshold: The threshold of a chance: pounds for running low on cash and percent for
             loan-to-value, or `None` otherwise.
