@@ -26,7 +26,8 @@ series:
       name: Open Government Licence v3.0
       url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
       attribution: Contains public sector information licensed under the Open Government Licence v3.0.
-      copyright: "Source: Bank of England. © Governor and Company of the Bank of England 2026."
+      copyright: "Source: Bank of England. Copyright the Governor and Company of the Bank of England."
+      terms: https://www.bankofengland.co.uk/legal
     note: "Month-end value of the daily series. The release date is the latest daily observation at retrieval."
 local:
   us_large_cap:
