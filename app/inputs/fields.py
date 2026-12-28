@@ -613,3 +613,20 @@ def limit_problem(definition: FieldDef, value: float) -> tuple[str, float] | Non
     if definition.high is not None and value > definition.high:
         return "Must be at most", definition.high
     return None
+
+
+MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
+    (config.SpendingConfig, "living_monthly_gbp"): ("cpi", "living_growth", ""),
+    (config.SpendingConfig, "fixed_bills_monthly_gbp"): ("cpi", "fixed_bills_growth", ""),
+    (config.SpendingConfig, "discretionary_monthly_gbp"): ("cpi", "discretionary_growth", ""),
+    (config.SpendingConfig, "shock_annual_probability"): ("", "shock_growth", "One-off costs"),
+    (config.EmergencyFundConfig, "initial_target_gbp"): ("cpi", "", ""),
+    (config.EmergencyFundConfig, "later_target_gbp"): ("cpi", "", ""),
+    (config.EstateChargeSettings, "index_type"): ("", "", "Estate charge (currently off)"),
+    (ChildConfig, "childcare_early_monthly_gbp"): ("cpi", "growth", "Early childcare fee"),
+    (ChildConfig, "childcare_late_monthly_gbp"): ("cpi", "growth", "Later childcare fee"),
+    (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),
+    (JobConfig, "base_salary_gbp"): ("", "growth", ""),
+    (SpendingGoalConfig, "monthly_gbp"): ("", "growth", ""),
+}
+"""Inputs that can follow an economic driver: default driver, growth setting, and display name."""

@@ -1,0 +1,49 @@
+{
+  "format_version": 1,
+  "driver": "cpi",
+  "model": "yearly_ar1_normal",
+  "data": [
+    {
+      "source": "Synthetic CPI index",
+      "start": "2010-12",
+      "end": "2029-12",
+      "release_date": "2030-01-15",
+      "version": "synthetic-1",
+      "observations": 20
+    }
+  ],
+  "seed": 2026,
+  "diagnostics": null,
+  "draws": {
+    "mean": [0.0213, 0.0248, 0.0176, 0.0287, 0.0262, 0.023, 0.0229, 0.025, 0.0231, 0.0232, 0.0264, 0.0257, 0.0238, 0.0237, 0.0245, 0.0219, 0.0226, 0.0259, 0.0236, 0.0194],
+    "persistence": [0.402, 0.516, 0.427, 0.435, 0.514, 0.632, 0.379, 0.585, 0.327, 0.467, 0.333, 0.585, 0.533, 0.564, 0.361, 0.518, 0.398, 0.404, 0.501, 0.538],
+    "shock_scale": [0.0153, 0.0141, 0.0138, 0.0172, 0.0159, 0.0161, 0.0183, 0.0138, 0.0188, 0.0197, 0.0174, 0.0162, 0.014, 0.0165, 0.0143, 0.015, 0.0146, 0.0154, 0.0169, 0.0142]
+  },
+  "evidence_strength": "moderate",
+  "validation": [
+    {
+      "name": "Spread",
+      "status": "pass",
+      "detail": "Synthetic example check.",
+      "value": null,
+      "threshold": null
+    },
+    {
+      "name": "Backtest against the historical distribution",
+      "status": "pass",
+      "detail": "Synthetic example check.",
+      "value": null,
+      "threshold": null
+    },
+    {
+      "name": "10-year coverage",
+      "status": "warn",
+      "detail": "Synthetic example warning. Reported only.",
+      "value": null,
+      "threshold": null
+    }
+  ],
+  "initial_state": {
+    "cpi": 0.0343
+  }
+}
