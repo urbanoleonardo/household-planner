@@ -20,7 +20,8 @@ def test_result_keeps_existing_output_names() -> None:
     names = [f.name for f in dataclasses.fields(SimulationResult)]
 
     assert names[0] == "name"
-    assert set(names[1:]) == {*WEALTH, "crunch_pct", *HOUSING, "monthly", "per_path"}
+    optional = ("monthly", "per_path", "market_paths")
+    assert set(names[1:]) == {*WEALTH, "crunch_pct", *HOUSING, *optional}
 
 
 def test_every_output_has_a_basis() -> None:
@@ -29,6 +30,7 @@ def test_every_output_has_a_basis() -> None:
         "name",
         "monthly",
         "per_path",
+        "market_paths",
     }
 
     assert set(OUTPUT_BASIS) == outputs

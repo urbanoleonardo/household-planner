@@ -20,6 +20,7 @@ from household_planner.events.base import (
 )
 from household_planner.house_prices import HOUSE_PRICES
 from household_planner.ledger import ISA, Growth, Ledger, Outflow
+from household_planner.market_paths import HOME_VALUE_GROWTH, MORTGAGE_RATE
 from household_planner.tax_and_mortgage import (
     loan_for_payment,
     ltv_rate_spread,
@@ -88,6 +89,19 @@ class HousingInstance:
         self._pot = self._state.declare_account(
             LTV_POT, Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE, before=ISA
         )
+        self._supplied = run.macro.supplied_paths
+        if self._supplied is not None:
+            months = [
+                m for m in range(self._first, self._supplied.months) if event.timing.is_active(m)
+            ]
+            interval = self._remortgage.interval_months
+            self._supplied.require(
+                MORTGAGE_RATE, [m for m in months if (m - self._first) % interval == 0]
+            )
+            self._supplied.require(
+                HOME_VALUE_GROWTH,
+                [m for m in months if m > self._first and (m - self._first) % 12 == 0],
+            )
 
     def step(self, phase: Phase, month: MonthContext) -> None:
         """Update the home value, refinance, save into the LTV pot, or report the budget."""
@@ -123,14 +137,17 @@ class HousingInstance:
                 *priors.remortgage_valuation_bounds,
             )
         elif month > self._first and (month - self._first) % 12 == 0:
-            state.home_value *= np.clip(
-                draws.normal(
-                    "housing.home_value_growth",
-                    priors.home_value_growth_mean,
-                    priors.home_value_growth_std,
-                ),
-                *priors.home_value_growth_bounds,
+            raw = draws.normal(
+                "housing.home_value_growth",
+                priors.home_value_growth_mean,
+                priors.home_value_growth_std,
             )
+            growth = np.clip(raw, *priors.home_value_growth_bounds)
+            if self._supplied is not None and HOME_VALUE_GROWTH in self._supplied:
+                growth = 1.0 + self._supplied.now(HOME_VALUE_GROWTH)
+            state.home_value *= growth
+            if (paths := self._run.macro.market_paths) is not None:
+                paths.observe(HOME_VALUE_GROWTH, growth - 1.0, clipped=growth != raw)
 
     def _pay_down(self) -> None:
         """Pay down the mortgage toward the target LTV at the first remortgage."""
@@ -172,10 +189,8 @@ class HousingInstance:
         z_rate = corr * self._run.macro.shared_shock + np.sqrt(1.0 - corr**2) * (
             self._run.draws.normal("housing.mortgage_rate", 0.0, 1.0)
         )
-        u_rate = np.clip(
-            1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate)),
-            *priors.mortgage_rate_mapping_bounds,
-        )
+        position = 1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate))
+        u_rate = np.clip(position, *priors.mortgage_rate_mapping_bounds)
         lo, md, hi = priors.mortgage_rate_triangle
         fc = (md - lo) / (hi - lo)
         r_base = np.where(
@@ -183,6 +198,10 @@ class HousingInstance:
             lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
             hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
         )
+        if self._supplied is not None and MORTGAGE_RATE in self._supplied:
+            r_base = self._supplied.now(MORTGAGE_RATE)
+        if (paths := self._run.macro.market_paths) is not None:
+            paths.observe(MORTGAGE_RATE, r_base, clipped=u_rate != position)
         return np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
 
     def _budget(self, cpi_cum: np.ndarray) -> float:

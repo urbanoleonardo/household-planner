@@ -1,6 +1,6 @@
 # Correlations between drivers
 
-Status: proposed.
+Status: accepted.
 
 ## Rule
 
