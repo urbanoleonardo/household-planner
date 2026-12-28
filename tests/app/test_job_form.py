@@ -14,6 +14,7 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs, run_scenarios
+from app.inputs.events import new_event
 from app.inputs.job import form_key, job_note, pension_empty, template_job
 from app.inputs.validation import JOB, check
 from app.layout import Shell
@@ -94,6 +95,14 @@ def test_current_job_and_new_job_share_the_form() -> None:
         await user.should_see("When a job ends, unvested RSUs and any unpaid bonus are lost.")
         await user.should_see("Converted at")
         await user.should_see(marker="job-market")
+        await user.should_see("Sign-on bonus")
+        await user.should_see(marker="job-sign-on")
+        await user.should_see("monthly pension limit")
+        user.find(marker="close-editor").click()
+        user.find(marker="Shared setup").click()
+        user.find(marker="edit-job:partner").click()
+        await user.should_not_see("Sign-on bonus")
+        await user.should_not_see(marker="job-sign-on")
 
     _visit(visit)
 
@@ -368,3 +377,61 @@ def test_template_job_copies_an_existing_job() -> None:
     assert job.config.member == "primary"
     assert job.config.base_salary_gbp == 55000.0
     assert job.end is None
+    assert job.config.sign_on_bonus_gbp is None
+
+
+def test_new_job_starts_without_a_copied_sign_on_bonus() -> None:
+    """Check that a newly added New job does not copy another job's sign-on bonus."""
+    first = CONFIG.household.scenarios[0]
+    offer = replace(
+        first.events[0], config=replace(first.events[0].config, sign_on_bonus_gbp=5000.0)
+    )
+    household = replace(
+        CONFIG.household,
+        scenarios=(
+            replace(first, events=(offer, *first.events[1:])),
+            *CONFIG.household.scenarios[1:],
+        ),
+    )
+    added = new_event(household, FIRST, "job")
+    assert added.config.sign_on_bonus_gbp is None
+    assert added.config.base_salary_gbp == offer.config.base_salary_gbp
+
+
+def test_flat_salary_new_job_shows_the_bonus_share_with_only_a_sign_on_bonus() -> None:
+    """Check that a flat-salary New job with only a sign-on bonus shows the bonus share kept."""
+    first = CONFIG.household.scenarios[0]
+    offer = replace(
+        first.events[0],
+        config=replace(
+            first.events[0].config,
+            pay_rules="flat_salary",
+            rsu_total_usd=None,
+            rsu_vest_years=None,
+            rsu_cliff_months=None,
+            bonus_target_pct=None,
+            bonus_std=None,
+            bonus_max_pct=None,
+            bonus_month_of_year=None,
+            sign_on_bonus_gbp=10_000.0,
+            bonus_net_share=0.6,
+        ),
+    )
+    config = replace(
+        CONFIG,
+        household=replace(
+            CONFIG.household,
+            scenarios=(
+                replace(first, events=(offer, *first.events[1:])),
+                *CONFIG.household.scenarios[1:],
+            ),
+        ),
+    )
+
+    async def visit(user: User, state: AppState) -> None:
+        user.find(marker=FIRST).click()
+        user.find(marker="event:primary_job").click()
+        await user.should_see("Bonus kept after tax")
+        await user.should_see(marker="config.bonus_net_share")
+
+    _visit(visit, config)

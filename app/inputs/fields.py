@@ -390,6 +390,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "base_salary_gbp": _money("Base salary", "£ per year"),
             "growth": _section("Yearly growth"),
             "salary_growth_mean": _rate("Salary growth", visible=_original_pay),
+            "sign_on_bonus_gbp": _money("Sign-on bonus"),
         },
         "Share awards (RSUs)": {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),

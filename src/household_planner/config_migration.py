@@ -384,7 +384,11 @@ def _convert_jobs(config: EventHousehold) -> EventHousehold:
             replace(
                 event,
                 config=JobConfig(
-                    **{f.name: getattr(event.config, f.name) for f in fields(JobConfig)}
+                    **{
+                        f.name: getattr(event.config, f.name)
+                        for f in fields(JobConfig)
+                        if hasattr(event.config, f.name)
+                    }
                 ),
             )
             if event.type == _JOB
