@@ -155,6 +155,8 @@ def run_10y_sim(
         ledger = Ledger()
         inflation = macro.inflation(m)
         cpi_cum = inflation.cumulative
+        if macro.interest_rates is not None:
+            r_cash_isa_m = macro.interest_rates.savings_monthly
         context = MonthContext(m, MonthState(ledger, inflation))
 
         timeline.step(Phase.HOME_VALUE, context)

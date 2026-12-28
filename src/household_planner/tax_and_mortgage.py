@@ -39,4 +39,18 @@ def monthly_pmt(
 ) -> np.ndarray:
     r = annual_rate / 12.0
     factor = (1.0 + r) ** rem_months
+    if np.any(r == 0.0):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            payment = principal * (r * factor) / (factor - 1.0)
+        return np.where(r == 0.0, principal / rem_months, payment)
     return principal * (r * factor) / (factor - 1.0)
+
+
+def loan_for_payment(payment: float, annual_rate: np.ndarray, term: int) -> np.ndarray:
+    """Return the loan that a monthly `payment` repays over `term` months."""
+    r_m = annual_rate / 12.0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        loan = payment * ((1.0 + r_m) ** term - 1.0) / (r_m * (1.0 + r_m) ** term)
+    if np.any(r_m == 0.0):
+        return np.where(r_m == 0.0, payment * term, loan)
+    return loan

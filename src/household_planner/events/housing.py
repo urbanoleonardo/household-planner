@@ -19,7 +19,12 @@ from household_planner.events.base import (
     ScenarioView,
 )
 from household_planner.ledger import ISA, Growth, Ledger, Outflow
-from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
+from household_planner.tax_and_mortgage import (
+    loan_for_payment,
+    ltv_rate_spread,
+    monthly_pmt,
+    solve_max_house,
+)
 
 if TYPE_CHECKING:
     from household_planner.engine import MonthState, RunState
@@ -144,6 +149,22 @@ class HousingInstance:
             self._pay_down()
 
         ltv = loan.balance / self._state.home_value
+        rates = self._run.macro.interest_rates
+        loan.rate = self._fixed_rate(ltv) if rates is None else rates.mortgage_rate(ltv)
+        loan.payment = monthly_pmt(
+            loan.balance,
+            loan.rate,
+            np.maximum(loan.remaining_months, priors.min_remaining_term_months),
+        )
+        if month == self._first:
+            ledger.reports["p_under_85"] = float(
+                np.mean(ltv <= priors.ltv_report_threshold) * 100.0
+            )
+            ledger.reports["pmt_p50"] = _median(loan.payment)
+
+    def _fixed_rate(self, ltv: np.ndarray) -> np.ndarray:
+        """Draw a mortgage rate from the fixed assumptions."""
+        priors = self._run.priors
         corr = priors.macro_correlation
         z_rate = corr * self._run.macro.shared_shock + np.sqrt(1.0 - corr**2) * (
             self._run.draws.normal("housing.mortgage_rate", 0.0, 1.0)
@@ -159,29 +180,15 @@ class HousingInstance:
             lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
             hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
         )
-        loan.rate = np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
-        loan.payment = monthly_pmt(
-            loan.balance,
-            loan.rate,
-            np.maximum(loan.remaining_months, priors.min_remaining_term_months),
-        )
-        if month == self._first:
-            ledger.reports["p_under_85"] = float(
-                np.mean(ltv <= priors.ltv_report_threshold) * 100.0
-            )
-            ledger.reports["pmt_p50"] = _median(loan.payment)
+        return np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
 
     def _budget(self, cpi_cum: np.ndarray) -> float:
         """Return the median budget for a future home."""
         goal = self._goal
         state = self._state
         loan = state.mortgage
-        r_m = loan.rate / 12.0
-        term = goal.mortgage_term_months
-        max_loan = (
-            goal.max_monthly_mortgage_gbp
-            * ((1.0 + r_m) ** term - 1.0)
-            / (r_m * (1.0 + r_m) ** term)
+        max_loan = loan_for_payment(
+            goal.max_monthly_mortgage_gbp, loan.rate, goal.mortgage_term_months
         )
         equity = np.maximum(0.0, state.home_value - loan.balance) / cpi_cum
         usable = (
