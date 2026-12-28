@@ -1,0 +1,184 @@
+# Public Bank of England interest rate series for the interest rate model.
+# Each CSV holds the monthly rates in percent exactly as published.
+# Months the Bank did not publish are left out.
+# The long record since 1950 is not stored here because its licence does not allow
+# redistribution. See docs/modeling/interest-rates.md.
+series:
+  IUDBEDR:
+    name: Bank Rate
+    title: Official Bank Rate
+    file: iudbedr.csv
+    unit: Percent a year
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUDBEDR
+      url: https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUDBEDR&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N
+    period:
+      start: 1975-01
+      end: 2026-11
+    observations: 623
+    release_date: '2026-12-01'
+    retrieval_date: '2026-12-27'
+    version: BoE-IUDBEDR-2026-12-01
+    sha256: 39ecb8a6e420400684485535bb789e16a898b16e983f1271e2076cc0556c799a
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Bank of England. Copyright the Governor and Company of the Bank of England.'
+      terms: https://www.bankofengland.co.uk/legal
+    note: Last daily observation of each completed month. The daily series continued at 4% through 23 December 2026.
+  IUMZICQ:
+    name: 2-year fixed mortgage, 60% LTV
+    title: Monthly interest rate of UK monetary financial institutions (excl. Central Bank) sterling 2 year (60% LTV) fixed rate mortgage to households (in percent) not seasonally adjusted
+    file: iumzicq.csv
+    unit: Percent a year
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUMZICQ
+      url: https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUMZICQ&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N
+    period:
+      start: 2012-01
+      end: 2026-11
+    observations: 179
+    release_date: '2026-12-07'
+    retrieval_date: '2026-12-27'
+    version: BoE-IUMZICQ-2026-12-07
+    sha256: d24111ecf8478980de2ecc5e2f648e5565806c5bf078626d99fc3253b67878d7
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Bank of England. Copyright the Governor and Company of the Bank of England.'
+      terms: https://www.bankofengland.co.uk/legal
+  IUMBV34:
+    name: 2-year fixed mortgage, 75% LTV
+    title: Monthly interest rate of UK monetary financial institutions (excl. Central Bank) sterling 2 year (75% LTV) fixed rate mortgage to households (in percent) not seasonally adjusted
+    file: iumbv34.csv
+    unit: Percent a year
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUMBV34
+      url: https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUMBV34&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N
+    period:
+      start: 1995-01
+      end: 2026-11
+    observations: 383
+    release_date: '2026-12-07'
+    retrieval_date: '2026-12-27'
+    version: BoE-IUMBV34-2026-12-07
+    sha256: d1f1918e123f6aef3555315ef06c314140ae78c659324a2cd42d175513b19001
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Bank of England. Copyright the Governor and Company of the Bank of England.'
+      terms: https://www.bankofengland.co.uk/legal
+  IUMZICR:
+    name: 2-year fixed mortgage, 85% LTV
+    title: Monthly interest rate of UK monetary financial institutions (excl. Central Bank) sterling 2 year (85% LTV) fixed rate mortgage to households (in percent) not seasonally adjusted
+    file: iumzicr.csv
+    unit: Percent a year
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUMZICR
+      url: https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUMZICR&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N
+    period:
+      start: 2012-01
+      end: 2026-11
+    observations: 179
+    release_date: '2026-12-07'
+    retrieval_date: '2026-12-27'
+    version: BoE-IUMZICR-2026-12-07
+    sha256: 5c28c73763fe712b2b85dcb6d2e078cd3a717ae1bcde3d5f7696116c8a729c7f
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Bank of England. Copyright the Governor and Company of the Bank of England.'
+      terms: https://www.bankofengland.co.uk/legal
+  IUMB482:
+    name: 2-year fixed mortgage, 90% LTV
+    title: Monthly interest rate of UK monetary financial institutions (excl. Central Bank) sterling 2 year (90% LTV) fixed rate mortgage to households (in percent) not seasonally adjusted
+    file: iumb482.csv
+    unit: Percent a year
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUMB482
+      url: https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUMB482&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N
+    period:
+      start: 2008-05
+      end: 2026-11
+    observations: 220
+    release_date: '2026-12-07'
+    retrieval_date: '2026-12-27'
+    version: BoE-IUMB482-2026-12-07
+    sha256: 3b4b9e6a9adb4a71eac5a5bf7d13885bb65c0e5c301340c6c83caa5aa8e4a2ec
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Bank of England. Copyright the Governor and Company of the Bank of England.'
+      terms: https://www.bankofengland.co.uk/legal
+    note: Not published from March to May 2009.
+  IUM2WTL:
+    name: 2-year fixed mortgage, 95% LTV
+    title: Monthly interest rate of UK monetary financial institutions (excl. Central Bank) sterling 2 year (95% LTV) fixed rate mortgage to households (in percent) not seasonally adjusted
+    file: ium2wtl.csv
+    unit: Percent a year
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUM2WTL
+      url: https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUM2WTL&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N
+    period:
+      start: 1995-12
+      end: 2026-11
+    observations: 307
+    release_date: '2026-12-07'
+    retrieval_date: '2026-12-27'
+    version: BoE-IUM2WTL-2026-12-07
+    sha256: 7ad7a92feb8a7f0a313d8db9b881b6388909e6d1c6bebd2fc05ff0d51f725d59
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Bank of England. Copyright the Governor and Company of the Bank of England.'
+      terms: https://www.bankofengland.co.uk/legal
+    note: Not published from May 2008 to September 2013.
+  IUMB6VL:
+    name: Variable cash ISA rate
+    title: Monthly interest rate of UK MFIs (excl. Central Bank) sterling variable rate cash ISA deposits including unconditional bonuses from households (in percent) not seasonally adjusted
+    file: iumb6vl.csv
+    unit: Percent a year
+    frequency: monthly
+    source:
+      publisher: Bank of England
+      dataset: Bank of England Database
+      series_id: IUMB6VL
+      url: https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUMB6VL&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N
+    period:
+      start: 2011-01
+      end: 2026-11
+    observations: 191
+    release_date: '2026-12-07'
+    retrieval_date: '2026-12-27'
+    version: BoE-IUMB6VL-2026-12-07
+    sha256: fccb6350daf08a8ef894c69bfd3b3229d684879eb25fb24722c10c40c2c7fad4
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Bank of England. Copyright the Governor and Company of the Bank of England.'
+      terms: https://www.bankofengland.co.uk/legal

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
@@ -63,6 +62,28 @@ CSS = """
 .hp select.hp-monthly-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hp-swatch.hp-line { height: 3px; width: 16px; }
 .hp-swatch.hp-band { width: 16px; height: 10px; opacity: .35; }
+.hp-swatch.hp-mark { width: 0; height: 12px; background: none; border-left: 2px dashed var(--ink); }
+.hp-monthly-chart { position: relative; }
+.hp-plot-frame { position: absolute; inset: 0; pointer-events: none; }
+.hp-plot-medium { max-width: 640px; }
+.hp-plot { position: absolute; }
+.hp-plot-wide, .hp-plot-narrow { display: none; }
+@container (min-width: 760px) {
+  .hp-plot-medium { display: none; }
+  .hp-plot-wide { display: block; }
+}
+@container (max-width: 400px) {
+  .hp-plot-medium { display: none; }
+  .hp-plot-narrow { display: block; }
+}
+.hp-chosen-mark {
+  position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--ink);
+  transform: translateX(-50%);
+}
+.hp-chosen-mark i {
+  position: absolute; left: -0.75px; width: 8px; height: 8px; border-radius: 50%;
+  border: 1px solid var(--ink); transform: translate(-50%, -50%);
+}
 @media (max-width: 860px) {
   .hp-monthly-controls > * { flex: 1 1 100%; }
   .hp select.hp-monthly-select { font-size: 16px; }
@@ -238,10 +259,6 @@ class View:
     def month(self, offset: int) -> str:
         """Return the calendar month at an offset of the run, such as `Jan 2030`."""
         return month_label(Calendar(self.period.start).month_at(offset))
-
-
-EXACT_VALUES: list[Callable[[Shell, View], None]] = []
-"""Builders of the exact monthly values drawn below the chart each time the view changes."""
 
 
 def range_options(names: Sequence[str]) -> dict[str, str]:
@@ -545,7 +562,62 @@ def _legend(view: View) -> None:
         if len(view.lines) > 1 and len(view.shaded) == 1:
             band += f" for {view.shaded[0]}"
         items.append((band, "hp-band"))
+    if view.period.months > 1:
+        items.append(("Chosen month", "hp-mark"))
     charts._legend(items)
+
+
+_FRAMES: dict[tuple[View, float], tuple[float, float, float, float]] = {}
+_SIZES = (("wide", 9.0), ("medium", 5.0), ("narrow", 3.4))
+
+
+def _chart(shell: Shell, view: View, heading: str) -> Callable[[int], None]:
+    """Show the chart with a marker on the chosen month, and return how to move the marker."""
+    drawn: dict[float, Figure] = {}
+
+    def draw(width: float) -> Figure:
+        drawn[width] = monthly_chart(view, width)
+        return drawn[width]
+
+    if any((view, width) not in _FRAMES for _, width in _SIZES):
+        for key in [key for key in charts._CACHE if key[1:3] == ("monthly", view)]:
+            del charts._CACHE[key]
+    holder = box("hp-monthly-chart")
+    with holder:
+        charts._image(draw, heading, charts.series_of(shell.state), "monthly", view, full=True)
+    for width, figure in drawn.items():
+        if len(_FRAMES) >= charts._CACHE_SIZE:
+            _FRAMES.pop(next(iter(_FRAMES)))
+        _FRAMES[(view, width)] = figure.axes[0].get_position().bounds
+    if view.period.months == 1:
+        return lambda month: None
+    chart_box = holder.default_slot.children[0]
+    marks: list[ui.element] = []
+    with chart_box:
+        for kind, width in _SIZES:
+            left, bottom, span, height = _FRAMES[(view, width)]
+            with box(f"hp-plot-frame hp-plot-{kind}").props("aria-hidden=true"):
+                plot = box("hp-plot").style(
+                    f"left: {left:.4%}; bottom: {bottom:.4%}; width: {span:.4%}; "
+                    f"height: {height:.4%}"
+                )
+            with plot:
+                mark = box("hp-chosen-mark").mark(f"chosen-mark:{kind}")
+                with mark:
+                    for line in view.lines:
+                        box(tag="i").style(f"background: {line.color}")
+                marks.append(mark)
+    low, high = _value_limits(view)
+
+    def move(month: int) -> None:
+        left = month / (view.period.months - 1)
+        for mark in marks:
+            mark.style(f"left: {left:.4%}")
+            for point, line in zip(mark.default_slot.children, view.lines, strict=True):
+                top = (high - line.typical[month]) / (high - low)
+                point.style(f"top: {top:.4%}")
+
+    return move
 
 
 def _body(shell: Shell, view: View) -> None:
@@ -555,12 +627,13 @@ def _body(shell: Shell, view: View) -> None:
     text(topic(view.metric), "hp-topic")
     text(heading, tag="h3").style("overflow-wrap: anywhere")
     text(reading(view), "hp-muted")
-    rows = charts.series_of(state)
-    charts._image(partial(monthly_chart, view), heading, rows, "monthly", view, full=True)
+    from app.results import monthly_table
+
+    move = _chart(shell, view, heading)
+    move(monthly_table.chosen_month(shell))
     _legend(view)
     text(_about(state, view.metric), "hp-muted")
-    for build in EXACT_VALUES:
-        build(shell, view)
+    monthly_table.render(shell, view, move)
 
 
 def render(shell: Shell) -> None:
