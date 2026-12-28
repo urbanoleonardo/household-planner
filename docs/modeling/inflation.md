@@ -1,5 +1,7 @@
 # Inflation model
 
+Status: accepted.
+
 ## Rule
 
 CPI is a yearly autoregression. Next year's rate is the long-run mean plus a share of this

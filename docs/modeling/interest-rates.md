@@ -208,10 +208,48 @@ saved fits are unchanged.
 
 `uv run python -m household_planner.interest_rates_model <folder outside the repository>
 --long-record <folder>` fits, validates, and saves `bank_rate`, `mortgage_spread`,
-`savings_spread`, and `ltv_premium` with 4,000 draws and seed 2026. The long-record folder uses
-the same layout as `data/interest_rates/`, with the series ids `LONG_BANK_RATE`,
-`LONG_MORTGAGE_RATE`, and `LONG_SAVINGS_RATE`. Without it, the 10-year width check is a warning.
+`savings_spread`, and `ltv_premium` with 4,000 draws and seed 2026. Without `--long-record`, the
+10-year width check is a warning.
 
 To simulate, pass standard normal shocks to `next_rate` or `simulate`. Give Bank Rate that
 year's CPI and the savings spread that year's Bank Rate. Combine them with `bank_rate`,
 `mortgage_rate`, `ltv_premium`, and `savings_rate`.
+
+### Building the long-record folder
+
+1. Download the workbook of
+   [A millennium of macroeconomic data](https://www.bankofengland.co.uk/statistics/research-datasets)
+   from the Bank of England. Version 3.1 is the one used here.
+2. Create a folder outside the repository and save one CSV file in it for each series:
+
+   | Series id | Sheet | Column | Extended with |
+   | --- | --- | --- | --- |
+   | `LONG_BANK_RATE` | `M9. Mthly short-term rates` | C | IUDBEDR |
+   | `LONG_MORTGAGE_RATE` | `M12. Mthly HH loan rates 1939+` | Q | IUMBV34 |
+   | `LONG_SAVINGS_RATE` | `M9. Mthly short-term rates` | AC | IUMB6VL |
+
+3. On each sheet, column A is the year and column B is the month name. Take every month from
+   January 1950 through the last value in the series' column. Write each CSV with the header
+   `month,rate`, one row per month in date order, the month as `YYYY-MM`, and the rate in
+   percent a year as the workbook gives it, rounded to 4 decimals. For example, a 2% rate in
+   January 1950 is the row `1950-01,2.0000`.
+4. Add a `metadata.yaml` file that lists all three series ids under `series`. Each entry needs
+   `file`, `source.publisher`, `source.series_id`, a quoted `release_date`, and `version`. The
+   source, date, and version record where the series came from:
+
+   ```yaml
+   series:
+     LONG_BANK_RATE:
+       file: long_bank_rate.csv
+       source:
+         publisher: Bank of England
+         series_id: M9. Mthly short-term rates, column C
+       release_date: '2017-04-30'
+       version: BoE-millennium-3.1-LONG_BANK_RATE
+     # LONG_MORTGAGE_RATE and LONG_SAVINGS_RATE follow the same layout.
+   ```
+
+5. Pass the folder to the fitting command with `--long-record <folder>`.
+
+The command itself appends the matching Database series after each long series ends, so the CSV
+files hold only the workbook's values.
