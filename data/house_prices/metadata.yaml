@@ -1,0 +1,199 @@
+# Public UK house price series for the house price model.
+datasets:
+  uk_hpi:
+    name: UK House Price Index by area and property type
+    file: uk_hpi.csv
+    unit: Average price, £
+    frequency: yearly, October of each year
+    source:
+      publisher: HM Land Registry
+      dataset: UK House Price Index
+      url: https://www.gov.uk/government/statistical-data-sets/uk-house-price-index-data-downloads-october-2026
+      file_url: https://publicdata.landregistry.gov.uk/market-trend-data/house-price-index-data/UK-HPI-full-file-2026-10.csv
+    release_date: '2026-12-16'
+    retrieval_date: '2026-12-27'
+    version: UKHPI-2026-10
+    sha256: d4c83b979942af54b9c8bbdd7ffcb615df5bc5c4b866dd887627944b054421af
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains HM Land Registry data © Crown copyright and database right 2026. This data is licensed under the Open Government Licence v3.0.
+      copyright: 'Source: HM Land Registry, UK House Price Index. © Crown copyright and database right 2026.'
+    note: Published average prices for October of each year. Average prices move in proportion to the index and are less rounded than the published index. Each area and property type is one series and shares this provenance. Empty cells are before that series starts. Scotland values before 2004 and Northern Ireland values before 2005 are the back series derived from the former ONS HPI.
+    areas:
+      K02000001:
+        name: United Kingdom
+        broader_group: null
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "2005-10", end: "2026-10", observations: 22}
+          semi_detached: {start: "2005-10", end: "2026-10", observations: 22}
+          terraced: {start: "2005-10", end: "2026-10", observations: 22}
+          flat: {start: "2005-10", end: "2026-10", observations: 22}
+      E92000001:
+        name: England
+        broader_group: K02000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      W92000004:
+        name: Wales
+        broader_group: K02000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      S92000003:
+        name: Scotland
+        broader_group: K02000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "2004-10", end: "2026-10", observations: 23}
+          semi_detached: {start: "2004-10", end: "2026-10", observations: 23}
+          terraced: {start: "2004-10", end: "2026-10", observations: 23}
+          flat: {start: "2004-10", end: "2026-10", observations: 23}
+      N92000002:
+        name: Northern Ireland
+        broader_group: K02000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "2005-10", end: "2026-10", observations: 22}
+          semi_detached: {start: "2005-10", end: "2026-10", observations: 22}
+          terraced: {start: "2005-10", end: "2026-10", observations: 22}
+          flat: {start: "2005-10", end: "2026-10", observations: 22}
+      E12000001:
+        name: North East
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000002:
+        name: North West
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000003:
+        name: Yorkshire and The Humber
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000004:
+        name: East Midlands
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000005:
+        name: West Midlands Region
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000006:
+        name: East of England
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000007:
+        name: London
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000008:
+        name: South East
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+      E12000009:
+        name: South West
+        broader_group: E92000001
+        series:
+          all: {start: "1996-10", end: "2026-10", observations: 31}
+          detached: {start: "1996-10", end: "2026-10", observations: 31}
+          semi_detached: {start: "1996-10", end: "2026-10", observations: 31}
+          terraced: {start: "1996-10", end: "2026-10", observations: 31}
+          flat: {start: "1996-10", end: "2026-10", observations: 31}
+  uk_hpi_annual:
+    name: UK House Price Index, United Kingdom annual average
+    file: uk_hpi_annual.csv
+    unit: Average price, £
+    frequency: annual
+    source:
+      publisher: HM Land Registry
+      dataset: UK House Price Index
+      url: https://www.gov.uk/government/statistical-data-sets/uk-house-price-index-data-downloads-october-2026
+      file_url: https://publicdata.landregistry.gov.uk/market-trend-data/house-price-index-data/UK-HPI-full-file-2026-10.csv
+      series_id: K02000001
+    period:
+      start: '1969'
+      end: '2025'
+    observations: 57
+    release_date: '2026-12-16'
+    retrieval_date: '2026-12-27'
+    version: UKHPI-2026-10-annual
+    sha256: 678ae576d6969b340e9218485904a67f3e12edfc31e5851cf0133ee3c640a365
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains HM Land Registry data © Crown copyright and database right 2026. This data is licensed under the Open Government Licence v3.0.
+      copyright: 'Source: HM Land Registry, UK House Price Index. © Crown copyright and database right 2026.'
+    note: Mean of the twelve monthly UK average prices in each calendar year, rounded to £1.
+  ons_table22:
+    name: Historical UK house prices
+    file: ons_table22.csv
+    unit: Simple average price, £
+    frequency: annual
+    source:
+      publisher: Office for National Statistics
+      dataset: House Price Index annual tables 20 to 39
+      series_id: Table 22 (DCLG table 502)
+      url: https://www.ons.gov.uk/economy/inflationandpriceindices/datasets/housepriceindexannualtables2039/current/previous
+      file_url: https://www.ons.gov.uk/file?uri=/economy/inflationandpriceindices/datasets/housepriceindexannualtables2039/current/previous/v9/hpiannualdatatables20to39may16.xls
+    period:
+      start: '1949'
+      end: '1969'
+    observations: 21
+    release_date: '2016-07-19'
+    retrieval_date: '2026-12-27'
+    version: ONS-HPI-annual-v9-2016-07-19
+    sha256: 1d41fb16de4def76e54dae980abe9cfed14cf2d8def10e93a0b8af1bbf13d7ff
+    licence:
+      name: Open Government Licence v3.0
+      url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+      attribution: Contains public sector information licensed under the Open Government Licence v3.0.
+      copyright: 'Source: Office for National Statistics. © Crown copyright 2016.'
+    note: Discontinued simple average house prices. 1949 to 1952 are imputed from a Co-operative Building Society index and are rounded here to 2 decimals. 1956 to 1965 cover new dwellings only. Spliced onto the UK HPI annual average in 1969 for the long record.

@@ -22,7 +22,7 @@ from household_planner.events.scenario import ResolvedScenario
 from household_planner.events.timeline import Timeline
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
-from household_planner.macro import Inflation, Macro, cash_isa_monthly_rate
+from household_planner.macro import Fits, Inflation, Macro, cash_isa_monthly_rate
 from household_planner.monthly import MonthlyRecorder
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
@@ -91,6 +91,7 @@ def run_10y_sim(
     seed: int = 2026,
     monthly: bool = False,
     per_path: bool = False,
+    fits: Fits | None = None,
 ) -> SimulationResult:
     """Simulate one scenario for a household.
 
@@ -104,6 +105,7 @@ def run_10y_sim(
         seed: Seed for the random draws.
         monthly: Whether to also return the monthly wealth, flow, home, and risk metrics.
         per_path: Whether to also return each future's final results.
+        fits: Saved fits by economic driver. Without them the fixed assumptions apply.
 
     Returns:
         The scenario name and its 12 summary outputs, with the monthly metrics if asked for.
@@ -141,7 +143,7 @@ def run_10y_sim(
         household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
     )
 
-    macro = Macro(priors, draws, n_paths)
+    macro = Macro(priors, draws, n_paths, fits, scenario.calendar)
     r_cash_isa_m = cash_isa_monthly_rate(priors)
 
     run = RunState(state, draws, priors, macro, None, emergency)

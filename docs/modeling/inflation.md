@@ -90,11 +90,24 @@ forecast score is at least 5% better and it fails no more checks.
 The Student-t fit passed its sampler checks (R-hat 1.001, effective sample size 1,947, no
 divergences). The normal version is kept.
 
+## In the engine
+
+`run_10y_sim` runs this process when `fits` holds the `cpi`, `rpi_gap_pre_reform`, and
+`rpi_gap_post_reform` fits. Without them it keeps the fixed assumptions.
+
+- Each path takes one set of fitted parameters and starts from the latest observed value.
+- A new rate is drawn at the start of each simulation year and applied evenly across its
+  months. Fitted CPI is not clipped.
+- Monthly RPI changes after February 2030 use the post-reform gap, so the trailing 12-month RPI
+  phases in and is fully post-reform from February 2031.
+- `Inflation.rpi` holds the monthly and trailing 12-month RPI. The estate charge does not use
+  it yet.
+
 ## Expected effect
 
-Once the engine uses this fit, the range of simulated inflation widens. On the synthetic
-example, the current engine's 10-year CPI range is 1.94% to 2.84%, against 0.84% to 3.69%
-here. The engine does not use the fit yet, so current results are unchanged.
+With this fit, the range of simulated inflation widens. On the synthetic example, the fixed
+assumptions give a 10-year CPI range of 1.94% to 2.84%, against 0.84% to 3.69% here. Runs
+without saved fits are unchanged.
 
 ## Limits
 
