@@ -183,9 +183,31 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
             "name": FieldDef("Name", Kind.TEXT, "text"),
             "pension_gbp": _money("Pension balance"),
+            "pension_mix": _section("Pension investments", items=("Holding {n}",)),
         }
     },
-    config.LiquidBalances: {"": {"cash_gbp": _money("Emergency cash"), "isa_gbp": _money("ISA")}},
+    config.LiquidBalances: {
+        "": {
+            "cash_gbp": _money("Emergency cash"),
+            "isa_gbp": _money("ISA"),
+            "isa_mix": _section("ISA investments", items=("Holding {n}",)),
+        }
+    },
+    config.Holding: {
+        "": {
+            "index": _choice(
+                "Index",
+                {
+                    "equity_us_large_cap": "US large-cap equity",
+                    "equity_developed": "Developed-market equity",
+                    "bond_returns": "Bonds",
+                },
+            ),
+            "weight": _share("Share of the account", "% of account", above=0),
+            "annual_fee": _rate("Fund fee", low=0),
+            "hedged": _switch("Currency-hedged"),
+        }
+    },
     config.SpendingConfig: {
         "": {
             "living_monthly_gbp": _monthly("Living costs"),
@@ -354,6 +376,15 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "rsu_vest_years": _count("Vesting period", "years", visible=_full),
             "rsu_cliff_months": _count("Time before first vesting", visible=_full),
             "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0, visible=_full),
+            "rsu_index": _choice(
+                "RSU market index",
+                {
+                    "equity_us_large_cap": "US large-cap equity",
+                    "equity_developed": "Developed-market equity",
+                },
+                visible=_full,
+            ),
+            "rsu_company_std": _spread("Company-specific RSU variation", visible=_full),
         },
         "Advanced": {
             "pay_rules": _choice(
