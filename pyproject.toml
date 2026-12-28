@@ -39,7 +39,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 
 [tool.pyright]
-include = ["src/household_planner"]
+include = ["src/household_planner", "app"]
 pythonVersion = "3.12"
 
 # The calibration extra is optional, so its imports may be missing.

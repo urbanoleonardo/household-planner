@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from functools import partial
+from typing import Any
 
 import numpy as np
 import seaborn as sns
@@ -41,7 +42,7 @@ def _axes(driver: Driver, width: float, xlabel: str) -> tuple[Figure, Axes]:
     return figure, axes
 
 
-def _line(axes: Axes, x: Sequence[float], y: np.ndarray, **style: object) -> None:
+def _line(axes: Axes, x: Sequence[float], y: np.ndarray, **style: Any) -> None:
     sns.lineplot(x=x, y=y, estimator=None, legend=False, ax=axes, **style)
 
 

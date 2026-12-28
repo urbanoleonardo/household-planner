@@ -10,7 +10,7 @@ import textwrap
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import matplotlib
 import seaborn as sns
@@ -37,7 +37,7 @@ MUTED = "#5d6776"
 LINE = "#dfe3e8"
 TARGET_FILL = "#e3e5e8"
 HATCH = "////"
-_STYLE = {
+_STYLE: dict[Any, Any] = {
     "font.size": 9,
     "text.color": INK,
     "axes.labelcolor": MUTED,
@@ -492,7 +492,7 @@ def _label_months(axes: Axes, dates: dict[int, str]) -> None:
     axes.set_xticks(months, [dates[m] for m in months])
     if len(months) < 3:
         return
-    figure = axes.figure
+    figure = cast(Figure, axes.figure)
     figure.draw_without_rendering()
     boxes = [label.get_window_extent() for label in axes.get_xticklabels()]
     space = 4 * figure.dpi / 72
