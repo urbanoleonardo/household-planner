@@ -20,6 +20,7 @@ from household_planner.config import ConfigError, EventHousehold
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing, TimingReference
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
+from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
@@ -29,15 +30,37 @@ CSS = """
 .hp-timeline-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .hp-dialog button:disabled { opacity: .5; cursor: not-allowed; background: var(--soft); }
 .hp-dialog .hp-choice .hp-muted { font-weight: 400; }
-.hp-leave-actions { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.hp-leave-actions, .hp-cap-actions, .hp-check-actions {
+  grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
 .hp-remove-event { align-self: flex-start; }
 .hp-warn { background: #fff4dc; color: #8a5a00; border-radius: 8px; padding: 9px 12px; font-size: 13px; overflow-wrap: anywhere; }
+.hp-cap-note, .hp-home-note {
+  grid-column: 1 / -1; background: var(--soft); color: var(--muted); border-radius: 6px;
+  padding: 8px 10px; font-size: 13px;
+}
+.hp-home-note button {
+  border: 0; background: none; color: inherit; font: inherit; font-weight: 650;
+  text-decoration: underline; cursor: pointer; padding: 0; min-height: 32px;
+}
+.hp-driver-link { min-height: 40px; }
+@media (max-width: 860px) { .hp-home-note button { min-height: 40px; } }
 """
 
 _CREATED: WeakKeyDictionary[Any, dict[str, EventConfig[Any]]] = WeakKeyDictionary()
 """Events added in this session by id, which serve as their loaded values."""
 _BASELINES: WeakKeyDictionary[Any, Any] = WeakKeyDictionary()
 _LEAVES: Path = ("config", "parental_leave")
+_CAPS: Path = ("config", "income_caps")
+_CHECKS: Path = ("config", "earlier_checks")
+CAP_NOTE = (
+    "An income cap holds a person's income at the cap by paying extra into their pension. "
+    "It applies to whichever job that person holds, so it carries on through a job change."
+)
+HOME_NOTE = "For now, this event reports the budget for a new home."
+CHECK_NOTE = (
+    "The budget is always checked in the move month. Earlier checks must fall before the move."
+)
 
 
 @cache
@@ -517,6 +540,279 @@ def _leave_actions(shell: Shell, form: EditableForm) -> None:
             button("Restore leave", restore).mark("restore-leave")
 
 
+def _with_caps(event: EventConfig[Any], caps: tuple[IncomeCap, ...]) -> EventConfig[Any]:
+    return replace(event, config=replace(event.config, income_caps=caps))
+
+
+def _shift_entries(entries: dict[Any, Any], form: EditableForm, prefix: Path, removed: int) -> None:
+    """Drop entries of a removed list item and close the gap in later indexes."""
+    width = len(prefix)
+    for slot in [s for s in entries if s[0] == form.key and s[1][:width] == prefix]:
+        entry = entries.pop(slot)
+        index = slot[1][width]
+        if isinstance(index, int) and index != removed:
+            moved = index - 1 if index > removed else index
+            entries[(form.key, (*prefix, moved, *slot[1][width + 1 :]))] = entry
+
+
+def _set_caps(
+    shell: Shell,
+    form: EditableForm,
+    caps: tuple[IncomeCap, ...],
+    removed: int | None,
+    remember: bool = True,
+) -> None:
+    state = shell.state
+    assert state.config is not None
+    validation = shell.runner.validation
+    if remember:
+        validation._remember_entries()
+    if removed is not None:
+        _shift_entries(validation._entries, form, _CAPS, removed)
+    event = _with_caps(form.value, caps)
+    _store(shell, editor.replace_event(state.config.household, state.selected, event))
+    shell.refresh_inputs()
+    shell.refresh_banner()
+    shell.root.client.run_javascript(
+        "setTimeout(() => { const add = document.querySelector('.hp-add-cap');"
+        " add?.scrollIntoView({block: 'nearest'});"
+        " if (add && !add.disabled) add.focus({preventScroll: true}); }, 50)"
+    )
+
+
+def _new_cap(shell: Shell, form: EditableForm) -> IncomeCap:
+    """Return a cap that starts at birth and ends when childcare ends."""
+    state = shell.state
+    assert state.config is not None
+    event = form.value
+    members = [member.id for member in state.config.household.household.members]
+    taken = {cap.member for cap in event.config.income_caps}
+    person = next((member for member in members if member not in taken), members[0])
+    amount = event.config.income_caps[-1].cap_gbp if event.config.income_caps else 0.0
+    if not event.config.income_caps:
+        example = next(item for item in _all_events(_example()) if item.type == "child")
+        if example.config.income_caps:
+            amount = example.config.income_caps[0].cap_gbp
+    around = editor.known_events(editor.timing_source(state), state.selected) or (event,)
+    try:
+        resolved = editor.resolve(around, state.selected, state.config.household.simulation_months)
+    except ConfigError:
+        start = event.timing.start if isinstance(event.timing.start, int) else 0
+        end = start + event.config.childcare_end_age_months
+        return IncomeCap(person, amount, start, end)
+    found = next((item for item in resolved.events if item.id == event.id), None)
+    start = found.timing.start if found is not None else 0
+    end = found.timing.milestones.get("childcare_end") if found is not None else None
+    return IncomeCap(person, amount, start, end)
+
+
+def _cap_actions(shell: Shell, form: EditableForm) -> None:
+    """Add income-cap notes, add, remove, and restore controls."""
+    state = shell.state
+    assert state.config is not None and state.baseline is not None
+    group = field_def(form.value.config, "income_caps").group
+    details, controls = form._group_elements[group]
+    body = list(details)[1]
+    caps = form.value.config.income_caps
+    empty = form._controls.get(_CAPS)
+    if empty is not None:
+        empty.element.set_visibility(False)
+    note = text(CAP_NOTE, "hp-cap-note")
+    note.mark("cap-note")
+    first = next((c for c in controls if c.path[:2] == _CAPS), None)
+    anchor = first.element if first is not None else empty.element if empty is not None else None
+    if anchor is not None:
+        index = list(body).index(anchor)
+        while index > 0 and "hp-sub" in getattr(list(body)[index - 1], "classes", ()):
+            index -= 1
+        note.move(body, index)
+    if not caps:
+        with body:
+            text("No income cap.", "hp-muted").mark("no-cap")
+    for index in range(len(caps)):
+        last = [c for c in controls if c.path[:3] == (*_CAPS, index)][-1]
+
+        def remove(index: int = index) -> None:
+            now = form.value.config.income_caps
+            _set_caps(shell, form, now[:index] + now[index + 1 :], index)
+
+        with body, box("hp-cap-actions") as row:
+            remover = button("Remove income cap", remove, "hp-danger hp-remove-cap")
+            remover.mark(f"remove-cap:{index}")
+            remover.props["aria-label"] = f"Remove income cap {index + 1}"
+        row.move(body, list(body).index(last.element) + 1)
+
+    def add() -> None:
+        now = form.value.config.income_caps
+        _set_caps(shell, form, (*now, _new_cap(shell, form)), None)
+
+    with body, box("hp-cap-actions"):
+        button("+ Add income cap", add, "hp-add-cap").mark("add-cap")
+        loaded = next(
+            (
+                event.config.income_caps
+                for event in _own(state.baseline.household, state.selected)
+                if event.id == form.value.id
+            ),
+            None,
+        )
+        created = _created(shell).get(form.value.id)
+        if loaded is None and created is not None:
+            loaded = created.config.income_caps
+        if loaded is not None and loaded != caps:
+
+            def restore() -> None:
+                entries = shell.runner.validation._entries
+                for slot in [s for s in entries if s[0] == form.key and s[1][:2] == _CAPS]:
+                    del entries[slot]
+                _set_caps(shell, form, loaded, None, remember=False)
+
+            button("Restore income caps", restore).mark("restore-caps")
+
+
+def _open_home(shell: Shell) -> None:
+    """Open Current home and mortgage in Starting setup."""
+    from app.inputs import SETUP, show_shared_tab
+
+    shell.state.selected = None
+    show_shared_tab(shell, SETUP)
+    shell.state.open_sections["household.Current home and mortgage"] = True
+    editor.open_event(shell, None)
+    shell.root.client.run_javascript(
+        "setTimeout(() => {"
+        " const home = [...document.querySelectorAll('summary')]"
+        ".find((item) => item.textContent.includes('Current home and mortgage'));"
+        " const details = home?.closest('details');"
+        " if (!details) return;"
+        " const top = details.getBoundingClientRect().top + window.scrollY - 120;"
+        " window.scrollTo(0, Math.max(0, top));"
+        "}, 80)"
+    )
+
+
+def _with_checks(event: EventConfig[Any], checks: tuple[Any, ...]) -> EventConfig[Any]:
+    return replace(event, config=replace(event.config, earlier_checks=checks))
+
+
+def _set_checks(
+    shell: Shell,
+    form: EditableForm,
+    checks: tuple[Any, ...],
+    removed: int | None,
+    remember: bool = True,
+) -> None:
+    state = shell.state
+    assert state.config is not None
+    validation = shell.runner.validation
+    if remember:
+        validation._remember_entries()
+    if removed is not None:
+        _shift_entries(validation._entries, form, _CHECKS, removed)
+    event = _with_checks(form.value, checks)
+    _store(shell, editor.replace_event(state.config.household, state.selected, event))
+    shell.refresh_inputs()
+    shell.refresh_banner()
+
+
+def _home_month(shell: Shell, event: EventConfig[Any]) -> int:
+    start = event.timing.start
+    if isinstance(start, int):
+        return start
+    months = shell.state.config.household.simulation_months if shell.state.config else 0
+    found = _resolved_start(
+        editor.known_events(editor.timing_source(shell.state), shell.state.selected),
+        event,
+        shell.state.selected,
+        months,
+    )
+    return 0 if found is None else found
+
+
+def _home_actions(shell: Shell, form: EditableForm) -> None:
+    """Add New home notes and earlier budget-check actions."""
+    state = shell.state
+    assert state.config is not None and state.baseline is not None
+    mortgage = form._group_elements.get("Mortgage")
+    if mortgage is not None:
+        remortgage = state.config.household.household.mortgage.remortgage
+        extra = (
+            f" Later fixed rates last {remortgage.interval_months} months."
+            if remortgage is not None
+            else ""
+        )
+        with mortgage[0], box("hp-home-note"):
+            text(
+                f"The new mortgage follows the same remortgaging rules as the current home.{extra} "
+            )
+            link = text("See current home", tag="button")
+            link.on("click", partial(_open_home, shell)).mark("see-home")
+    holder = next((c for c in shell.inputs if "hp-editor" in c.classes), None)
+    if holder is not None:
+        banner = text(HOME_NOTE, "hp-home-note")
+        banner.mark("home-note")
+        banner.move(holder, 3)
+    checks_group = form._group_elements.get("Budget checks")
+    if checks_group is None:
+        return
+    details, controls = checks_group
+    body = list(details)[1]
+    checks = form.value.config.earlier_checks
+    empty = form._controls.get(_CHECKS)
+    if empty is not None:
+        empty.element.set_visibility(False)
+        with body:
+            text("No earlier checks.", "hp-muted").mark("no-checks")
+    with body:
+        text(CHECK_NOTE, "hp-home-note").mark("check-note")
+    for index in range(len(checks)):
+        last = [c for c in controls if c.path[:3] == (*_CHECKS, index)][-1]
+
+        def remove(index: int = index) -> None:
+            now = form.value.config.earlier_checks
+            _set_checks(shell, form, now[:index] + now[index + 1 :], index)
+
+        with body, box("hp-check-actions") as row:
+            remover = button("Remove check", remove, "hp-danger hp-remove-check")
+            remover.mark(f"remove-check:{index}")
+        row.move(body, list(body).index(last.element) + 1)
+
+    def add() -> None:
+        now = form.value.config.earlier_checks
+        start = _home_month(shell, form.value)
+        month = start - 12
+        taken = {item for item in now if isinstance(item, int)}
+        while month in taken:
+            month -= 1
+        if month < 0 or month >= start:
+            return
+        _set_checks(shell, form, (*now, month), None)
+
+    with body, box("hp-check-actions"):
+        adder = button("+ Add earlier check", add, "hp-add-check").mark("add-check")
+        start = _home_month(shell, form.value)
+        if len(checks) >= 2 or start <= 0:
+            adder.props("disabled")
+            if len(checks) >= 2:
+                text("A New home can have two earlier checks.", "hp-muted")
+        loaded = next(
+            (
+                event.config.earlier_checks
+                for event in _own(state.baseline.household, state.selected)
+                if event.id == form.value.id
+            ),
+            None,
+        )
+        if loaded is not None and loaded != checks:
+
+            def restore() -> None:
+                entries = shell.runner.validation._entries
+                for slot in [s for s in entries if s[0] == form.key and s[1][:2] == _CHECKS]:
+                    del entries[slot]
+                _set_checks(shell, form, loaded, None, remember=False)
+
+            button("Restore checks", restore).mark("restore-checks")
+
+
 def decorate_editor(shell: Shell) -> None:
     """Add Delete event and the parental leave actions to the open editor."""
     state = shell.state
@@ -545,6 +841,9 @@ def decorate_editor(shell: Shell) -> None:
         form._baseline = created
     if isinstance(event.config, ChildConfig):
         _leave_actions(shell, form)
+        _cap_actions(shell, form)
+    if isinstance(event.config, NewHomeConfig):
+        _home_actions(shell, form)
     form._mark_edits()
     changed = state.selected is not None and any(e.id == event.id for e in config.shared_events)
     if not changed:

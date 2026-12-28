@@ -453,7 +453,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     IncomeCap: {
         "": {
             "member": _MEMBER,
-            "cap_gbp": _money("Annual income cap", "£ per year"),
+            "cap_gbp": _money("Yearly income cap", "£ per year"),
             "start": _month("Cap starts", low=0),
             "end": _month("Cap stops"),
         }
@@ -506,13 +506,17 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         }
     },
     NewHomeConfig: {
-        "": {
+        "Mortgage": {
             "max_monthly_mortgage_gbp": _monthly("Highest monthly payment for the next home"),
             "mortgage_term_months": _count("New mortgage term", above=0),
-            "contingency_gbp": _money("Extra savings kept aside"),
+        },
+        "Moving costs": {
             "move_fees_gbp": _money("Moving fees"),
+            "contingency_gbp": _money("Extra savings kept aside"),
+        },
+        "Budget checks": {
             "earlier_checks": _month("Earlier budget check", items=("{n}",)),
-        }
+        },
     },
 }
 
@@ -535,6 +539,7 @@ COLLAPSED_GROUPS = frozenset(
         "Estate charge",
         "Share awards (RSUs)",
         "More details",
+        "Budget checks",
         SURPRISES,
     }
 )
