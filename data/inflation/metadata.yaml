@@ -1,4 +1,4 @@
-# Public ONS consumer price index series for the inflation pilot.
+# Public ONS consumer price index series for the inflation model.
 # Each CSV holds the monthly index values exactly as published.
 # CDKO keeps its monthly values. Its annual values before 1947 are not stored.
 series:

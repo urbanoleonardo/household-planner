@@ -1,0 +1,2 @@
+# Keep CSV line endings as LF so the checksums in data/*/metadata.yaml stay valid.
+*.csv text eol=lf

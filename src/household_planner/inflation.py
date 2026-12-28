@@ -11,9 +11,9 @@ import numpy as np
 class RpiWedgeConfig:
     """Models the UK RPI-CPI wedge before and after February 2030 reform."""
 
-    wedge_pre_2030: float = 0.008
-    wedge_post_2030: float = 0.004
-    reform_month_offset: int = 38
+    wedge_pre_2030: float
+    wedge_post_2030: float
+    reform_month_offset: int
 
 
 @dataclass(frozen=True)
@@ -21,9 +21,9 @@ class EstateChargeConfig:
     """Monthly estate/service charge parameters independent of general bills."""
 
     initial_monthly_gbp: float
-    index_type: str = "rpi"  # "rpi" | "cpi" | "fixed_pct"
-    fixed_annual_pct: float = 0.03
-    annual_reset_month: int = 3  # April service-charge reset
+    index_type: str  # "rpi" | "cpi" | "fixed_pct"
+    fixed_annual_pct: float
+    annual_reset_month: int  # Month of each simulation year, from 0 to 11.
 
 
 def step_estate_charge(
@@ -31,7 +31,7 @@ def step_estate_charge(
     cpi_yr: np.ndarray,
     month_idx: int,
     charge_cfg: EstateChargeConfig,
-    wedge_cfg: RpiWedgeConfig = RpiWedgeConfig(),
+    wedge_cfg: RpiWedgeConfig,
 ) -> np.ndarray:
     """Update estate charge on its annual reset month only."""
     if month_idx == 0 or (month_idx % 12) != charge_cfg.annual_reset_month:
