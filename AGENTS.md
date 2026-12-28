@@ -29,7 +29,8 @@ Fitting economic models and simulating households are separate stages.
 Each simulated month, the engine advances the market processes, lets life events act in the
 fixed order of `Phase`, records flows in a ledger, and settles the ledger into household
 balances. All random draws come from `DrawSource`, which derives an independent stream from the
-seed, a source name, and the month, so scenarios share the same futures.
+seed, a source name, the household member if any, and the month, so scenarios share the same
+futures.
 
 The web app in `app/` runs locally with NiceGUI. It loads configs and runs the engine through
 `app/adapter.py`.
@@ -43,32 +44,25 @@ The web app in `app/` runs locally with NiceGUI. It loads configs and runs the e
 | `configs/` | Synthetic example configs and an example fit |
 | `data/` | Openly licensed historical series with their provenance |
 | `docs/modeling/` | Modeling notes for the assumptions |
-| `tests/` | Engine, model, and config tests; app tests in `tests/app/` |
+| `tests/` | Simulator tests, with app tests in `tests/app/` and evaluation checks in `tests/evaluation/` |
 
-The simulator modules under `src/household_planner/` are:
+The [module map](docs/modules.md) has the full list of modules. In `src/household_planner/` they
+fall into these groups:
 
-- **Config and time:** `config.py` (frozen config dataclasses and YAML loaders), `config_io.py`
-  (YAML export), `calendar.py` (calendar months and the simulation period).
-- **Simulation core:** `engine.py` (the monthly loop), `draws.py` (named random draws),
-  `macro.py` (inflation and investment returns), `inflation.py` (inflation indices and estate
-  charge escalation), `growth.py` (fixed and driver-linked growth), `spending.py` (baseline
-  spending), `ledger.py` (balances and monthly flows), `settlement.py` (monthly settlement).
-- **Life events:** `events/` holds the primitives (`country`, `job`, `child`, `housing`,
-  `spending_goal`), their registry, timing, timeline, and scenario resolution.
-- **Country rules and mortgages:** `jurisdictions/base.py` (the `Jurisdiction` protocol),
-  `jurisdictions/uk.py` (UK tax, National Insurance, pension, and SDLT rules),
-  `tax_and_mortgage.py` (mortgage amortization, loan-to-value spreads, and the house-budget
-  solver).
-- **Results:** `result.py` (the typed result), `monthly.py` (month-by-month summaries),
-  `comparison.py` (per-path results and paired differences).
-- **Economic models:** `fits.py` (the saved-fit format), `inflation_model.py`,
-  `investment_model.py`, `interest_rates_model.py`, `house_prices_model.py`, and
-  `calibration_pymc.py`.
+- **Config and time:** frozen config dataclasses, YAML loading and export, and the simulation
+  calendar.
+- **Simulation core:** the monthly loop, random draws, market processes, growth, spending, the
+  ledger, and settlement.
+- **Life events:** the primitives in `events/`, with their registry, timing, timeline, and
+  scenario resolution.
+- **Country rules and mortgages:** the `Jurisdiction` protocol and country rules in
+  `jurisdictions/`, and mortgage and house-budget calculations.
+- **Results:** the typed result, month-by-month summaries, and per-path comparisons.
+- **Economic models:** the saved-fit format and the models that fit and validate economic
+  drivers.
 
-The app modules under `app/` are `main.py` (entry point), `layout.py` (shell), `state.py`
-(session state), `adapter.py` (engine access), `run.py` (run controls), `edits.py`, `outputs.py`,
-`storage.py` and `save_dialog.py` (saved sets and exports), `style.py`, `inputs/` (editing), and
-`results/` (comparison views).
+`app/` holds the app shell and session state, engine access and run controls, saved sets and
+exports, the `inputs/` editors, and the `results/` views.
 
 ## Design rules
 
@@ -82,7 +76,6 @@ The app modules under `app/` are `main.py` (entry point), `layout.py` (shell), `
 - Request every random draw from `DrawSource` with a stable source name.
 - Keep saved fits readable without the `calibration` extra.
 - Build only the rules the current scenarios need.
-- Treat external tracking ledgers as read-only snapshots kept outside the simulator.
 
 ## Modeling
 
