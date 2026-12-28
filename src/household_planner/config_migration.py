@@ -80,28 +80,33 @@ def _move_country(config: EventHousehold, where: str) -> EventHousehold:
     """Replace the `country` events with the household's country."""
     countries: list[str] = []
     rewritten: list[dict[str, EventConfig[Any]]] = []
-    for scenario in resolve_scenarios(config, where):
+    resolved = resolve_scenarios(config, where)
+    for scenario in resolved:
         country, events = _scenario_without_country(scenario, where)
         countries.append(country)
         rewritten.append({event.id: event for event in events})
 
     shared_ids = {event.id for event in config.shared_events if event.type == _COUNTRY}
     shared = [event for event in config.shared_events if event.type != _COUNTRY]
+    kept_ids = {event.id for event in shared}
     scenarios = []
     for scenario, country, events in zip(config.scenarios, countries, rewritten, strict=True):
         own = [events[event.id] for event in scenario.events if event.type != _COUNTRY]
         overrides = scenario.overrides
         if country != countries[0]:
             overrides += (Override(_COUNTRY, country),)
+        removed = [i for i in scenario.remove_events if i not in shared_ids]
+        # A country event that replaced another shared event still leaves that event out.
+        removed += [e.id for e in scenario.events if e.type == _COUNTRY and e.id in kept_ids]
         scenarios.append(
             replace(
                 scenario,
                 events=tuple(own),
-                remove_events=tuple(i for i in scenario.remove_events if i not in shared_ids),
+                remove_events=tuple(removed),
                 overrides=overrides,
             )
         )
-    shared_events, scenarios = _settle_shared(shared, scenarios, rewritten)
+    shared_events, scenarios = _settle_shared(config, shared, scenarios, rewritten, resolved, where)
     return replace(
         config,
         household=replace(config.household, country=countries[0]),
@@ -111,9 +116,12 @@ def _move_country(config: EventHousehold, where: str) -> EventHousehold:
 
 
 def _settle_shared(
+    config: EventHousehold,
     shared: list[EventConfig[Any]],
     scenarios: list[EventScenario],
     rewritten: list[dict[str, EventConfig[Any]]],
+    resolved: tuple[ResolvedScenario, ...],
+    where: str,
 ) -> tuple[tuple[EventConfig[Any], ...], list[EventScenario]]:
     """Store each shared event's rewritten timing, copying it into scenarios that differ."""
     settled = []
@@ -124,13 +132,73 @@ def _settle_shared(
             for i, scenario in enumerate(scenarios)
             if event.id in rewritten[i] and event.id not in {e.id for e in scenario.events}
         ]
-        kept = rewritten[users[0]][event.id] if users else event
+        if users:
+            kept = rewritten[users[0]][event.id]
+        else:
+            kept = _unused_shared(config, event, resolved, where)
         settled.append(kept)
         for i in users:
             version = rewritten[i][event.id]
             if version != kept:
                 scenarios[i] = replace(scenarios[i], events=(*scenarios[i].events, version))
     return tuple(settled), scenarios
+
+
+def _unused_shared(
+    config: EventHousehold,
+    event: EventConfig[Any],
+    resolved: tuple[ResolvedScenario, ...],
+    where: str,
+) -> EventConfig[Any]:
+    """Rewrite a shared event that no scenario inherits, so restoring it still works."""
+    targets: set[str] = set()
+
+    def collect(reference: TimingReference, key: str) -> TimingReference:
+        targets.add(reference.event)
+        return reference
+
+    _fix_references(event, collect)
+    contexts = [("shared_events", config.shared_events)]
+    contexts += [(s.name, (*(e for e in s.events if e.id != event.id), event)) for s in resolved]
+    failure: ConfigError | None = None
+    for name, events in contexts:
+        removed = [e.id for e in events if e.type == _COUNTRY and e.id in targets]
+        if not removed:
+            continue
+        try:
+            timing = _resolve(events, config.simulation_months, name)
+            fixed = event
+            for country_id in removed:
+                fixed = _fix_references(fixed, _fixer(timing, country_id, event.id))
+        except TimingError as error:
+            failure = failure or _located(error, where, name)
+            continue
+        event = fixed
+        targets.difference_update(removed)
+    leftover = {
+        e.id for _, events in contexts for e in events if e.type == _COUNTRY and e.id in targets
+    }
+    if leftover and failure is not None:
+        raise failure
+    return event
+
+
+def _resolve(events: tuple[EventConfig[Any], ...], horizon: int, name: str) -> ResolvedEvents:
+    """Resolve the timing of earlier events."""
+    return resolve_timing(
+        events,
+        horizon,
+        name,
+        lambda e: {} if e.type == _COUNTRY else REGISTRY.get(e.type).milestones(e),
+    )
+
+
+def _located(error: TimingError, where: str, name: str) -> ConfigError:
+    """Turn a timing error into a located config error."""
+    match = _TIMING_ERROR.match(str(error))
+    if match is None:
+        return error
+    return located_error(where, match["key"], match["problem"], name, match["event"])
 
 
 def _scenario_without_country(
@@ -164,12 +232,7 @@ def _scenario_without_country(
 
     horizon = scenario.simulation_months
     try:
-        timing = resolve_timing(
-            scenario.events,
-            horizon,
-            name,
-            lambda e: {} if e.type == _COUNTRY else REGISTRY.get(e.type).milestones(e),
-        )
+        timing = _resolve(scenario.events, horizon, name)
         resolved = next(done for done in timing.events if done.id == event.id)
         _check_coverage(resolved, horizon, where, name)
         kept = tuple(
@@ -178,10 +241,10 @@ def _scenario_without_country(
             if other.type != _COUNTRY
         )
     except TimingError as error:
-        match = _TIMING_ERROR.match(str(error))
-        if match is None:
+        located = _located(error, where, name)
+        if located is error:
             raise
-        raise located_error(where, match["key"], match["problem"], name, match["event"]) from error
+        raise located from error
     return key, kept
 
 

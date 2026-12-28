@@ -149,6 +149,36 @@ def test_shared_reference_that_differs_by_scenario_is_copied() -> None:
     assert ends == [120, 150, 120, 120]
 
 
+def test_country_event_replacing_a_shared_event_leaves_it_out() -> None:
+    """Check that a shared event replaced by a country event stays out of that scenario."""
+    raw = _earlier()
+    scenario = raw["scenarios"][1]
+    scenario["remove_events"] = ["country"]
+    scenario["events"].append(_country("partner_job"))
+
+    migrated = migrate_household(raw)
+    first, second, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    assert migrated["scenarios"][1]["remove_events"] == ["partner_job"]
+    assert "partner_job" in {event.id for event in first.events}
+    assert "partner_job" not in {event.id for event in second.events}
+
+
+def test_unused_shared_event_keeps_its_resolved_month() -> None:
+    """Check that a shared event no scenario uses can be restored after conversion."""
+    raw = _earlier()
+    _shared(raw, "holiday")["timing"]["start"] = _ref("start", 2)
+    for scenario in raw["scenarios"]:
+        scenario["remove_events"] = ["holiday"]
+
+    migrated = migrate_household(raw)
+    migrated["scenarios"][0]["remove_events"] = []
+    restored, *_ = resolve_scenarios(event_household_from_mapping(migrated, SCHEMA))
+
+    holiday = next(event for event in restored.view(120).events if event.id == "holiday")
+    assert holiday.timing.start == 2
+
+
 @pytest.mark.parametrize(
     ("events", "event_id", "key"),
     [
