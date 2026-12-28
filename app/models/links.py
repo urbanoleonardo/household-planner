@@ -7,8 +7,10 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from app.edits import Path, value_at
+from app.inputs import growth
 from app.inputs.fields import MODELED_FIELDS, field_def
 from app.inputs.household import FORMS, EditableForm
+from app.models import catalog
 from app.models.driver import InputLink
 from app.style import text
 from household_planner.config import ConfigSet, EstateChargeSettings, GrowthSetting
@@ -29,7 +31,10 @@ _FOCUS = """
     }
     for (let d = field.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
     field.scrollIntoView({block: 'center'});
-    field.querySelector('.hp-model-link')?.focus({preventScroll: true});
+    const link = field.querySelector('.hp-model-link:not(.hidden)')
+      || field.nextElementSibling?.querySelector('.hp-driver-link')
+      || field.querySelector('input');
+    link?.focus({preventScroll: true});
   };
   setTimeout(focus, 150);
 })()
@@ -69,11 +74,30 @@ def _label(form: EditableForm, path: Path) -> str:
     return f"{name}: {label}" if isinstance(name, str) else label
 
 
+def register_pages() -> None:
+    """Let growth settings open the driver pages of the Models area."""
+    for tab in catalog.TABS:
+        for driver in tab.drivers:
+            growth.DRIVER_PAGES.setdefault(driver.id, partial(_open_page, driver.id))
+
+
+def _open_page(driver: str, shell: Shell) -> None:
+    shell.models.open_driver(driver)
+
+
+def _own_link(owner: Any, name: str) -> bool:
+    """Return whether a growth setting that is on shows its own link for this input."""
+    setting = MODELED_FIELDS.get((type(owner), name), ("", "", ""))[1]
+    return bool(setting) and getattr(owner, setting) is not None
+
+
 def add_links(shell: Shell) -> None:
     """Add or update How this is modeled on each drawn input that follows a driver."""
     for form in forms(shell):
         for path, control in form._controls.items():
             driver = _driver(form, path)
+            if driver and _own_link(value_at(form.value, path[:-1]), str(path[-1])):
+                driver = ""
             link = next((e for e in control.element if "hp-model-link" in e.classes), None)
             if link is None:
                 if not driver:

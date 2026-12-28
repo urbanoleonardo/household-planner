@@ -9,7 +9,7 @@ from nicegui import ui
 from app import inputs, results
 from app.adapter import run_scenarios
 from app.models import ModelsArea
-from app.models.links import add_links
+from app.models.links import add_links, register_pages
 from app.models.style import CSS as MODELS_CSS
 from app.results.charts import CSS as CHARTS_CSS
 from app.run import RunControls
@@ -27,6 +27,7 @@ class Shell:
 
     def __init__(self, state: AppState) -> None:
         self.state = state
+        register_pages()
         ui.colors(primary=ACCENT)
         ui.add_css(CSS + CHARTS_CSS + MODELS_CSS)
         self._run_buttons: list[ui.element] = []

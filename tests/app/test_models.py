@@ -460,3 +460,21 @@ def test_older_load_is_ignored(config: ConfigSet, folder: Path) -> None:
         assert area.pages is pages
 
     _visit(config, check, folder)
+
+
+def test_growth_setting_shows_one_link(config: ConfigSet, folder: Path) -> None:
+    """Check that a growth setting that is on opens the driver page with its own link."""
+    household = config.household.household
+    spending = replace(household.spending, living_growth=GrowthSetting("linked", 0.0))
+    changed = replace(
+        config, household=replace(config.household, household=replace(household, spending=spending))
+    )
+
+    async def check(user: User, shell: Shell) -> None:
+        shell.select(None)
+        await user.should_not_see(marker="model:spending.living_monthly_gbp")
+        user.find(marker="modeled:spending.living_growth").click()
+        assert shell.root.props["data-pane"] == "models"
+        assert shell.models.tab == "inflation" and shell.models.chosen["inflation"] == "cpi"
+
+    _visit(changed, check, folder)

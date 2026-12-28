@@ -14,6 +14,7 @@ from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
+from app import layout
 from app.adapter import load_inputs
 from app.inputs import growth
 from app.inputs.fields import FLAT_WITH_GROWTH
@@ -262,6 +263,8 @@ def test_driver_link_appears_once_the_page_exists(monkeypatch: pytest.MonkeyPatc
         _click(user, f"modeled:{LIVING}")
         assert opened == [shell]
 
+    monkeypatch.setattr(layout, "register_pages", lambda: None)
+    monkeypatch.delitem(growth.DRIVER_PAGES, "cpi", raising=False)
     _visit(state, missing)
     monkeypatch.setitem(growth.DRIVER_PAGES, "cpi", opened.append)
     _visit(state, present)
