@@ -155,12 +155,30 @@ The share of simulated years at the 0% floor is 17.02% for Bank Rate, 3.17% for 
 13.85% for savings, and 4.09% for the LTV premium. Bank Rate was at or below 0.50% in 38% of
 months since 1997.
 
+## In the engine
+
+`run_10y_sim` runs this process when `fits` holds the `bank_rate`, `mortgage_spread`,
+`ltv_premium`, and `savings_spread` fits. Without them it keeps the fixed assumptions.
+
+- Each path takes one set of fitted parameters for each fit and starts from the latest observed
+  value.
+- New rates are drawn at the start of each simulation year and held for its months. Fitted
+  rates use the 0% floor in place of the fixed assumptions' mortgage rate bounds and cash ISA
+  floor.
+- Bank Rate responds to that year's simulated CPI. Without inflation fits, this is the CPI drawn
+  from the fixed assumptions in the year's first month.
+- Each remortgage takes that year's mortgage rate for the loan's LTV. A 0% rate repays the loan
+  in equal amounts.
+- Accounts that grow at the cash ISA rate earn the savings rate. Today this is the LTV pot.
+- `Macro.interest_rates` holds this year's Bank Rate, 75% LTV mortgage rate, and savings rate.
+  Bond returns do not use these rates yet.
+
 ## Expected effect
 
-Once the engine uses these fits, rates move from year to year and stay tied to their previous
-level. Starting from November 2026, the 75% LTV mortgage rate ten years ahead has a p10 to p90
-range of 1.21% to 7.60% around a median of 4.16%, and the savings rate 0.00% to 3.07% around
-1.29%. The engine does not use these fits yet, so current results are unchanged.
+With these fits, rates move from year to year and stay tied to their previous level. Starting
+from November 2026, the 75% LTV mortgage rate ten years ahead has a p10 to p90 range of 1.21% to
+7.60% around a median of 4.16%, and the savings rate 0.00% to 3.07% around 1.29%. Runs without
+saved fits are unchanged.
 
 ## Limits
 

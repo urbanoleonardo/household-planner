@@ -7,10 +7,10 @@ ones take it over.
 ## Separation of concerns
 
 - **General simulation core:** `engine.py` runs the monthly loop. `draws.py`, `macro.py`,
-  `spending.py`, `ledger.py`, `settlement.py`, and `result.py` hold the shared simulation parts,
-  and `tax_and_mortgage.py`, `inflation.py`, and `calibration_pymc.py` hold supporting logic. The
-  core reads household values from config, calls country rules through the `Jurisdiction`
-  protocol, and applies the scenario's life events.
+  `rates.py`, `spending.py`, `ledger.py`, `settlement.py`, and `result.py` hold the shared
+  simulation parts, and `tax_and_mortgage.py`, `inflation.py`, and `calibration_pymc.py` hold
+  supporting logic. The core reads household values from config, calls country rules through the
+  `Jurisdiction` protocol, and applies the scenario's life events.
 - **Jurisdiction rules:** `jurisdictions/` holds country-specific tax, pension, and property-tax
   rules.
 - **Life-event primitives:** `events/` holds reusable kinds of life event. A new kind of event
@@ -57,13 +57,25 @@ The single source of random draws for a run. Each draw is requested with a sourc
 
 CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. With saved
 inflation fits, `InflationProcess` runs the yearly CPI and RPI processes described in
-`docs/modeling/inflation.md`. Later fitted processes join `FITTED_PROCESSES`.
+`docs/modeling/inflation.md`. Later fitted processes join `FITTED_PROCESSES`. `Macro.inflation`
+also advances the fitted interest rates.
 
 - **Owner:** C1 General engine core, then C9 Market and inflation dynamics and C5 Calibration.
 - **Inputs:** market assumptions and the draw source. Optionally, saved fits and the simulation
   calendar.
 - **Outputs:** monthly inflation and returns for each path, with monthly and trailing 12-month
-  RPI when inflation fits are given.
+  RPI when inflation fits are given, and `Macro.interest_rates` when interest rate fits are
+  given.
+
+### `src/household_planner/rates.py`
+
+Yearly Bank Rate, mortgage rates, and savings rate from saved fits, as described in
+`docs/modeling/interest-rates.md`. `InterestRatesProcess` is registered in
+`macro.FITTED_PROCESSES` and reuses the formulas in `interest_rates_model.py`.
+
+- **Owner:** C9 Market and inflation dynamics.
+- **Inputs:** the four interest rate fits, the draw source, and each month's simulated CPI.
+- **Outputs:** Bank Rate, the mortgage rate for a loan's LTV, and the savings rate for each path.
 
 ### `src/household_planner/spending.py`
 
@@ -103,12 +115,14 @@ percentage.
 
 ### `src/household_planner/tax_and_mortgage.py`
 
-Mortgage payment, LTV spreads, and house budget.
+Mortgage payment, the loan a payment repays, LTV spreads, and house budget. Payments and loans
+handle a 0% rate.
 
 - **Owner:** B2 Domain modules, then C4 Mortgage and housing.
 - **Inputs:** loan principal, rate, and remaining term; LTV; maximum loan, available deposit,
   fees, and a `Jurisdiction`.
-- **Outputs:** monthly mortgage payment, rate spread for an LTV, and maximum house price.
+- **Outputs:** monthly mortgage payment, loan for a payment, rate spread for an LTV, and maximum
+  house price.
 
 ### `src/household_planner/inflation.py`
 
