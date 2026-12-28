@@ -1,28 +1,107 @@
-[![Project Status: WIP – Initial development is in progress, but there has not yet been a stable, usable release suitable for the public.](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
-
-
 # Household Planner
 
+[![Project Status: WIP – Initial development is in progress, but there has not yet been a stable, usable release suitable for the public.](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
+
 Household Planner is a general household wealth simulator for running and comparing scenarios
-built from life events. A scenario starts from a household's income, spending, assets, and debts
-and adds a series of life events, such as a new job or a house move. Each kind of event is
-reusable and has its own config. The simulator shows the range of outcomes that could follow.
+built from life events. A scenario is a starting household plus a series of life events, such as
+a new job, childcare, or a house move. Each kind of event is reusable and has its own config.
+The simulator runs thousands of possible futures and shows the range of outcomes that could
+follow.
+
+The local web app lets you edit a household and its scenarios, compare their results month by
+month, and inspect the economic models behind them. The current examples cover a UK household
+and its UK taxes.
+
+<p>
+  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. The left panel lists four example scenarios and their life events. The right side compares the scenarios' wealth ranges and shows total wealth month by month.">
+  <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Results view compares the wealth ranges of the example scenarios, with Inputs, Results, Models, and Run buttons along the bottom.">
+</p>
+
+*The app on desktop and mobile, using the synthetic example household.*
+
+> Household Planner is an experimental simulation tool. Its results are not financial advice.
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/). From the repository root, install the package and its
-development tools:
+You need [uv](https://docs.astral.sh/uv/). Clone the repository and, from its root, install the
+package with the app and development tools:
 
 ```bash
-uv sync --extra dev
+uv sync --locked --extra dev --extra app
 ```
 
-## Run the checks
+The `app` extra provides the web app, and the `dev` extra provides the test and lint tools. Add
+`--extra calibration` for the optional PyMC and ArviZ fitting code. Run everything from a
+checkout, because the app, example configs, and data live in the repository.
+
+## Run the app
+
+Start the app with the synthetic example household:
 
 ```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run pytest
+uv run --extra app python -m app.main
+```
+
+It opens at `http://127.0.0.1:8080`. Choose **Run simulation**, or **Run** on mobile, to see the
+results. The **Models** area shows how the economic models work.
+
+To use your own household, pass the folder that holds your config files:
+
+```bash
+uv run --extra app python -m app.main ~/household-planner-data
+```
+
+[Private data](#private-data) explains how to set up that folder. Add `--port` to change the
+port or `--no-browser` to start without opening a browser.
+
+## Run from Python
+
+From the repository root, run this with `uv run python`:
+
+```python
+from household_planner.config import load_market_priors
+from household_planner.engine import run_10y_sim
+from household_planner.events.scenario import load_scenarios
+
+market = load_market_priors("configs/example_market.yaml")
+
+for scenario in load_scenarios("configs/example_household.yaml"):
+    result = run_10y_sim(scenario, market, n_paths=10_000)
+    print(scenario.name, result.y10_p10, result.y10_p50, result.y10_p90)
+```
+
+This prints each scenario's 10th, 50th, and 90th percentile wealth at the end of the simulation,
+in today's money. Without `n_paths`, the engine simulates 50,000 futures.
+
+## Fit economic models
+
+Without saved fits, the simulator uses the fixed market assumptions in the market config. To
+fit models to historical data, save them in a `fits/` folder inside your config folder:
+
+```bash
+uv run python -m household_planner.inflation_model ~/household-planner-data/fits
+uv run python -m household_planner.house_prices_model ~/household-planner-data/fits
+uv run python -m household_planner.interest_rates_model ~/household-planner-data/fits
+uv run python -m household_planner.investment_model \
+  ~/household-planner-data/fits ~/household-planner-data/investment-data --download
+```
+
+Each command fits and validates its models and saves one JSON file per driver. The investment
+models download data whose terms restrict redistribution, so that data stays in a folder outside
+the repository. [Data sources](data/README.md) lists every series and its terms, and the
+[modeling notes](docs/modeling/) describe each model and its options.
+
+The app uses the fits in that folder when you start it with the config folder. In Python, read
+them after the example above and pass them to the engine:
+
+```python
+from pathlib import Path
+
+from household_planner.fits import read_fit
+
+folder = Path("~/household-planner-data/fits").expanduser()
+fits = {fit.driver: fit for fit in map(read_fit, folder.glob("*.json"))}
+result = run_10y_sim(scenario, market, n_paths=10_000, fits=fits)
 ```
 
 ## Private data
@@ -34,31 +113,76 @@ repository:
 2. Copy `configs/example_household.yaml` and `configs/example_market.yaml` into that folder as
    `household.yaml` and `market.yaml`, and replace the example values with your own, keeping the
    same format.
-3. Load the folder with `load_config_set`, resolve its scenarios, and run each one:
+3. Start the app with that folder:
 
-```python
-from household_planner.config import EventSchema, load_config_set
-from household_planner.engine import run_10y_sim
-from household_planner.events import REGISTRY
-from household_planner.events.base import EventConfig, Timing
-from household_planner.events.scenario import resolve_scenarios
-
-schema = EventSchema(EventConfig, Timing, REGISTRY.config_types())
-config = load_config_set(schema, "~/household-planner-data")
-
-for scenario in resolve_scenarios(config.household):
-    result = run_10y_sim(scenario, config.market)
-    print(result.name, result.y10_p50)
+```bash
+uv run --extra app python -m app.main ~/household-planner-data
 ```
 
-Without a folder, `load_config_set(schema)` reads the examples in `configs/`. The folder may also
-keep the `example_` file names. Never commit personal data.
+In Python, pass the two files to `load_scenarios` and `load_market_priors`:
+
+```python
+market = load_market_priors("~/household-planner-data/market.yaml")
+scenarios = load_scenarios("~/household-planner-data/household.yaml")
+```
+
+The folder may also keep the `example_` file names. Never commit personal data.
 
 To use fitted economic models in the app, put their saved fits in a `fits/` folder inside that
 config folder, one JSON file per driver. The app's runs use the fits the engine supports, and
 the Models area shows every saved fit there.
 
+## Architecture
+
+Fitting economic models and simulating households are separate stages. The `*_model.py` modules
+fit economic drivers to historical data and save each fit as a JSON file of parameter draws.
+`engine.py` then runs a vectorized NumPy Monte Carlo simulation with a deterministic seed, using
+those saved fits or the fixed market assumptions. Each month it advances the market, applies
+life events, and settles the household's balances. The web app in `app/` runs this engine
+locally.
+
+## Limits
+
+- Only UK tax, National Insurance, pension, and stamp duty rules are implemented. Stamp duty
+  omits the 12% band above £1.5m, and the pension annual allowance is applied month by month.
+- Total wealth is accessible savings plus pensions. It leaves out the home and children's
+  savings.
+- When spending exceeds income and cash runs out, cash stays at zero and savings are not drawn
+  down.
+- Every household needs a mortgage. The mortgage payment continues after the balance reaches
+  zero, and next-home budgets combine a loan in future pounds with a deposit in today's money.
+- The estate charge is off by default and is available only from Python. Pension access and
+  state pension ages are not used yet.
+- Each [modeling note](docs/modeling/) lists the limits of its own model.
+
+## Run the checks
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+```
+
+App tests are skipped without the `app` extra, and the PyMC tests are skipped without the
+`calibration` extra.
+
+## How it's built
+
+Household Planner is developed with AI coding agents. Changes land as small pull requests that
+each cover one concern, and dependent changes are stacked so each one can be reviewed on its
+own. Separate review agents check each pull request before it merges.
+
 ## Documentation
 
-- [Module map](docs/modules.md): module boundaries, owners, inputs, and outputs.
-- [AGENTS.md](AGENTS.md): architecture and contribution conventions.
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, checks, and the pull request process.
+- [AGENTS.md](AGENTS.md): architecture and coding conventions.
+- [Modeling notes](docs/modeling/): the rules, sources, and limits of the modeling assumptions.
+- [Data sources](data/README.md): historical series, their provenance, and their licences.
+- [Module map](docs/modules.md): module boundaries, inputs, and outputs.
+- [SECURITY.md](SECURITY.md): how to report a security problem.
+
+## Licence
+
+The historical series in `data/` are licensed under the
+[Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+See [Data sources](data/README.md) for their attribution. The code does not have a licence yet.
