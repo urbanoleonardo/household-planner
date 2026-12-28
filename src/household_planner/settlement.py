@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from household_planner.config import EmergencyFundConfig
@@ -16,6 +18,9 @@ from household_planner.ledger import (
     entries_total,
 )
 from household_planner.macro import Macro
+
+if TYPE_CHECKING:
+    from household_planner.trace import Tracer
 
 
 def _check_ledger(state: HouseholdState, ledger: Ledger) -> None:
@@ -66,6 +71,7 @@ def settle(
     emergency: EmergencyFundConfig,
     macro: Macro,
     cash_isa_rate: float | np.ndarray,
+    trace: Tracer | None = None,
 ) -> None:
     """Apply one month's ledger to the household's balances.
 
@@ -80,6 +86,7 @@ def settle(
         emergency: Emergency fund targets and the cash stress threshold.
         macro: Source of this month's ISA and pension returns.
         cash_isa_rate: Monthly cash ISA rate, one value or one per path.
+        trace: Optional recorder of the month's growth, surplus, floors, and caps.
 
     Raises:
         ValueError: If the ledger names an unknown member or account.
@@ -97,7 +104,10 @@ def settle(
     cash = state.cash
     to_cash = np.minimum(np.maximum(surplus - saved, 0.0), np.maximum(0.0, emergency_cap - cash))
     to_isa = np.maximum(surplus - saved - to_cash, 0.0)
-    state.cash = np.maximum(0.0, cash + to_cash + np.minimum(surplus - saved, 0.0))
+    unfloored = cash + to_cash + np.minimum(surplus - saved, 0.0)
+    state.cash = np.maximum(0.0, unfloored)
+    if trace is not None:
+        trace.cash(to_isa, unfloored)
 
     r_isa = macro.isa_return()
     r_pen = macro.pension_return()
@@ -118,6 +128,8 @@ def settle(
             balance = np.maximum(0.0, account.balance * (1.0 + r_isa) + added)
         if account.cap is not None:
             balance = np.minimum(account.cap, balance)
+        if trace is not None:
+            trace.account(name, account, account.balance, added, r_isa, cash_isa_rate)
         account.balance = balance
 
     investments = getattr(macro, "investments", None)
@@ -125,5 +137,7 @@ def settle(
         added = channel_total(ledger.pension_contribution, member)
         growth = r_pen if investments is None else investments.pension_return(member)
         state.pensions[member] = np.maximum(0.0, pension * (1.0 + growth) + added)
+        if trace is not None:
+            trace.pension(member, pension, growth, added)
 
     state.cash_stress |= state.cash < emergency.cash_stress_threshold_gbp
