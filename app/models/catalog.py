@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 
-from app.models.driver import Driver, DriverTab, Range
+from app.fits import driver_label, registered_drivers
+from app.inputs.fields import readable
+from app.models.driver import (
+    Driver,
+    DriverTab,
+    Fitted,
+    FuturesRequest,
+    FuturesSource,
+    Parameter,
+    Range,
+    number,
+)
 from app.models.inflation import INFLATION
 from household_planner.config import ConfigSet
+from household_planner.fits import SavedFit
 from household_planner.macro import cash_isa_monthly_rate
 
 TABS: tuple[DriverTab, ...] = (INFLATION,)
@@ -60,11 +73,65 @@ PLANNED: tuple[Driver, ...] = (
 """Drivers whose Models tab arrives in a later phase."""
 
 
-def drivers() -> tuple[Driver, ...]:
+OTHER = "other"
+NOT_RUN = (
+    "The engine does not run this saved fit yet, so the simulation still uses its fixed assumption."
+)
+
+
+def _other_driver(driver_id: str) -> Driver:
+    planned = next((d for d in PLANNED if d.id == driver_id), None)
+    plain = "A saved fit for this driver is available. Its Models page is still to come."
+    if planned is not None:
+        return replace(planned, plain=plain)
+    name = driver_label(driver_id)
+    return Driver(driver_id, name, name, name.lower(), "", plain, lambda c: None)
+
+
+def _other_page(fit: SavedFit) -> Fitted:
+    parameters = tuple(
+        Parameter.of(readable(name), values, number)
+        for name, values in fit.draws.items()
+        if values.ndim == 1
+    )
+    note = "" if fit.driver in registered_drivers() else NOT_RUN
+    return Fitted(
+        fit.data, fit.evidence_strength, fit.validation, parameters, None, None, "readings", note
+    )
+
+
+def _claimed() -> set[str]:
+    return {name for tab in TABS for name in (*tab.fits, *(d.id for d in tab.drivers))}
+
+
+def tabs(fits: Mapping[str, SavedFit] | None = None) -> tuple[DriverTab, ...]:
+    """Return the driver tabs, with one more for saved fits no tab shows."""
+    claimed = _claimed()
+    extra = tuple(_other_driver(name) for name in fits or {} if name not in claimed)
+    if not extra:
+        return TABS
+    return (*TABS, DriverTab(OTHER, "Other saved fits", extra))
+
+
+def read_pages(request: FuturesRequest, futures: FuturesSource) -> dict[str, Fitted]:
+    """Build the contents of every driver page that has saved fits."""
+    pages: dict[str, Fitted] = {}
+    for tab in TABS:
+        pages.update(tab.read(request, futures))
+    claimed = _claimed()
+    for name, fit in request.fits.items():
+        if name not in claimed:
+            pages[name] = _other_page(fit)
+    return pages
+
+
+def drivers(shown: tuple[DriverTab, ...] = TABS) -> tuple[Driver, ...]:
     """Return every driver on the Overview."""
-    return (*(driver for tab in TABS for driver in tab.drivers), *PLANNED)
+    listed = tuple(driver for tab in shown for driver in tab.drivers)
+    ids = {driver.id for driver in listed}
+    return (*listed, *(driver for driver in PLANNED if driver.id not in ids))
 
 
-def tab_of(driver_id: str) -> DriverTab | None:
+def tab_of(driver_id: str, shown: tuple[DriverTab, ...] = TABS) -> DriverTab | None:
     """Return the tab holding a driver's page, if there is one."""
-    return next((tab for tab in TABS if any(d.id == driver_id for d in tab.drivers)), None)
+    return next((tab for tab in shown if any(d.id == driver_id for d in tab.drivers)), None)

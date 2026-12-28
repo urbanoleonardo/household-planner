@@ -10,10 +10,12 @@ import pytest
 pytest.importorskip("nicegui")
 
 from app import adapter
+from app.fits import FITS_FOLDER, load_fits
 from app.models import catalog
 from app.models.driver import Futures, FuturesRequest, rate
 from app.models.inflation import EngineFutures, read_inflation
-from household_planner.calendar import CalendarMonth, SimulationPeriod
+from app.models.saved import example_fits, shown_fits
+from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod
 from household_planner.config import ConfigSet
 from household_planner.fits import DataSource, FitError, SavedFit, write_fit
 from household_planner.inflation_model import Series
@@ -43,7 +45,7 @@ def _source(name: str) -> DataSource:
 
 
 def _fits() -> dict[str, SavedFit]:
-    fits = adapter.load_fits(adapter.EXAMPLE_FITS)
+    fits = example_fits(PERIOD.start)
     cpi = replace(fits[CPI], data=(_source("A"),))
     pre = replace(fits[PRE], data=(_source("B"), _source("A")), evidence_strength="limited")
     post = replace(fits[POST], data=(_source("C"), _source("A")))
@@ -52,17 +54,28 @@ def _fits() -> dict[str, SavedFit]:
 
 def _save(folder: Path) -> None:
     for name, fit in _fits().items():
-        write_fit(fit, folder / f"{name}.json")
+        write_fit(fit, folder / FITS_FOLDER / f"{name}.json")
 
 
-def test_load_fits(tmp_path: Path) -> None:
-    """Check reading a folder of saved fits."""
-    assert adapter.load_fits(tmp_path / "missing") == {}
+def test_shown_fits_include_unsupported_drivers(tmp_path: Path) -> None:
+    """Check that the Models area shows fits the engine does not run yet."""
+    calendar = Calendar(PERIOD.start)
+    assert shown_fits(load_fits(tmp_path, calendar)) == {}
     _save(tmp_path)
-    assert set(adapter.load_fits(tmp_path)) == {CPI, PRE, POST}
-    write_fit(_fits()[CPI], tmp_path / "copy.json")
-    with pytest.raises(FitError, match="second saved fit"):
-        adapter.load_fits(tmp_path)
+    other = replace(_fits()[CPI], driver="equity", model="other")
+    write_fit(other, tmp_path / FITS_FOLDER / "equity.json")
+    fits = shown_fits(load_fits(tmp_path, calendar))
+    assert set(fits) == {CPI, PRE, POST, "equity"}
+
+    tabs = catalog.tabs(fits)
+    assert catalog.tab_of("equity", tabs) is tabs[-1]
+    assert [d.id for d in catalog.drivers(tabs)].count("equity") == 1
+    pages = catalog.read_pages(FuturesRequest(fits, PERIOD, 10, 1), EngineFutures())
+    assert pages["equity"].note == catalog.NOT_RUN and pages["equity"].futures is None
+
+    (tmp_path / FITS_FOLDER / "broken.json").write_text("{", encoding="utf-8")
+    with pytest.raises(FitError, match="broken.json"):
+        shown_fits(load_fits(tmp_path, calendar))
 
 
 def test_inflation_pages_read_saved_fits() -> None:
@@ -99,7 +112,7 @@ def test_missing_or_incomplete_fits() -> None:
 
 def test_example_fits_run_in_the_engine() -> None:
     """Check that the synthetic example fits fill both inflation pages."""
-    fits = adapter.load_fits(adapter.EXAMPLE_FITS)
+    fits = example_fits(PERIOD.start)
     pages = read_inflation(FuturesRequest(fits, PERIOD, 20, 1), EngineFutures(), {})
     for page in pages.values():
         assert page.history is not None and page.futures is not None

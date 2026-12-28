@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import yaml
 
-from app.adapter import EXAMPLE_FITS
+from app.fits import FITS_FOLDER
 from app.models.driver import (
     Driver,
     DriverTab,
@@ -44,6 +45,8 @@ from household_planner.macro import (
     build_processes,
 )
 
+EXAMPLE_FOLDER = Path(__file__).parent / "example"
+"""A folder whose `fits` hold synthetic example fits that the engine accepts."""
 _FITTED_PATHS = 2_000
 _FITTED_YEARS = 10
 
@@ -104,16 +107,15 @@ RPI_DRIVER = Driver(
 )
 
 
-NOTE = (
-    "These futures come from the engine's inflation process. The planner's simulation still "
-    "uses its fixed market assumptions."
-)
+NOTE = "The planner's simulation uses this same inflation process, seed, and number of futures."
+EXAMPLE_NOTE = "These are synthetic example futures. The planner's simulation does not use them."
 
 
 class EngineFutures:
     """Simulated inflation futures from the engine's inflation process."""
 
-    def __init__(self) -> None:
+    def __init__(self, note: str = NOTE) -> None:
+        self.note = note
         self._last: tuple[FuturesRequest, dict[str, Futures]] | None = None
 
     def __call__(self, driver: str, request: FuturesRequest) -> Futures | None:
@@ -144,7 +146,9 @@ class EngineFutures:
         cpi_average = np.expm1(cpi_log / years)
         rpi_average = np.expm1(rpi_log / years)
         return {
-            name: Futures(months, bands(np.array(paths)), summarize(average), request.n_paths, NOTE)
+            name: Futures(
+                months, bands(np.array(paths)), summarize(average), request.n_paths, self.note
+            )
             for name, paths, average in (("cpi", cpi, cpi_average), ("rpi", rpi, rpi_average))
         }
 
@@ -164,7 +168,9 @@ def _example_history(source: DataSource) -> np.ndarray | None:
     """Return the synthetic history stored with the example fits."""
     if source.version != "synthetic-1":
         return None
-    stored = yaml.safe_load((EXAMPLE_FITS / "history.yaml").read_text(encoding="utf-8"))
+    stored = yaml.safe_load(
+        (EXAMPLE_FOLDER / FITS_FOLDER / "history.yaml").read_text(encoding="utf-8")
+    )
     rates = stored.get(source.source)
     return np.asarray(rates, dtype=float) if rates and len(rates) == source.observations else None
 
@@ -252,4 +258,6 @@ def read_inflation(
     }
 
 
-INFLATION = DriverTab("inflation", "Inflation", (CPI_DRIVER, RPI_DRIVER), read_inflation)
+INFLATION = DriverTab(
+    "inflation", "Inflation", (CPI_DRIVER, RPI_DRIVER), read_inflation, InflationProcess.drivers
+)

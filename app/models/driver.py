@@ -144,6 +144,7 @@ class Fitted:
     history: History | None
     futures: Futures | None
     observations: str = "yearly readings"
+    note: str = ""
 
     @property
     def status(self) -> str:
@@ -161,6 +162,7 @@ class DriverTab:
         label: Tab label.
         drivers: The drivers on the tab.
         read: Builds the fitted contents of each driver that has saved fits.
+        fits: Ids of the saved fits the tab reads.
     """
 
     id: str
@@ -169,6 +171,7 @@ class DriverTab:
     read: Callable[[FuturesRequest, FuturesSource], Mapping[str, Fitted]] = field(
         default=lambda request, futures: {}
     )
+    fits: tuple[str, ...] = ()
 
 
 def summarize(values: np.ndarray) -> Range:
