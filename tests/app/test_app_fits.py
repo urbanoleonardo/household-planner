@@ -17,7 +17,14 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app import adapter, main
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
-from app.fits import FITS_FOLDER, driver_label, fixed_drivers, load_fits, registered_drivers
+from app.fits import (
+    FITS_FOLDER,
+    driver_label,
+    fixed_drivers,
+    load_fits,
+    registered_drivers,
+    supports,
+)
 from app.layout import Shell
 from app.state import AppState
 from household_planner import macro
@@ -95,7 +102,8 @@ def test_runs_use_and_record_saved_fits(folder: Path) -> None:
     fits = _save(folder)
     loaded = load_fits(folder, CALENDAR)
     assert loaded.error is None
-    assert list(loaded.used) == list(macro.InflationProcess.drivers)
+    assert list(loaded.used) == [driver for driver in registered_drivers() if driver in fits]
+    assert set(loaded.used) == set(fits)
 
     config = load_inputs(folder)
     scenario = resolve_scenarios(config.household)[0]
@@ -126,7 +134,9 @@ def test_later_drivers_load_without_new_code(folder: Path, monkeypatch: pytest.M
     loaded = load_fits(folder, CALENDAR)
     assert "later_driver" in registered_drivers()
     assert list(loaded.used) == ["later_driver"] and not loaded.unsupported
-    assert fixed_drivers(loaded.used) == macro.InflationProcess.drivers
+    expected = tuple(driver for driver in registered_drivers() if driver not in loaded.used)
+    assert fixed_drivers(loaded.used) == expected
+    assert set(macro.InflationProcess.drivers) <= set(expected)
     assert driver_label("later_driver") == "Later driver"
 
     passed: list[Any] = []
@@ -140,6 +150,49 @@ def test_later_drivers_load_without_new_code(folder: Path, monkeypatch: pytest.M
     name = config.household.scenarios[0].name
     (run,) = run_scenarios(config, [name], n_paths=5, fits=loaded.used)
     assert list(passed[0]) == ["later_driver"] and list(run.fits) == ["later_driver"]
+
+
+class _FamilyProcess:
+    """A stand-in for a process that accepts a family of drivers by prefix."""
+
+    name = "family"
+    drivers = ("family.default",)
+    driver_prefix = "family."
+
+    def __init__(self, *_: Any) -> None:
+        pass
+
+
+def test_prefix_drivers_load_and_are_passed_on(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a driver in a process's `driver_prefix` family is loaded and passed on."""
+    _save(folder, "family.other")
+    assert list(load_fits(folder, CALENDAR).unsupported) == ["family.other"]
+
+    monkeypatch.setattr(macro, "FITTED_PROCESSES", (*macro.FITTED_PROCESSES, _FamilyProcess))
+    checked: list[list[str]] = []
+    with monkeypatch.context() as loading:
+        loading.setattr(macro, "build_processes", lambda fits, *_: checked.append(list(fits)))
+        loaded = load_fits(folder, CALENDAR)
+
+    assert loaded.error is None and not loaded.unsupported
+    assert list(loaded.used) == ["family.other"] and checked == [["family.other"]]
+    assert supports("family.other") and not supports("unrelated")
+    assert "family.default" in registered_drivers()
+    assert "family.default" not in fixed_drivers(loaded.used)
+
+    passed: list[Any] = []
+
+    def recording_run(*args: Any, **kwargs: Any) -> Any:
+        passed.append(kwargs.pop("fits"))
+        return run_10y_sim(*args, **kwargs)
+
+    monkeypatch.setattr(adapter, "run_10y_sim", recording_run)
+    config = load_inputs(folder)
+    name = config.household.scenarios[0].name
+    (run,) = run_scenarios(config, [name], n_paths=5, fits=loaded.used)
+    assert list(passed[0]) == ["family.other"] and list(run.fits) == ["family.other"]
 
 
 @pytest.mark.parametrize(
@@ -177,7 +230,10 @@ def test_app_runs_with_fits_and_names_them(folder: Path) -> None:
     async def check(user: User, shell: Shell) -> None:
         await user.should_see("Economic drivers for the next run")
         await user.should_see("Fitted models: CPI inflation")
-        await user.should_see("Fixed values: All other market assumptions.")
+        (line,) = user.find("Fixed values:").elements
+        assert "other market assumptions" in line.text.lower()
+        for driver in fixed_drivers(state.fits.used):
+            assert driver_label(driver) in line.text
         user.find("Run simulation").click()
         await user.should_see("Economic drivers used for these results", retries=100)
         assert all(set(run.fits) == set(macro.InflationProcess.drivers) for run in state.results)

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from app.outputs import month_label
 from household_planner import macro
@@ -32,11 +33,40 @@ def driver_label(driver: str) -> str:
     return words[:1].upper() + words[1:] or driver
 
 
-def registered_drivers() -> tuple[str, ...]:
-    """Return the drivers the engine can run from saved fits, in registry order."""
-    return tuple(
-        dict.fromkeys(driver for process in macro.FITTED_PROCESSES for driver in process.drivers)
+def _process_drivers(process: type[Any], drivers: Iterable[str]) -> tuple[str, ...]:
+    """Return the drivers a process takes from the given ones.
+
+    A process with an optional `driver_prefix` takes every driver that starts with it, and
+    falls back to its listed drivers when none does.
+    """
+    prefix = getattr(process, "driver_prefix", None)
+    if prefix is None:
+        return tuple(process.drivers)
+    return tuple(driver for driver in drivers if driver.startswith(prefix)) or tuple(
+        process.drivers
     )
+
+
+def registered_drivers(drivers: Iterable[str] = ()) -> tuple[str, ...]:
+    """Return the drivers the engine runs from saved fits, in registry order.
+
+    Args:
+        drivers: Drivers of the saved fits at hand. Those in a process's `driver_prefix`
+            family replace that process's listed drivers.
+    """
+    given = tuple(drivers)
+    return tuple(
+        dict.fromkeys(
+            driver
+            for process in macro.FITTED_PROCESSES
+            for driver in _process_drivers(process, given)
+        )
+    )
+
+
+def supports(driver: str) -> bool:
+    """Return whether a registered process accepts a saved fit for this driver."""
+    return driver in registered_drivers((driver,))
 
 
 @dataclass(frozen=True)
@@ -122,7 +152,7 @@ def load_fits(config_folder: str | Path | None, calendar: Calendar) -> FitSet:
         if not folder.is_dir():
             raise FitError(f"{folder}: expected a folder of saved fits.")
         found = _read(folder)
-        drivers = registered_drivers()
+        drivers = registered_drivers(found)
         used = {driver: found[driver] for driver in drivers if driver in found}
         unsupported = {driver: fit for driver, fit in found.items() if driver not in used}
         macro.build_processes(engine_fits(used), DrawSource(0, 1), calendar)
@@ -133,4 +163,4 @@ def load_fits(config_folder: str | Path | None, calendar: Calendar) -> FitSet:
 
 def fixed_drivers(fits: LoadedFits) -> tuple[str, ...]:
     """Return the registered drivers that have no fit and so use fixed values."""
-    return tuple(driver for driver in registered_drivers() if driver not in fits)
+    return tuple(driver for driver in registered_drivers(fits) if driver not in fits)
