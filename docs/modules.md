@@ -14,11 +14,13 @@ produces. Add a module here when you add it to `src/household_planner/`.
   rules.
 - **Economic models:** the `*_model.py` modules and `correlations.py` fit economic drivers to
   historical data and save the results.
-- **Household inputs:** YAML files hold a household's members, spending, assets, and debts, and
-  its scenarios. `config.py` loads them.
+- **Household inputs:** YAML files hold the starting setup and the scenarios. The starting
+  setup holds the country, each person's current job, the current home and mortgage, named
+  spending items, and savings pots. `config.py` loads them.
 
-A scenario is a series of configured life events defined in YAML. It starts from a household's
-state, and each event has a type, a timing, and its own config.
+A scenario starts from that setup and adds configured life events. Each event has a type, a
+timing, and its own config. New job, Child, and New home describe changes. Income caps belong
+to the Child event.
 
 `configs/` holds only synthetic examples. Personal data is loaded from a folder outside the
 repository. See [Private data](../README.md#private-data).
@@ -64,8 +66,10 @@ The package root of the simulator and the economic models.
 
 Frozen dataclasses, YAML loading, and range checks for household and market inputs. It has no
 simulation logic and no personal defaults, and it receives the event config types from its
-caller. Optional `GrowthSetting` values set how pay and spending grow, and optional `isa_mix`
-and `pension_mix` lists of `Holding` set each account's investments.
+caller. The household holds the starting setup: country, current jobs, the current home and
+mortgage, spending items, and savings pots. Optional `GrowthSetting` values set how pay and
+spending grow, and optional `isa_mix` and `pension_mix` lists of `Holding` set each account's
+investments.
 
 - **Inputs:** a path to a YAML file or folder in `configs/` or outside the repository.
 - **Outputs:** frozen config objects, such as `EventHousehold`, `MarketPriors`, and `ConfigSet`.
@@ -82,10 +86,14 @@ refuses a folder inside the repository.
 
 Converts household and market configs written in an earlier format to the current one with
 `migrate_household` and `migrate_market`. It refuses inputs that the current format cannot
-represent.
+represent. The command `python -m household_planner.config_migration SOURCE DESTINATION`
+converts a config folder and writes `household.yaml` and `market.yaml` into a new folder
+outside the repository. The source folder is left unchanged.
 
-- **Inputs:** the plain mappings of an earlier household file and market file.
-- **Outputs:** new plain mappings in the current format.
+- **Inputs:** the plain mappings of an earlier household file and market file, or a config
+  folder and a new destination folder.
+- **Outputs:** new plain mappings in the current format, or the converted files in the
+  destination folder.
 
 ### `src/household_planner/calendar.py`
 
@@ -223,8 +231,8 @@ different configs.
 | `src/household_planner/events/timing.py` | Resolution of event timing and milestones |
 | `src/household_planner/events/timeline.py` | Scenario validation and the monthly `Timeline` |
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
-| `src/household_planner/events/job.py` | Pay, bonuses, RSUs, pensions, and the income cap |
-| `src/household_planner/events/child.py` | Parental leave, childcare, and child savings |
+| `src/household_planner/events/job.py` | Pay, bonuses, RSUs, and pensions for a current job or a New job |
+| `src/household_planner/events/child.py` | Parental leave, childcare, income caps, and child savings |
 | `src/household_planner/events/housing.py` | Current-home remortgaging and the New home budget |
 
 ## Country rules and mortgages
