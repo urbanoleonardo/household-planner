@@ -263,7 +263,7 @@ def test_default_mixes_and_rsus(config: ConfigSet) -> None:
     world = [user.label for user in links.users_of(config, WORLD)]
     assert "ISA (100.00% of the account, default mix)" in world
     assert "Primary earner's pension (70.00% of the account, default mix)" in world
-    assert "Offer A: Share awards (RSUs) (default index)" in world
+    assert "Offer A: Share awards (RSUs), default index" in world
     assert any("Child savings" in label for label in world)
     assert not any(label.startswith("Offer B") for label in world)
     assert investment_users(config, US) == []
@@ -297,7 +297,7 @@ def test_chosen_mixes_and_rsu_index(config: ConfigSet, tmp_path: Path) -> None:
     changed = replace(changed, household=replace(changed.household, scenarios=scenarios))
 
     us = investment_users(changed, US)
-    assert us[0].label == "ISA (60.00% of the account, currency-hedged, 0.20% fee)"
+    assert us[0].label == "ISA (60.00% of the account, currency-hedged, 0.20% yearly fee)"
     assert us[0].path == ("starting_balances", "isa_mix", 0, "index")
     rsu = next(user for user in us if user.scope == scenario.name)
     assert rsu.label == f"{job.name}: Share awards (RSUs)"
@@ -376,6 +376,8 @@ def test_investments_without_fits(config: ConfigSet, tmp_path: Path) -> None:
         await user.should_see("This driver uses fixed values.")
         await user.should_see("from the ISA return assumption.")
         await user.should_see("pensions use the Pension return")
+        await user.should_see("These inputs would follow developed-market equity")
+        await user.should_see("· would follow developed-market equity")
         user.find(marker=f"driver:{BOND_INDEX}").click()
         await user.should_see("Without a saved fit, pensions use the Pension return")
         user.find(marker=f"driver:{USD_GBP}").click()

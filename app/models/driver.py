@@ -130,6 +130,7 @@ class Driver:
         basis: What the driver's figures measure, shown beside them.
         fixed_basis: Where the fixed assumption comes from, shown beside it.
         fixed_detail: Returns more about the assumptions the simulation uses without a fit.
+        needs_fit: Whether inputs follow the driver only once it has a saved fit.
     """
 
     id: str
@@ -145,6 +146,7 @@ class Driver:
     basis: str = ""
     fixed_basis: str = ""
     fixed_detail: Callable[[ConfigSet], str] | None = None
+    needs_fit: bool = False
 
 
 @dataclass(frozen=True)

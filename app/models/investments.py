@@ -160,7 +160,9 @@ FX_DRIVER = Driver(
     fixed_basis="as an unchanged exchange rate",
     fixed_detail=_fixed_fx,
 )
-DRIVERS = (*EQUITY_DRIVERS, BOND_DRIVER, FX_DRIVER)
+DRIVERS = tuple(
+    replace(driver, needs_fit=True) for driver in (*EQUITY_DRIVERS, BOND_DRIVER, FX_DRIVER)
+)
 _NAMES = {driver.id: driver.name for driver in DRIVERS}
 _PHRASES = {driver.id: driver.phrase for driver in DRIVERS}
 
@@ -445,7 +447,7 @@ def _holding_text(holding: Holding, default: bool) -> str:
     if holding.hedged and INDEX_CURRENCIES[holding.index] != HOME_CURRENCY:
         parts.append("currency-hedged")
     if holding.annual_fee:
-        parts.append(f"{rate(holding.annual_fee)} fee")
+        parts.append(f"{rate(holding.annual_fee)} yearly fee")
     if default:
         parts.append("default mix")
     return ", ".join(parts)
@@ -455,15 +457,14 @@ def _account(
     label: str,
     chosen: Mix | None,
     fallback: Mix,
-    balance: tuple[str | int, ...],
     mix: tuple[str | int, ...],
     driver: str,
 ) -> list[InputLink]:
-    """Return an account's links to a driver, pointing at the holding or the balance."""
+    """Return an account's links to a driver, pointing at the holding or the mix."""
     holdings = list(enumerate(chosen or fallback))
 
     def path(i: int) -> tuple[str | int, ...]:
-        return (*mix, i, "index") if chosen else balance
+        return (*mix, i, "index") if chosen else mix
 
     if driver == USD_GBP:
         exposed = [(i, h) for i, h in holdings if _exposed(h)]
@@ -491,7 +492,6 @@ def investment_users(config: ConfigSet, driver: str) -> list[InputLink]:
         "ISA",
         isa,
         DEFAULT_ISA_MIX,
-        ("starting_balances", "isa_gbp"),
         ("starting_balances", "isa_mix"),
         driver,
     )
@@ -501,7 +501,6 @@ def investment_users(config: ConfigSet, driver: str) -> list[InputLink]:
             f"{member.name}'s pension",
             member.pension_mix,
             DEFAULT_PENSION_MIX,
-            ("members", m, "pension_gbp"),
             ("members", m, "pension_mix"),
             driver,
         )
@@ -525,7 +524,7 @@ def investment_users(config: ConfigSet, driver: str) -> list[InputLink]:
                 field = "usd_to_gbp" if driver == USD_GBP else "rsu_total_usd"
                 if driver == index and settings.rsu_index:
                     field = "rsu_index"
-                default = "" if settings.rsu_index or driver == USD_GBP else " (default index)"
+                default = "" if settings.rsu_index or driver == USD_GBP else ", default index"
                 label = f"{event.name}: Share awards (RSUs){default}"
                 found.append(InputLink(label, driver, scope, event.id, form, ("config", field)))
     return found
