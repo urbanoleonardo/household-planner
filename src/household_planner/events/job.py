@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 
 from household_planner.config import (
+    EQUITY_INDICES,
     MONTH_OF_YEAR,
     NON_NEGATIVE,
     POSITIVE,
@@ -29,6 +30,7 @@ from household_planner.events.base import (
     ScenarioView,
 )
 from household_planner.growth import YearlyGrowth
+from household_planner.investments import ShareAward
 from household_planner.ledger import Ledger
 
 if TYPE_CHECKING:
@@ -62,6 +64,8 @@ class JobConfig:
 
     `growth` optionally replaces `salary_growth_mean` and `salary_growth_std`. `bonus_variation`
     optionally turns random bonuses on or off. It defaults to off when `growth` is set.
+    With saved investment fits, `rsu_index` optionally chooses the equity index RSUs follow,
+    and `rsu_company_std` optionally adds yearly company-specific variation.
     """
 
     member: str
@@ -85,6 +89,8 @@ class JobConfig:
     bonus_net_share: float
     growth: GrowthSetting | None = None
     bonus_variation: bool | None = None
+    rsu_index: str | None = None
+    rsu_company_std: float | None = None
 
 
 RULES: dict[str, Rule] = {
@@ -101,6 +107,11 @@ RULES: dict[str, Rule] = {
     "rsu_cliff_months": NON_NEGATIVE,
     "usd_to_gbp": POSITIVE,
     "bonus_net_share": SHARE,
+    "rsu_index": (
+        lambda v: v is None or v in EQUITY_INDICES,
+        f"must be one of: {', '.join(EQUITY_INDICES)}.",
+    ),
+    "rsu_company_std": (lambda v: v is None or v >= 0, "must be 0 or more."),
 }
 
 
@@ -142,6 +153,19 @@ class JobInstance:
         growth = event.config.growth
         self._growth = (
             None if growth is None else YearlyGrowth(growth, self._draws, "job.salary_growth")
+        )
+        config = event.config
+        investments = getattr(getattr(run, "macro", None), "investments", None)
+        self._award = (
+            ShareAward(
+                investments,
+                self._draws,
+                config.usd_to_gbp,
+                config.rsu_index,
+                config.rsu_company_std,
+            )
+            if investments is not None and config.rsu_total_usd > 0
+            else None
         )
 
     def _cap_active(self, month: int) -> bool:
@@ -195,11 +219,17 @@ class JobInstance:
         """Return the value of RSUs vesting this month."""
         config = self._config
         priors = self._run.priors
+        if self._award is not None:
+            self._award.advance(elapsed)
         if (
             config.rsu_total_usd > 0
             and config.rsu_cliff_months <= elapsed <= config.rsu_vest_years * 12
             and elapsed % 12 == 0
         ):
+            if self._award is not None:
+                return (config.rsu_total_usd / config.rsu_vest_years) * (
+                    self._award.pounds_per_dollar()
+                )
             multiplier = np.clip(
                 self._draws.normal(
                     "job.rsu", priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std

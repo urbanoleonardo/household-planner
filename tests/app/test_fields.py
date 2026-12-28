@@ -14,7 +14,12 @@ from nicegui.testing.user_simulation import user_simulation
 from app.inputs.fields import FIELDS, Kind, field_def, readable
 from app.inputs.form import Form
 from household_planner.calendar import Calendar, CalendarMonth
-from household_planner.config import DEFAULT_CONFIG_FOLDER, GrowthSetting, load_market_priors
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    GrowthSetting,
+    Holding,
+    load_market_priors,
+)
 from household_planner.events.scenario import load_scenarios
 
 SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
@@ -192,3 +197,25 @@ def test_growth_settings_render_only_when_set() -> None:
 
     _form(HOUSEHOLD.spending, unset)
     _form(replace(HOUSEHOLD.spending, living_growth=GrowthSetting("linked", 0.01)), present)
+
+
+def test_investment_mixes_render_only_when_set() -> None:
+    """Check that optional investment mixes appear only when a config sets them."""
+
+    def unset(user: Any, form: Any) -> None:
+        assert not any(path[0] == "isa_mix" for path in form._controls)
+
+    def present(user: Any, form: Any) -> None:
+        assert form.problems == {}
+        _widget(user, "isa_mix.0.annual_fee").set_value("0.2")
+        assert form.value.isa_mix[0].annual_fee == 0.002
+
+    def job(user: Any, form: Any) -> None:
+        assert form.problems == {}
+        assert _widget(user, "rsu_company_std").value == "20.00"
+
+    balances = HOUSEHOLD.starting_balances
+    _form(balances, unset)
+    _form(replace(balances, isa_mix=(Holding("equity_developed", 1.0),)), present)
+    full = replace(_event("job"), pay_rules="full", rsu_total_usd=1_000.0)
+    _form(replace(full, rsu_index="equity_developed", rsu_company_std=0.2), job)

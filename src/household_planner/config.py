@@ -412,21 +412,74 @@ def _config_file(folder: Path, kind: str) -> Path:
     return found[0]
 
 
+EQUITY_INDICES = ("equity_us_large_cap", "equity_developed")
+BOND_INDEX = "bond_returns"
+INVESTMENT_INDICES = (*EQUITY_INDICES, BOND_INDEX)
+"""Indices an investment holding can follow."""
+
+
+@dataclass(frozen=True)
+class Holding:
+    """One index in an account's investment mix.
+
+    Attributes:
+        index: One of `INVESTMENT_INDICES`.
+        weight: Share of the account held in this index.
+        annual_fee: Yearly fund fee.
+        hedged: Whether the holding is currency-hedged.
+    """
+
+    index: str
+    weight: float
+    annual_fee: float = 0.0
+    hedged: bool = False
+
+
+HOLDING_RULES: dict[str, Rule] = {
+    "index": (
+        lambda v: v in INVESTMENT_INDICES,
+        f"must be one of: {', '.join(INVESTMENT_INDICES)}.",
+    ),
+    "weight": (lambda v: 0 < v <= 1, "must be above 0 and at most 1."),
+    "annual_fee": (lambda v: 0 <= v < 1, "must be at least 0 and below 1."),
+}
+
+
+def _check_mix(mix: tuple[Holding, ...] | None, key: str, where: str, scenario: str | None) -> None:
+    """Check that an optional investment mix is valid and its weights add up to 1."""
+    if mix is None:
+        return
+    for i, holding in enumerate(mix):
+        problem = invalid_value(holding, HOLDING_RULES)
+        if problem:
+            raise located_error(where, f"{key}[{i}].{problem[0]}", problem[1], scenario)
+    if not math.isclose(sum(holding.weight for holding in mix), 1.0, abs_tol=1e-9):
+        raise located_error(where, key, "weights must add up to 1.", scenario)
+
+
 @dataclass(frozen=True)
 class MemberConfig:
-    """One adult in the household."""
+    """One adult in the household.
+
+    `pension_mix` optionally sets the pension's investments when saved investment fits run.
+    """
 
     id: str
     name: str
     pension_gbp: float
+    pension_mix: tuple[Holding, ...] | None = None
 
 
 @dataclass(frozen=True)
 class LiquidBalances:
-    """Cash and ISA balances at the start of the simulation."""
+    """Cash and ISA balances at the start of the simulation.
+
+    `isa_mix` optionally sets the ISA's investments when saved investment fits run.
+    """
 
     cash_gbp: float
     isa_gbp: float
+    isa_mix: tuple[Holding, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -826,6 +879,9 @@ def check_starting_household(
         problem = invalid_value(section, rules)
         if problem:
             raise located_error(where, f"{prefix}.{problem[0]}", problem[1], scenario)
+    _check_mix(household.starting_balances.isa_mix, "starting_balances.isa_mix", where, scenario)
+    for member in household.members:
+        _check_mix(member.pension_mix, f"members.{member.id}.pension_mix", where, scenario)
 
 
 def _non_negative(cls: type) -> dict[str, Rule]:

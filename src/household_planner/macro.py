@@ -12,6 +12,7 @@ from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
 from household_planner.config import MarketPriors
 from household_planner.draws import DrawSource
 from household_planner.fits import FitError, SavedFit
+from household_planner.investments import InvestmentProcess
 
 Fits = Mapping[str, SavedFit]
 
@@ -174,7 +175,7 @@ class InflationProcess:
 
 
 # Processes that saved fits can drive. Each names the drivers it needs.
-FITTED_PROCESSES: tuple[type[Any], ...] = (InflationProcess,)
+FITTED_PROCESSES: tuple[type[Any], ...] = (InflationProcess, InvestmentProcess)
 
 
 def build_processes(fits: Fits, draws: DrawSource, calendar: Calendar | None) -> dict[str, Any]:
@@ -234,6 +235,7 @@ class Macro:
         self._cumulative = np.ones(n_paths)
         self.processes = build_processes(fits or {}, draws, calendar)
         self._inflation_process: InflationProcess | None = self.processes.get(InflationProcess.name)
+        self.investments: InvestmentProcess | None = self.processes.get(InvestmentProcess.name)
 
     def inflation(self, month: int) -> Inflation:
         """Draw this month's CPI and add it to the cumulative index."""
@@ -257,7 +259,9 @@ class Macro:
         return np.clip(priors.cpi_path[year] + priors.cpi_std * z_cpi, *priors.cpi_bounds)
 
     def isa_return(self) -> np.ndarray:
-        """Draw this month's fat-tailed ISA return."""
+        """Return this month's ISA return, from saved investment fits when present."""
+        if self.investments is not None:
+            return self.investments.isa_return()
         priors = self._priors
         df = priors.isa_tail_df
         loading = priors.isa_macro_loading * priors.macro_correlation
@@ -266,7 +270,9 @@ class Macro:
         return priors.isa_return_mean / 12.0 + (priors.isa_return_std / np.sqrt(12.0)) * z_isa
 
     def pension_return(self) -> np.ndarray:
-        """Draw this month's pension return."""
+        """Return this month's pension return, from saved investment fits when present."""
+        if self.investments is not None:
+            return self.investments.pension_return()
         priors = self._priors
         return self._draws.normal(
             "macro.pension",

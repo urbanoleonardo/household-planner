@@ -144,6 +144,8 @@ def run_10y_sim(
     )
 
     macro = Macro(priors, draws, n_paths, fits, scenario.calendar)
+    if macro.investments is not None:
+        macro.investments.follow(household)
     r_cash_isa_m = cash_isa_monthly_rate(priors)
 
     run = RunState(state, draws, priors, macro, None, emergency)
