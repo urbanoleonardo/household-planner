@@ -36,6 +36,7 @@ from household_planner.investments import (
 )
 from household_planner.macro import Macro
 from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
+from household_planner.result import PER_PATH_WEALTH
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
@@ -420,6 +421,34 @@ def test_engine_runs_with_correlations() -> None:
     assert np.isfinite(first.y10_p50)
     assert first == run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=30, fits=fits)
     assert first != run_10y_sim(SCENARIO, PRIORS, n_paths=20, months=30, fits=_all())
+
+
+def test_correlated_run_replays_from_supplied_paths() -> None:
+    """Check that supplying a correlated run's market paths reproduces it."""
+    fits = _all(_link(_matrix(0.3), shock_scale=0.01))
+    settings = {"n_paths": 20, "months": 30, "fits": fits, "per_path": True}
+    original = run_10y_sim(SCENARIO, PRIORS, market_paths="paths", **settings)
+    replay = run_10y_sim(
+        SCENARIO, PRIORS, market_paths="paths", supplied_paths=original.market_paths, **settings
+    )
+    assert replace(replay, market_paths=None, per_path=None) == replace(
+        original, market_paths=None, per_path=None
+    )
+    for name in PER_PATH_WEALTH:
+        np.testing.assert_allclose(
+            getattr(replay.per_path, name), getattr(original.per_path, name), rtol=1e-9
+        )
+    for name, path in original.market_paths.items():
+        np.testing.assert_array_equal(replay.market_paths[name].values, path.values)
+
+    bank = original.market_paths[BANK_RATE].values + 0.02
+    higher = run_10y_sim(
+        SCENARIO, PRIORS, market_paths="paths", supplied_paths={BANK_RATE: bank}, **settings
+    )
+    assert np.all(
+        higher.market_paths["gilt_yield"].values[-1]
+        > original.market_paths["gilt_yield"].values[-1]
+    )
 
 
 def _changed(**draws: Any) -> SavedFit:

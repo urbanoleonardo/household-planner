@@ -486,7 +486,7 @@ def test_overview_shows_each_engine_driver_once() -> None:
     names = [
         name
         for process in macro.FITTED_PROCESSES
-        if process is not macro.InflationProcess
+        if process not in (macro.InflationProcess, macro.CorrelationProcess)
         for name in process.drivers
     ]
     fits = {name: replace(base, driver=name) for name in names}
