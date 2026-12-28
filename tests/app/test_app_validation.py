@@ -82,6 +82,23 @@ def test_engine_errors_are_readable() -> None:
     assert problem.area == HOUSEHOLD
     assert problem.message == "Must be at least Smallest one-off cost."
 
+    first = CONFIG.household.scenarios[0]
+    job = first.events[0]
+    clash = replace(job, id="job_2", name="Second offer")
+    config = replace(
+        CONFIG,
+        household=replace(
+            CONFIG.household,
+            scenarios=(
+                replace(first, events=(*first.events, clash)),
+                *CONFIG.household.scenarios[1:],
+            ),
+        ),
+    )
+    (problem,) = [p for p in check(config, NAMES) if p.event_id == "job_2"]
+    assert problem.path == ("timing", "start")
+    assert problem.message == "Primary earner already starts a job in this month."
+
 
 def _bad_override() -> ConfigSet:
     first = CONFIG.household.scenarios[0]

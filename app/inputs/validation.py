@@ -34,6 +34,7 @@ from household_planner.config import (
     check_starting_household,
 )
 from household_planner.events.base import EventConfig, TimingReference
+from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 
 if TYPE_CHECKING:
@@ -333,6 +334,21 @@ class _Checker:
             return
         names = {e.id: e.name for e in editor.known_events(self.household, scope)}
         message = readable_message(_detail(error), root, self.calendar, names)
+        if (
+            isinstance(root, EventConfig)
+            and isinstance(root.config, JobConfig)
+            and error.key == "timing.start"
+            and "same month" in str(error)
+        ):
+            member = next(
+                (
+                    person.name
+                    for person in self.household.household.members
+                    if person.id == root.config.member
+                ),
+                root.config.member,
+            )
+            message = f"{member} already starts a job in this month."
         if path is None:
             event_id = root.id if area == EVENT else None
             label = self.where(scope, area, root, None)

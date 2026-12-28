@@ -101,20 +101,45 @@ def test_every_example_event_has_a_summary() -> None:
     rows = timeline_rows(HOUSEHOLD, FIRST.name)
 
     assert all(summary(row.event, members) for row in rows)
-    assert summary(rows[0].event, members).startswith("Primary earner · £90,000/yr")
+    assert summary(rows[0].event, members).startswith("Primary earner · £90,000 a year")
+    child = next(row.event for row in rows if row.event.id == "child_1")
+    assert "income cap £70,000" in summary(child, members)
+    home = next(row.event for row in rows if row.event.id == "home")
+    assert summary(home, members).startswith("Budget up to £2,500 a month")
 
 
 def test_app_shows_both_timelines() -> None:
     """Check that a scenario and Shared setup show their timelines."""
     _see(CONFIG, "This scenario")
+    _see(CONFIG, "New job")
+    _see(CONFIG, "Each event changes the situation from its start month.")
     _see(CONFIG, "Shared life events", selected=None)
+    _see(CONFIG, "income cap £70,000", selected=None)
+
+
+def test_new_job_bar_stops_at_the_next_job() -> None:
+    """Check that a New job ends on the timeline when the same person starts the next job."""
+    later = replace(
+        FIRST.events[0],
+        id="later_job",
+        name="Later job",
+        timing=replace(FIRST.events[0].timing, start=48),
+        config=replace(FIRST.events[0].config, member="primary"),
+    )
+    config = _with_scenario(events=(*FIRST.events, later))
+
+    rows = {row.event.id: row.event for row in timeline_rows(config.household, FIRST.name)}
+
+    assert rows["primary_job"].timing.end == 48
+    assert dates(rows["primary_job"], CALENDAR) == "Jan 2030 to Dec 2033"
+    assert rows["later_job"].timing.end is None
 
 
 def test_empty_timeline_says_what_to_do() -> None:
     """Check the empty timeline."""
     empty = replace(HOUSEHOLD, shared_events=(), scenarios=(replace(FIRST, events=()),))
 
-    _see(replace(CONFIG, household=empty), "No life events yet.")
+    _see(replace(CONFIG, household=empty), "No life events yet. Add one to describe a change.")
 
 
 def test_invalid_timing_is_reported() -> None:
