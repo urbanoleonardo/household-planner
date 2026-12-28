@@ -43,7 +43,8 @@ def test_example_scenarios_load() -> None:
     scenarios = load_scenarios(HOUSEHOLD_PATH)
 
     jobs = [next(e for e in s.events if e.id == "primary_job") for s in scenarios]
-    assert [(job.name, job.config.income_cap.enabled) for job in jobs] == [
+    caps = [bool(s.view(120).income_caps) for s in scenarios]
+    assert [(job.name, cap) for job, cap in zip(jobs, caps, strict=True)] == [
         ("Offer A", True),
         ("Offer A", False),
         ("Offer B", True),

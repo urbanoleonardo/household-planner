@@ -121,7 +121,6 @@ def test_invalid_household_values_are_rejected(section: str, key: str, value: An
         ("primary_job", "bonus_month_of_year", 12),
         ("primary_job", "employee_pension_pct", 1.5),
         ("primary_job", "rsu_vest_years", 0),
-        ("primary_job", "income_cap.cap_gbp", -1.0),
         ("child_1", "savings_monthly_gbp", -10.0),
         ("home", "remortgage.interval_months", 0),
         ("home", "remortgage.target_ltv", 1.2),

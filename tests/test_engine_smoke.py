@@ -77,7 +77,16 @@ def test_engine_runs_other_lengths(index: int, months: int) -> None:
 
 def _later(event: EventConfig[Any], start: int) -> EventConfig[Any]:
     """Return a copy of an event that starts in a later month."""
-    return dataclasses.replace(event, id=f"late_{event.id}", timing=Timing(start, None))
+    late = dataclasses.replace(event, id=f"late_{event.id}", timing=Timing(start, None))
+    return _with_caps(late, start=start, end=None)
+
+
+def _with_caps(event: EventConfig[Any], **months: int | None) -> EventConfig[Any]:
+    """Return an event with its income caps moved to the given months."""
+    if event.type != "child":
+        return event
+    caps = tuple(dataclasses.replace(cap, **months) for cap in event.config.income_caps)
+    return dataclasses.replace(event, config=dataclasses.replace(event.config, income_caps=caps))
 
 
 def test_events_after_the_horizon_change_no_output() -> None:
@@ -89,6 +98,7 @@ def test_events_after_the_horizon_change_no_output() -> None:
         for e in scenario.events
         if e.type != "housing"
     )
+    events = tuple(_with_caps(e, end=months) for e in events)
     base = dataclasses.replace(scenario, events=events)
     late = tuple(_later(e, months) for e in scenario.events)
     extended = dataclasses.replace(scenario, events=(*events, *late))

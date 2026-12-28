@@ -30,11 +30,6 @@ JOB = {
     "rsu_total_usd": 0.0,
     "rsu_vest_years": 4,
     "rsu_cliff_months": 12,
-    "income_cap": {
-        "enabled": True,
-        "cap_gbp": 50000.0,
-        "end": {"event": "child_1", "milestone": "childcare_end", "offset_months": 0},
-    },
     "pay_rules": "full",
     "bonus_net_share": 0.0,
 }
@@ -46,6 +41,14 @@ CHILD = {
     "childcare_late_monthly_gbp": 1000.0,
     "childcare_fee_change_age_months": 24,
     "childcare_support_monthly_gbp": 100.0,
+    "income_caps": [
+        {
+            "member": "primary",
+            "cap_gbp": 50000.0,
+            "start": 0,
+            "end": {"event": "child_1", "milestone": "childcare_end", "offset_months": 0},
+        }
+    ],
     "after_childcare_monthly_gbp": 100.0,
     "savings_start_age_months": 0,
     "savings_monthly_gbp": 50.0,
@@ -153,7 +156,8 @@ def test_loads_events_with_null_and_timing_references(tmp_path: Path) -> None:
     assert events["gifts"].timing.start == TimingReference("child_1", "start", 2)
     job = events["primary_job"].config
     assert isinstance(job, JobConfig)
-    assert job.income_cap.end == TimingReference("child_1", "childcare_end", 0)
+    (cap,) = events["child_1"].config.income_caps
+    assert cap.end == TimingReference("child_1", "childcare_end", 0)
     assert events["child_1"].config.parental_leave[0].months == 6
     assert scenario.members == ("primary", "partner")
     assert len(scenario.view(120).events) == 4
@@ -191,8 +195,8 @@ def test_scenario_replaces_removes_and_overrides(tmp_path: Path) -> None:
         (lambda e: e["config"].pop("member"), "config.member"),
         (lambda e: e["config"].update(extra=1), "config.extra"),
         (
-            lambda e: e["config"]["income_cap"]["end"].pop("milestone"),
-            "config.income_cap.end.milestone",
+            lambda e: e["timing"].update(end={"event": "child_1", "offset_months": 0}),
+            "timing.end.milestone",
         ),
         (lambda e: e["timing"].update(start=None), "timing.start"),
         (lambda e: e.update(type="unknown"), "type"),

@@ -23,10 +23,10 @@ from household_planner.config import (
 from household_planner.events.base import (
     Claim,
     EventConfig,
-    Month,
     MonthContext,
     Phase,
     ResolvedEvent,
+    ResolvedIncomeCap,
     RunContext,
     ScenarioView,
     event_error,
@@ -43,21 +43,6 @@ INCOME_CAP_ACTIVE = "income_cap_active"
 """Fact holding the set of members whose income cap is active this month."""
 PARENTAL_LEAVE = "parental_leave"
 """Fact mapping each member on leave this month to a `LeaveFact`."""
-
-
-@dataclass(frozen=True)
-class IncomeCap:
-    """An income cap held by extra pension contributions.
-
-    Attributes:
-        enabled: Whether the cap applies.
-        cap_gbp: Annual income cap.
-        end: First month the cap no longer applies, or `None` for the whole job.
-    """
-
-    enabled: bool
-    cap_gbp: float
-    end: Month | None
 
 
 @dataclass(frozen=True)
@@ -91,7 +76,6 @@ class JobConfig:
     rsu_total_usd: float | None
     rsu_vest_years: int | None
     rsu_cliff_months: int | None
-    income_cap: IncomeCap
     pay_rules: str
     bonus_net_share: float
     growth: GrowthSetting | None = None
@@ -183,19 +167,15 @@ def extra_sacrifice(gross: np.ndarray, employee_pension_pct: float, cap_gbp: flo
     return np.maximum(0.0, gross * (1.0 - employee_pension_pct) - cap_gbp)
 
 
-def _cap_end(event: ResolvedEvent[JobConfig], scenario: ScenarioView) -> int | None:
-    """Resolve the end of an enabled income cap."""
-    cap = event.config.income_cap
-    if not cap.enabled or cap.end is None:
-        return None
-    return scenario.resolve_month(cap.end, event.id, "config.income_cap.end")
-
-
 class JobInstance:
     """A `job` event bound to a run."""
 
     def __init__(
-        self, event: ResolvedEvent[JobConfig], run: RunState, n_paths: int, cap_end: int | None
+        self,
+        event: ResolvedEvent[JobConfig],
+        run: RunState,
+        n_paths: int,
+        caps: tuple[ResolvedIncomeCap, ...] = (),
     ) -> None:
         config = self._config = _filled(event.config)
         self._grows = event.config.salary_growth_mean is not None
@@ -204,7 +184,7 @@ class JobInstance:
         self._run = run
         self._draws = run.draws.for_member(config.member)
         self._n_paths = n_paths
-        self._cap_end = cap_end
+        self._caps = caps
         self._gross = np.full(n_paths, config.base_salary_gbp)
         self._paid_months = config.paid_parental_leave_weeks / run.priors.weeks_per_month
         growth = config.growth
@@ -224,9 +204,9 @@ class JobInstance:
             else None
         )
 
-    def _cap_active(self, month: int) -> bool:
-        """Return whether the income cap applies in `month`."""
-        return self._config.income_cap.enabled and (self._cap_end is None or month < self._cap_end)
+    def _cap(self, month: int) -> float | None:
+        """Return the income cap that applies in `month`, if any."""
+        return next((cap.cap_gbp for cap in self._caps if cap.is_active(month)), None)
 
     def step(self, phase: Phase, month: MonthContext) -> None:
         """Grow pay, publish the income cap, or record this month's income."""
@@ -241,7 +221,7 @@ class JobInstance:
                     "job.salary_growth", config.salary_growth_mean, config.salary_growth_std
                 )
         elif phase is Phase.PLANS:
-            if self._cap_active(month.month):
+            if self._cap(month.month) is not None:
                 state.ledger.facts.setdefault(INCOME_CAP_ACTIVE, set()).add(config.member)
         elif phase is Phase.INCOME:
             if config.pay_rules == "full":
@@ -301,7 +281,8 @@ class JobInstance:
         jur = self._run.jurisdiction
         gross = self._gross
         kept = 1.0 - self._run.priors.spillover_tax_rate
-        cap_active = self._cap_active(month)
+        cap = self._cap(month)
+        cap_active = cap is not None
 
         rsu = self._rsu(month - self._start)
         bonus = (
@@ -310,8 +291,8 @@ class JobInstance:
             else np.zeros(self._n_paths)
         )
         sacrifice = (
-            extra_sacrifice(gross, config.employee_pension_pct, config.income_cap.cap_gbp)
-            if cap_active
+            extra_sacrifice(gross, config.employee_pension_pct, cap)
+            if cap is not None
             else np.zeros(self._n_paths)
         )
         net_yr, employee_yr = jur.net_pay(
@@ -411,7 +392,7 @@ class JobPrimitive:
         )
 
     def validate(self, event: ResolvedEvent[JobConfig], scenario: ScenarioView) -> None:
-        """Check the job's values, its pay rules, and an enabled income cap's end."""
+        """Check the job's values and its pay rules."""
         config = event.config
         for main, dependents in DEPENDENTS.items():
             if getattr(config, main) is None:
@@ -423,25 +404,12 @@ class JobPrimitive:
         rules = RULES | {"rsu_vest_years": POSITIVE if filled.rsu_total_usd > 0 else NON_NEGATIVE}
         check_event_values(filled, rules, scenario.name, event.id)
         check_event_growth(config.growth, scenario.name, event.id)
-        if config.income_cap.enabled:
-            check_event_values(
-                config.income_cap,
-                {"cap_gbp": NON_NEGATIVE},
-                scenario.name,
-                event.id,
-                "config.income_cap",
-            )
         if config.pay_rules not in PAY_RULES:
             raise scenario.error(event.id, "config.pay_rules", "must be full or flat_salary.")
-        if config.pay_rules == "flat_salary":
-            if filled.rsu_total_usd != 0.0:
-                raise scenario.error(event.id, "config.rsu_total_usd", "must be 0 for flat_salary.")
-            if config.income_cap.enabled:
-                raise scenario.error(
-                    event.id, "config.income_cap.enabled", "must be false for flat_salary."
-                )
-        _cap_end(event, scenario)
+        if config.pay_rules == "flat_salary" and filled.rsu_total_usd != 0.0:
+            raise scenario.error(event.id, "config.rsu_total_usd", "must be 0 for flat_salary.")
 
     def bind(self, event: ResolvedEvent[JobConfig], run: RunContext) -> JobInstance:
         """Create the job at its base salary."""
-        return JobInstance(event, run.state, run.n_paths, _cap_end(event, run.scenario))
+        caps = tuple(c for c in run.scenario.income_caps if c.member == event.config.member)
+        return JobInstance(event, run.state, run.n_paths, caps)

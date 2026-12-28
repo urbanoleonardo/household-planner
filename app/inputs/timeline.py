@@ -135,8 +135,6 @@ def summary(
     match event.type:
         case "job":
             parts = [members.get(c.member, c.member), f"{_money(c.base_salary_gbp)}/yr"]
-            if c.income_cap.enabled:
-                parts.append(f"cap {_money(c.income_cap.cap_gbp)}")
             return " · ".join(parts)
         case "child":
             early, late = (
