@@ -13,11 +13,14 @@ from nicegui import ui
 
 from app.inputs.fields import (
     COLLAPSED_GROUPS,
+    END_FIELDS,
+    JOB_DEPENDENTS,
     OTHER_GROUP,
     QUIET_UNITS,
     VARIATION_NOTE,
     FieldDef,
     Kind,
+    dependent_defaults,
     field_def,
     field_names,
     is_visible,
@@ -28,6 +31,7 @@ from app.style import box, text
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
 from household_planner.config import ConfigError, MemberConfig, parse_start_month
 from household_planner.events.base import TimingReference
+from household_planner.events.job import JobConfig
 
 Path = tuple[str | int, ...]
 """The field names and tuple indexes leading to a value."""
@@ -49,6 +53,13 @@ CSS = """
 .hp-sub { font-weight: 600; font-size: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
 .hp-label { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .hp-unit { color: var(--muted); font-weight: 400; }
+.hp-optional { color: var(--muted); font-weight: 400; font-size: 12px; }
+.hp-summary { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.hp-summary:empty { display: none; }
+.hp button.hp-clear {
+  align-self: flex-start; border: 0; background: none; color: var(--muted); font-weight: 600;
+  font-size: 13px; padding: 4px 6px; min-height: 32px; cursor: pointer; text-decoration: underline;
+}
 .hp-field .q-field { width: 100%; }
 .hp-field .q-field__control { min-height: 40px; }
 .hp-field .q-select .q-field__native { white-space: normal; }
@@ -131,6 +142,7 @@ class Form:
         on_change: Callable[[Any], None] | None = None,
         members: Iterable[MemberConfig] = (),
         event_start: int | None = None,
+        summaries: Mapping[str, str] | None = None,
     ) -> None:
         self.value = value
         self.problems: dict[Path, str] = {}
@@ -138,6 +150,9 @@ class Form:
         self._on_change = on_change
         self._members = {member.id: member.name for member in members}
         self._event_start = event_start
+        self._summaries = dict(summaries or {})
+        self._summary_labels: dict[str, ui.label] = {}
+        self._clears: dict[Path, ui.label] = {}
         self._controls: dict[Path, _Control] = {}
         self._groups: dict[str, list[tuple[Path, FieldDef, str, str]]] = {}
         self._group_elements: dict[str, tuple[ui.element, list[_Control]]] = {}
@@ -186,7 +201,10 @@ class Form:
         controls: list[_Control] = []
         subgroups: dict[str, list[tuple[Path, FieldDef, str, str]]] = {}
         with details:
-            text(name, tag="summary")
+            with text(name, tag="summary"):
+                self._summary_labels[name] = text(
+                    self._summaries.get(name, ""), "hp-summary", "span"
+                )
             with box("hp-fields"):
                 current = ""
                 for entry in entries:
@@ -230,6 +248,8 @@ class Form:
                 text(label, tag="span")
                 if unit not in QUIET_UNITS:
                     text(f" ({unit})", "hp-unit", "span")
+                if definition.optional:
+                    text(" optional", "hp-optional", "span")
             widget = self._widget(path, definition, kind, value)
             widget.mark(".".join(map(str, path)))
             widget.props["aria-label"] = label if unit in QUIET_UNITS else f"{label} ({unit})"
@@ -239,6 +259,13 @@ class Form:
                 text("", "hp-muted") if kind is Kind.AGE and self._event_start is not None else None
             )
             problem = text("", "hp-problem").props("role=alert")
+            if definition.optional and not definition.readonly:
+                clear = text("Clear", "hp-clear", "button").on(
+                    "click", lambda: self.edit(path, None)
+                )
+                clear.props["aria-label"] = f"Clear {label}"
+                clear.mark(f"clear:{'.'.join(map(str, path))}")
+                self._clears[path] = clear
         control = _Control(path, definition, element, problem, hint)
         self._check(control, value)
         return control
@@ -249,13 +276,18 @@ class Form:
             milestone = readable(value.milestone).lower()
             link = f"Linked to {value.event}: {milestone} ({value.offset_months:+d} months)"
             return text(link, "hp-fixed")
-        if value is None:
+        if value is None and not definition.optional:
             return text("Until the end" if kind is Kind.MONTH else "None", "hp-fixed")
         if value == ():
             return text("None", "hp-fixed")
         if definition.readonly or kind is Kind.SECTION:
-            return text(str(value), "hp-fixed")
+            return text("None" if value is None else str(value), "hp-fixed")
         if kind is Kind.SWITCH:
+            if definition.optional:
+                flags: dict[Any, str] = {None: "None", True: "Yes", False: "No"}
+                return ui.select(
+                    flags, value=value, on_change=lambda e: self.edit(path, e.value)
+                ).props("outlined dense options-dense")
             return ui.checkbox(
                 "On", value=bool(value), on_change=lambda e: self.edit(path, bool(e.value))
             )
@@ -264,7 +296,10 @@ class Form:
             return ui.select(
                 options, value=value, on_change=lambda e: self.edit(path, e.value)
             ).props("outlined dense options-dense")
-        entry = ui.input(value=self._show(definition, kind, value)).props("outlined dense")
+        shown = "" if value is None else self._show(definition, kind, value)
+        entry = ui.input(value=shown, placeholder="None" if definition.optional else None).props(
+            "outlined dense"
+        )
         if kind is Kind.MONTH:
             entry.props("type=month")
         entry.on_value_change(lambda e: self.enter(path, e.value or ""))
@@ -303,7 +338,10 @@ class Form:
     def _tidy(self, path: Path, entry: ui.input) -> None:
         """Show a rate with two decimals once editing ends."""
         control = self._controls[path]
-        shown = self._show(control.definition, control.definition.kind, _get(self.value, path))
+        current = _get(self.value, path)
+        if current is None:
+            return
+        shown = self._show(control.definition, control.definition.kind, current)
         try:
             entered = float(entry.value or "")
         except ValueError:
@@ -317,14 +355,17 @@ class Form:
         definition = control.definition
         kind = self._kind(definition)
         current = _get(self.value, path)
+        if definition.optional and not entered.strip() and not self._end_field(path):
+            self.edit(path, None)
+            return
         if kind in (Kind.TEXT, Kind.MEMBER):
             self.edit(path, entered)
             return
-        if entered == self._show(definition, kind, current):
+        if current is not None and entered == self._show(definition, kind, current):
             self._check(control, current)
             return
         try:
-            value = self._parse(definition, kind, current, entered.strip())
+            value = self._parse(path, definition, kind, current, entered.strip())
         except _EntryError as error:
             self._flag(control, str(error))
             return
@@ -333,7 +374,9 @@ class Form:
             return
         self.edit(path, value)
 
-    def _parse(self, definition: FieldDef, kind: Kind, current: Any, entered: str) -> int | float:
+    def _parse(
+        self, path: Path, definition: FieldDef, kind: Kind, current: Any, entered: str
+    ) -> int | float:
         """Convert typed text into a config value."""
         if kind is Kind.MONTH:
             try:
@@ -348,11 +391,25 @@ class Form:
             return round(round(number, 2) / 100, 4)
         if kind is Kind.GROWTH:
             return round(1 + round(number, 2) / 100, 4)
-        if isinstance(current, int):
+        if isinstance(current, int) or (current is None and self._integer(path, definition, kind)):
             if not number.is_integer():
                 raise _EntryError("Enter a whole number.")
             return int(number)
         return number
+
+    def _end_field(self, path: Path) -> bool:
+        """Return whether a month field is an event or income-cap end."""
+        if not path or path[-1] != "end":
+            return False
+        owner = _get(self.value, path[:-1]) if path[:-1] else self.value
+        return (type(owner), "end") in END_FIELDS
+
+    def _integer(self, path: Path, definition: FieldDef, kind: Kind) -> bool:
+        """Return whether an empty optional field stores a whole number."""
+        if kind in (Kind.AGE, Kind.MONTH, Kind.MONTH_OF_YEAR, Kind.OFFSET):
+            return True
+        name = str(path[-1])
+        return name.endswith(("_months", "_years", "_weeks", "_of_year"))
 
     def edit(self, path: Path, value: Any) -> None:
         """Set a field's value and report the change."""
@@ -361,17 +418,62 @@ class Form:
         if _get(self.value, path) == value:
             return
         self.value = _set(self.value, path, value)
+        self.value = self._sync_dependents(path)
         self._refresh_visibility()
         if self._on_change is not None:
             self._on_change(self.value)
 
+    def _sync_dependents(self, path: Path) -> Any:
+        """Fill or clear job settings that follow an optional field."""
+        if not path or not isinstance(path[-1], str):
+            return self.value
+        owner = _get(self.value, path[:-1]) if path[:-1] else self.value
+        if not isinstance(owner, JobConfig) or path[-1] not in JOB_DEPENDENTS:
+            return self.value
+        main = path[-1]
+        filled = getattr(owner, main) is not None
+        updates: dict[str, Any] = {}
+        defaults = dependent_defaults(owner, main)
+        for name in JOB_DEPENDENTS[main]:
+            current = getattr(owner, name)
+            if filled and current is None:
+                updates[name] = defaults[name]
+            elif not filled and current is not None:
+                updates[name] = None
+        if not updates:
+            return self.value
+        owner = replace(owner, **updates)
+        root = _set(self.value, path[:-1], owner) if path[:-1] else owner
+        for name, item in updates.items():
+            dependent = (*path[:-1], name)
+            control = self._controls.get(dependent)
+            if control is not None:
+                self._display_optional(dependent, item)
+                self._check(control, item)
+        return root
+
+    def _display_optional(self, path: Path, value: Any) -> None:
+        """Show an optional field after a dependent change."""
+        control = self._controls.get(path)
+        if control is None:
+            return
+        widget = list(control.element)[1]
+        kind = self._kind(control.definition)
+        if isinstance(widget, ui.input):
+            widget.set_value("" if value is None else self._show(control.definition, kind, value))
+        elif isinstance(widget, ui.select | ui.checkbox):
+            widget.set_value(value)
+
     def _check(self, control: _Control, value: Any) -> None:
         """Flag a value outside its limits."""
         definition = control.definition
-        if control.hint is not None and self._event_start is not None:
+        if control.hint is not None and self._event_start is not None and value is not None:
             month = self._calendar.month_at(self._event_start + value)
             control.hint.set_text(f"Falls in {month_label(month)}")
-        if isinstance(value, bool) or not isinstance(value, int | float):
+        if value is None or isinstance(value, bool) or not isinstance(value, int | float):
+            if value is None and not definition.optional and definition.kind is not Kind.MONTH:
+                self._flag(control, "Enter a value.")
+                return
             self._flag(control, None)
             return
         broken = limit_problem(definition, value)
@@ -418,3 +520,19 @@ class Form:
                 control.element.set_visibility(applies)
                 shown = shown or applies
             details.set_visibility(shown)
+        for path, control in self._controls.items():
+            try:
+                current = _get(self.value, path)
+            except (AttributeError, IndexError, KeyError, TypeError):
+                continue
+            widget = list(control.element)[1]
+            if (
+                current is None
+                and control.definition.optional
+                and isinstance(widget, ui.input)
+                and widget.value
+            ):
+                widget.set_value("")
+            clear = self._clears.get(path)
+            if clear is not None:
+                clear.set_visibility(current is not None)

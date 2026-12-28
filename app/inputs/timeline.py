@@ -205,11 +205,25 @@ def _opener(shell: Shell, event_id: str, name: str) -> ui.element:
     return row
 
 
-def _head(event: Any, badge: str | None) -> None:
+def _known_ids(shell: Shell) -> set[str]:
+    """Return the event ids of the loaded set."""
+    baseline = shell.state.baseline
+    if baseline is None:
+        return set()
+    household = baseline.household
+    found = {event.id for event in household.shared_events}
+    for scenario in household.scenarios:
+        found.update(event.id for event in scenario.events)
+    return found
+
+
+def _head(event: Any, badge: str | None, new: bool = False) -> None:
     with box("hp-event-head"):
         with box("hp-icon", "span"):
             ui.icon(ICONS.get(event.type, "event"))
         text(event.name, "hp-event-name")
+        if new:
+            text("New", "hp-badge hp-own", "span")
         if badge is not None:
             text(badge, f"hp-badge {_BADGES[badge]}", "span")
 
@@ -228,7 +242,7 @@ def _row(
     timing = event.timing
     late = timing.start >= horizon
     with _opener(shell, event.id, event.name) as element:
-        _head(event, row.badge if badged else None)
+        _head(event, row.badge if badged else None, event.id not in _known_ids(shell))
         text(f"{readable(event.type)} · {dates(event, calendar)}", "hp-meta")
         text(summary(event, members, calendar), "hp-meta")
         if late:
@@ -289,7 +303,7 @@ def render(shell: Shell) -> None:
             )
             for event in events:
                 with _opener(shell, event.id, event.name):
-                    _head(event, None)
+                    _head(event, None, event.id not in _known_ids(shell))
                     text(f"{readable(event.type)} · Open to check its timing", "hp-meta")
             return
         if not rows:

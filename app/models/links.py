@@ -149,6 +149,10 @@ def return_to(shell: Shell, target: InputLink) -> None:
 
     shell.show("inputs")
     shell.state.selected = target.scope
+    if target.scope is None:
+        from app.inputs import EVENTS, SETUP, show_shared_tab
+
+        show_shared_tab(shell, EVENTS if target.event_id else SETUP)
     open_event(shell, target.event_id)
     for form in forms(shell):
         control = form._controls.get(target.path) if form.key == target.form else None

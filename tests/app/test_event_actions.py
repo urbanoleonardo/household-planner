@@ -166,6 +166,7 @@ def test_delete_warns_about_links() -> None:
         await user.should_not_see("Delete event")
         with user:
             shell.select(None)
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         user.find(marker="remove-event").click()
         await user.should_see("linked to this event")
@@ -186,6 +187,7 @@ def test_parental_leave_entries() -> None:
     async def visit(user: User, shell: Shell) -> None:
         with user:
             shell.select(None)
+        user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         user.find(marker="add-leave").click()
         assert [leave.member for leave in leaves(shell)] == ["primary", "partner"]

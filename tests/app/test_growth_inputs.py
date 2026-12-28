@@ -165,6 +165,7 @@ def test_other_events_offer_growth(event_id: str) -> None:
 
     async def visit(user: User, shell: Shell) -> None:
         _click(user, "Shared setup")
+        _click(user, "setup-tab:events")
         _click(user, f"event:{event_id}")
         _set(user, PAY, True)
         event = next(e for e in state.config.household.shared_events if e.id == event_id)
@@ -356,6 +357,7 @@ def test_flat_salary_wording_follows_growth() -> None:
 
     async def visit(user: User, shell: Shell) -> None:
         _click(user, "Shared setup")
+        _click(user, "setup-tab:events")
         _click(user, "event:partner_job")
         await user.should_see("The salary stays flat.")
         rules = _find(user, "config.pay_rules")
@@ -387,6 +389,7 @@ def test_flat_salary_label_holds_when_the_editor_opens() -> None:
         assert rules.options["flat_salary"] == FLAT_WITH_GROWTH
 
         _click(user, "Shared setup")
+        _click(user, "setup-tab:events")
         _click(user, "event:partner_job")
         _click(user, "close-editor")
         _click(user, "event:partner_job")
@@ -430,6 +433,7 @@ def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
     async def visit(user: User, shell: Shell) -> None:
         if scope is None:
             _click(user, "Shared setup")
+            _click(user, "setup-tab:events")
         _click(user, f"event:{event_id}")
         _set(user, "config.base_salary_gbp", "60000")
         assert edited().base_salary_gbp == 60_000.0

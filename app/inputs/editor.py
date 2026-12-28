@@ -162,6 +162,10 @@ def open_event(shell: Shell, event_id: str | None) -> None:
     if event_id is None:
         _OPEN.pop(shell, None)
     else:
+        if shell.state.selected is None:
+            from app.inputs import EVENTS, show_shared_tab
+
+            show_shared_tab(shell, EVENTS)
         _OPEN[shell] = (shell.state.selected, event_id)
     shell.refresh_inputs()
     if event_id is not None:
