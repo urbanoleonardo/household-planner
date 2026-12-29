@@ -1,6 +1,6 @@
 # Rent housing
 
-Status: proposed.
+Status: accepted.
 
 ## Rule
 
