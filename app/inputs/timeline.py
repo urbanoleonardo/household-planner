@@ -18,6 +18,7 @@ from household_planner.config import ConfigError, EventHousehold
 from household_planner.events.base import ResolvedEvent, ResolvedTiming
 from household_planner.events.child import ChildConfig
 from household_planner.events.job import JobConfig
+from household_planner.events.spending_change import SpendingChangeConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -32,6 +33,7 @@ ICONS = {
     "job": "work",
     "child": "child_care",
     "new_home": "home",
+    "spending_change": "receipt_long",
 }
 """The icon of each event type."""
 
@@ -153,7 +155,10 @@ def _money(value: float) -> str:
 
 
 def summary(
-    event: ResolvedEvent[Any], members: dict[str, str], calendar: Calendar | None = None
+    event: ResolvedEvent[Any],
+    members: dict[str, str],
+    calendar: Calendar | None = None,
+    items: dict[str, str] | None = None,
 ) -> str:
     """Return a one-line summary of an event."""
     c = event.config
@@ -181,8 +186,22 @@ def summary(
                 f"Budget up to {_money(c.max_monthly_mortgage_gbp)} a month"
                 f" · {c.mortgage_term_months} months"
             )
+        case "spending_change":
+            return _spending_change_summary(c, items or {})
         case _:
             return event_label(event.type)
+
+
+def _spending_change_summary(config: Any, items: dict[str, str]) -> str:
+    """Return a one-line summary of a Spending change."""
+    if not isinstance(config, SpendingChangeConfig):
+        return event_label("spending_change")
+    if config.action == "stop":
+        return f"Stops {items.get(config.item, config.item)}"
+    name = config.item_name if config.action == "add" else items.get(config.item, config.item)
+    amount = "" if config.monthly_gbp is None else f" · {_money(config.monthly_gbp)} a month"
+    verb = "Adds" if config.action == "add" else "Changes"
+    return f"{verb} {name}{amount}"
 
 
 def dates(event: ResolvedEvent[Any], calendar: Calendar) -> str:
@@ -279,7 +298,24 @@ def _row(
     with _opener(shell, event.id, event.name) as element:
         _head(event, row.badge if badged else None, event.id not in _known_ids(shell))
         text(f"{event_label(event.type)} · {dates(event, calendar)}", "hp-meta")
-        text(summary(event, members, calendar), "hp-meta")
+        names = (
+            {item.id: item.name for item in shell.state.config.household.household.spending.items}
+            if shell.state.config is not None
+            else {}
+        )
+        if shell.state.config is not None:
+            for other in (
+                *shell.state.config.household.shared_events,
+                *(e for s in shell.state.config.household.scenarios for e in s.events),
+            ):
+                if (
+                    other.type == "spending_change"
+                    and isinstance(other.config, SpendingChangeConfig)
+                    and other.config.action == "add"
+                    and other.config.item_name
+                ):
+                    names[other.config.item] = other.config.item_name
+        text(summary(event, members, calendar, names), "hp-meta")
         if late:
             element.classes("hp-late")
             text("After the simulation · no effect on results", "hp-meta").mark("after-end")

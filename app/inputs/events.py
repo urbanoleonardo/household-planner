@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
-from dataclasses import fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import cache, partial
 from typing import TYPE_CHECKING, Any, cast
 from weakref import WeakKeyDictionary
@@ -16,12 +17,14 @@ from app.inputs import editor
 from app.inputs.fields import EVENT_TYPES, SINGLE_EVENT_TYPES, event_label, field_def
 from app.inputs.household import FORMS, EditableForm
 from app.style import box, button, text
-from household_planner.config import ConfigError, EventHousehold
+from household_planner.config import ConfigError, EventHousehold, GrowthSetting, SpendingItem
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing, TimingReference
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
 from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
+from household_planner.events.scenario import resolve_scenarios
+from household_planner.events.spending_change import SpendingChangeConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -61,6 +64,24 @@ HOME_NOTE = "For now, this event reports the budget for a new home."
 CHECK_NOTE = (
     "The budget is always checked in the move month. Earlier checks must fall before the move."
 )
+CHANGE_NOTE = "A later change to the same item replaces this one."
+NO_ITEMS = "No spending item can be chosen yet. Add one in Starting setup, or add one with a Spending change."
+DEFAULT_GROWTH = GrowthSetting("linked", 0.0)
+DEFAULT_START = 36
+DEFAULT_AMOUNT = 200.0
+DEFAULT_ITEM_NAME = "New spending item"
+
+
+@dataclass(frozen=True)
+class ItemState:
+    """A spending item as it stands just before a Spending change."""
+
+    id: str
+    name: str
+    monthly_gbp: float
+    growth: GrowthSetting
+    end: Any
+    stopped: bool
 
 
 @cache
@@ -113,6 +134,8 @@ def unavailable(config: EventHousehold, scope: str | None, kind: str) -> str | N
         event.type == kind for view in _views(config, scope) for event in view
     ):
         return f"This timeline already has a {event_label(kind)}."
+    if kind == "spending_change":
+        return None
     if _template(config, scope, kind) is None:
         return "No example of this event type is available."
     return None
@@ -174,6 +197,8 @@ def new_event(
         kind: The event type.
         reserved: Ids the new event must not take.
     """
+    if kind == "spending_change" and _template(config, scope, kind) is None:
+        return _new_spending_change(config, scope, reserved)
     found = _template(config, scope, kind)
     if found is None:
         raise ValueError(f"No example of event type '{kind}'.")
@@ -228,7 +253,261 @@ def new_event(
         )
     if isinstance(event.config, JobConfig):
         event = _free_job_start(config, scope, event)
+    if isinstance(event.config, SpendingChangeConfig):
+        event = _prepare_spending_change(config, scope, event)
     return event
+
+
+def item_id_from_name(name: str, taken: set[str]) -> str:
+    """Return an unused spending-item id created from a name."""
+    slug = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_") or "item"
+    if slug not in taken:
+        return slug
+    number = 2
+    while f"{slug}_{number}" in taken:
+        number += 1
+    return f"{slug}_{number}"
+
+
+def taken_item_ids(config: EventHousehold, scope: str | None, skip: str = "") -> set[str]:
+    """Return spending-item and savings-pot ids already used in this view."""
+    household = _household_for(config, scope)
+    taken = {item.id for item in household.spending.items} | {
+        pot.id for pot in household.savings_pots
+    }
+    for event in editor.known_events(config, scope):
+        if (
+            event.id != skip
+            and event.type == "spending_change"
+            and isinstance(event.config, SpendingChangeConfig)
+            and event.config.action == "add"
+        ):
+            taken.add(event.config.item)
+    return taken
+
+
+def _household_for(config: EventHousehold, scope: str | None) -> Any:
+    """Return the starting household, with a scenario's overrides applied when possible."""
+    if scope is None:
+        return config.household
+    try:
+        (resolved,) = resolve_scenarios(replace(config, scenarios=_scenario(config, scope)))
+    except (ConfigError, StopIteration):
+        return config.household
+    return resolved.household
+
+
+def _scenario(config: EventHousehold, name: str) -> tuple[Any, ...]:
+    return tuple(scenario for scenario in config.scenarios if scenario.name == name)
+
+
+def _event_start(
+    events: tuple[EventConfig[Any], ...], event: EventConfig[Any], scope: str | None, months: int
+) -> int:
+    start = _resolved_start(events, event, scope, months)
+    if start is not None:
+        return start
+    return event.timing.start if isinstance(event.timing.start, int) else 0
+
+
+def items_before(
+    config: EventHousehold, scope: str | None, event: EventConfig[Any]
+) -> tuple[ItemState, ...]:
+    """Return spending items that exist just before `event` starts."""
+    events = editor.known_events(config, scope) or (event,)
+    months = config.simulation_months
+    start = _event_start(events, event, scope, months)
+    household = _household_for(config, scope)
+    states: dict[str, ItemState] = {
+        item.id: _starting_state(item, start) for item in household.spending.items
+    }
+    earlier = []
+    for other in events:
+        if other.id == event.id or other.type != "spending_change":
+            continue
+        if not isinstance(other.config, SpendingChangeConfig):
+            continue
+        other_start = _event_start(events, other, scope, months)
+        if other_start < start:
+            earlier.append((other_start, other))
+    for _, other in sorted(earlier, key=lambda pair: pair[0]):
+        change = other.config
+        if change.action == "add" and change.growth is not None and change.monthly_gbp is not None:
+            stopped = _ended(change.item_end, start, events, other, scope, months)
+            states[change.item] = ItemState(
+                change.item,
+                change.item_name or change.item,
+                change.monthly_gbp,
+                change.growth,
+                change.item_end,
+                stopped,
+            )
+            continue
+        current = states.get(change.item)
+        if current is None:
+            continue
+        if change.action == "stop":
+            states[change.item] = replace(current, stopped=True, monthly_gbp=0.0)
+            continue
+        if change.growth is None or change.monthly_gbp is None:
+            continue
+        stopped = _ended(change.item_end, start, events, other, scope, months)
+        states[change.item] = ItemState(
+            change.item,
+            current.name,
+            change.monthly_gbp,
+            change.growth,
+            None if current.stopped else change.item_end,
+            stopped,
+        )
+    return tuple(states.values())
+
+
+def _starting_state(item: SpendingItem, start: int) -> ItemState:
+    stopped = item.end is not None and item.end <= start
+    return ItemState(item.id, item.name, item.monthly_gbp, item.growth, item.end, stopped)
+
+
+def _ended(
+    end: Any,
+    start: int,
+    events: tuple[EventConfig[Any], ...],
+    event: EventConfig[Any],
+    scope: str | None,
+    months: int,
+) -> bool:
+    if end is None:
+        return False
+    if isinstance(end, int):
+        return end <= start
+    try:
+        resolved = editor.resolve(events, scope, months)
+        month = resolved.resolve_month(end, event.id, "config.item_end")
+    except ConfigError:
+        return False
+    return month <= start
+
+
+def chosen_item(
+    config: EventHousehold, scope: str | None, event: EventConfig[Any]
+) -> ItemState | None:
+    """Return the chosen item's state just before this Spending change."""
+    if not isinstance(event.config, SpendingChangeConfig) or event.config.action == "add":
+        return None
+    return next(
+        (item for item in items_before(config, scope, event) if item.id == event.config.item),
+        None,
+    )
+
+
+def fill_from_item(config: SpendingChangeConfig, item: ItemState) -> SpendingChangeConfig:
+    """Fill a change's growth and end from the item as it stands just before the change."""
+    return replace(
+        config,
+        item=item.id,
+        monthly_gbp=item.monthly_gbp if not item.stopped else config.monthly_gbp,
+        growth=item.growth,
+        item_end=None if item.stopped else item.end,
+    )
+
+
+def apply_action(
+    config: EventHousehold,
+    scope: str | None,
+    event: EventConfig[Any],
+    action: str,
+) -> EventConfig[Any]:
+    """Return the event with fields that match `action`."""
+    change = event.config
+    if not isinstance(change, SpendingChangeConfig):
+        return event
+    if action == "add":
+        name = change.item_name or DEFAULT_ITEM_NAME
+        item = item_id_from_name(name, taken_item_ids(config, scope, event.id))
+        growth = DEFAULT_GROWTH if change.action != "add" else (change.growth or DEFAULT_GROWTH)
+        amount = DEFAULT_AMOUNT if change.monthly_gbp is None else change.monthly_gbp
+        return replace(
+            event,
+            config=SpendingChangeConfig(
+                "add",
+                item,
+                name,
+                amount,
+                growth,
+                change.item_end,
+                "today",
+            ),
+        )
+    items = items_before(config, scope, event)
+    chosen = next((item for item in items if item.id == change.item), items[0] if items else None)
+    item_id = chosen.id if chosen is not None else (change.item or "")
+    if action == "stop":
+        return replace(event, config=SpendingChangeConfig("stop", item_id))
+    growth = change.growth or (chosen.growth if chosen is not None else DEFAULT_GROWTH)
+    amount = change.monthly_gbp
+    if amount is None:
+        amount = chosen.monthly_gbp if chosen is not None else DEFAULT_AMOUNT
+    end = change.item_end
+    if chosen is not None and (change.action != "change" or change.item != chosen.id):
+        growth = chosen.growth
+        end = None if chosen.stopped else chosen.end
+    basis = (
+        "today" if change.action == "stop" or change.amount_basis is None else change.amount_basis
+    )
+    if change.action == "stop":
+        basis = "today"
+    return replace(
+        event,
+        config=SpendingChangeConfig("change", item_id, None, amount, growth, end, basis),
+    )
+
+
+def _new_spending_change(
+    config: EventHousehold, scope: str | None, reserved: frozenset[str]
+) -> EventConfig[SpendingChangeConfig]:
+    """Create a Spending change that adds a named item."""
+    taken = {event.id for event in _all_events(config)} | reserved
+    number = 1
+    while f"spending_change_{number}" in taken:
+        number += 1
+    names = {event.name for event in _all_events(config)}
+    name, count = event_label("spending_change"), 1
+    while name in names:
+        count += 1
+        name = f"{event_label('spending_change')} {count}"
+    item_name = DEFAULT_ITEM_NAME
+    item = item_id_from_name(item_name, taken_item_ids(config, scope))
+    return EventConfig(
+        f"spending_change_{number}",
+        "spending_change",
+        name,
+        Timing(DEFAULT_START, None),
+        SpendingChangeConfig("add", item, item_name, DEFAULT_AMOUNT, DEFAULT_GROWTH, None, "today"),
+    )
+
+
+def _prepare_spending_change(
+    config: EventHousehold, scope: str | None, event: EventConfig[Any]
+) -> EventConfig[Any]:
+    """Keep a copied Spending change valid for this timeline."""
+    change = event.config
+    if not isinstance(change, SpendingChangeConfig):
+        return event
+    timing = Timing(event.timing.start, None)
+    if change.action == "add":
+        name = change.item_name or DEFAULT_ITEM_NAME
+        item = item_id_from_name(name, taken_item_ids(config, scope, event.id))
+        change = replace(
+            change,
+            item=item,
+            item_name=name,
+            growth=change.growth or DEFAULT_GROWTH,
+            monthly_gbp=DEFAULT_AMOUNT if change.monthly_gbp is None else change.monthly_gbp,
+            amount_basis="today",
+        )
+    elif change.amount_basis is None and change.action != "stop":
+        change = replace(change, amount_basis="today")
+    return replace(event, timing=timing, config=change)
 
 
 def _resolved_start(
@@ -842,6 +1121,122 @@ def _home_actions(shell: Shell, form: EditableForm) -> None:
             button("Restore checks", restore).mark("restore-checks")
 
 
+def _spending_change_actions(shell: Shell, form: EditableForm) -> None:
+    """Add Spending change notes, the future-amounts note, and More details."""
+    from app.inputs.amounts import future_note
+    from app.inputs.editor import calendar_of
+    from app.inputs.form import month_label
+    from app.inputs.growth import DRIVER_PAGES
+    from household_planner.events.spending_change import amount_basis
+
+    state = shell.state
+    assert state.config is not None
+    event = form.value
+    change = event.config
+    holder = next((c for c in shell.inputs if "hp-editor" in c.classes), None)
+    group = form._group_elements.get("Spending")
+    if holder is None or group is None:
+        return
+    for child in list(holder.descendants()):
+        if "hp-future-note" in getattr(child, "classes", ()):
+            child.delete()
+    details, _controls = group
+    body = list(details)[1]
+    for child in list(body):
+        markers = set(getattr(child, "_markers", ()))
+        if markers & {"no-items", "item-status", "later-change"}:
+            child.delete()
+    calendar = calendar_of(state.config.household, state.current_month)
+    start = event.timing.start if isinstance(event.timing.start, int) else 0
+    try:
+        resolved = editor.resolve(
+            editor.known_events(editor.timing_source(state), state.selected),
+            state.selected,
+            state.period.months,
+        )
+        start = next(item.timing.start for item in resolved.events if item.id == event.id)
+    except (ConfigError, StopIteration):
+        pass
+    today = amount_basis(change) == "today"
+    if today and change.action != "stop":
+        note = text("", "hp-future-note")
+        note.mark("future-note")
+        with note:
+            text(future_note(month_label(calendar.month_at(start))))
+            if "cpi" in DRIVER_PAGES:
+                link = text("How this is modeled", tag="button")
+                link.on("click", lambda: DRIVER_PAGES["cpi"](shell)).mark("future-modeled")
+        form_box = group[0].parent_slot.parent if group[0].parent_slot is not None else holder
+        note.move(form_box, list(form_box).index(group[0]))
+    details, _controls = group
+    body = list(details)[1]
+    chosen = chosen_item(state.config.household, state.selected, event)
+    if change.action != "add":
+        if not items_before(state.config.household, state.selected, event):
+            with body:
+                empty = text(NO_ITEMS, "hp-note")
+            empty.mark("no-items")
+        elif chosen is not None:
+            if chosen.stopped:
+                message = f"{chosen.name} has already stopped."
+            else:
+                message = f"{chosen.name} is currently £{chosen.monthly_gbp:,.0f} a month."
+            with body:
+                status = text(message, "hp-note")
+            status.mark("item-status")
+    with body:
+        later = text(CHANGE_NOTE, "hp-note")
+    later.mark("later-change")
+    existing = next(
+        (
+            child
+            for child in holder.descendants()
+            if "change-more" in getattr(child, "_markers", ())
+        ),
+        None,
+    )
+    variation = form._controls.get(("config", "growth", "variation_std"))
+    if change.action == "stop":
+        if existing is not None:
+            existing.set_visibility(False)
+        return
+    if variation is None:
+        if existing is not None:
+            existing.set_visibility(False)
+        return
+    if existing is not None:
+        existing.set_visibility(True)
+        slot = next(
+            (
+                child
+                for child in existing.descendants()
+                if "hp-growth" in getattr(child, "classes", ())
+            ),
+            None,
+        )
+        if slot is not None:
+            for child in list(slot):
+                if child is not variation.element:
+                    child.delete()
+            if variation.element not in list(slot):
+                variation.element.move(slot)
+        return
+    with holder:
+        more = box("hp-form")
+        with more:
+            details_more = box(tag="details")
+            with details_more:
+                text("More details", tag="summary")
+                with box("hp-fields"):
+                    slot = box("hp-growth")
+    variation.element.move(slot)
+    spending = form._group_elements["Spending"][0]
+    form_box = spending.parent_slot.parent if spending.parent_slot is not None else holder
+    more.move(form_box, list(form_box).index(spending) + 1)
+    details_more.props(remove="open")
+    more.mark("change-more")
+
+
 def decorate_editor(shell: Shell) -> None:
     """Add Delete event and the parental leave actions to the open editor."""
     state = shell.state
@@ -873,6 +1268,8 @@ def decorate_editor(shell: Shell) -> None:
         _cap_actions(shell, form)
     if isinstance(event.config, NewHomeConfig):
         _home_actions(shell, form)
+    if isinstance(event.config, SpendingChangeConfig):
+        _spending_change_actions(shell, form)
     form._mark_edits()
     changed = state.selected is not None and any(e.id == event.id for e in config.shared_events)
     if not changed:

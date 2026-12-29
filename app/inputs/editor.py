@@ -29,6 +29,7 @@ from household_planner.config import ConfigError, EventHousehold
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, TimingReference
 from household_planner.events.scenario import ResolvedScenario, resolve_period, resolve_scenarios
+from household_planner.events.spending_change import SpendingChangeConfig, amount_basis
 from household_planner.events.timing import ResolvedEvents, resolve_timing
 
 if TYPE_CHECKING:
@@ -214,7 +215,11 @@ class _EventForm(EditableForm):
         return (type(value_at(self.value, path[:-1])), path[-1]) in END_FIELDS
 
     def _applies(self, path: Path) -> bool:
-        return path not in (("id",), ("type",)) and super()._applies(path)
+        if path in (("id",), ("type",)):
+            return False
+        if path == ("timing", "end") and isinstance(self.value.config, SpendingChangeConfig):
+            return False
+        return super()._applies(path)
 
     def _render_field(self, path: Path, definition: FieldDef, label: str) -> Any:
         control = super()._render_field(path, definition, label)
@@ -231,6 +236,16 @@ class _EventForm(EditableForm):
         return control
 
     def _widget(self, path: Path, definition: FieldDef, kind: Kind, value: Any) -> ui.element:
+        if path == ("config", "item") and isinstance(self.value.config, SpendingChangeConfig):
+            return self._item_select(value)
+        if path == ("config", "amount_basis") and isinstance(
+            self.value.config, SpendingChangeConfig
+        ):
+            shown = "start_month" if value is None else value
+            options = dict(definition.choices)
+            return ui.select(
+                options, value=shown, on_change=lambda e: self.edit(path, e.value)
+            ).props("outlined dense options-dense")
         if isinstance(value, TimingReference):
             label = self._editor.link(value)
             month = self._editor.month(value, path)
@@ -291,7 +306,49 @@ class _EventForm(EditableForm):
         key = (owner, path[-1])
         if key in HIDDEN_VALUES and value_at(self._baseline, path) is not None:
             return HIDDEN_VALUES[key]
+        config = self.value.config
+        if isinstance(config, SpendingChangeConfig) and path[:1] == ("config",):
+            if config.action == "add" and path[-1] == "item":
+                return value
+            if not self._applies(path):
+                return None
         return super()._settle(path, value)
+
+    def _item_select(self, value: Any) -> ui.element:
+        options = self._item_options()
+        if value and value not in options:
+            options = {**options, str(value): str(value)}
+        shown = value if value in options else next(iter(options), None)
+        return ui.select(
+            options or {"": "Choose a spending item"},
+            value=shown,
+            on_change=lambda e: self.edit(("config", "item"), e.value),
+        ).props("outlined dense options-dense")
+
+    def _item_options(self) -> dict[str, str]:
+        from app.inputs.events import items_before
+
+        state = self._editor.shell.state
+        if state.config is None or not isinstance(self.value.config, SpendingChangeConfig):
+            return {}
+        return {
+            item.id: item.name
+            for item in items_before(state.config.household, state.selected, self.value)
+        }
+
+    def refresh_items(self) -> None:
+        """Update the spending-item choices after timing or household changes."""
+        control = self._controls.get(("config", "item"))
+        if control is None or not isinstance(self.value.config, SpendingChangeConfig):
+            return
+        widget = list(control.element)[1]
+        if not isinstance(widget, ui.select):
+            return
+        options = self._item_options()
+        current = self.value.config.item
+        if current and current not in options:
+            options = {**options, current: current}
+        widget.set_options(options or {current: current or "Choose a spending item"}, value=current)
 
     def edit(self, path: Path, value: Any) -> None:
         hidden = {p for p in self._controls if not self._applies(p)}
@@ -306,10 +363,65 @@ class _EventForm(EditableForm):
                     self._display(other, loaded)
             self._check(self._controls[path], value)
             self.value = self._sync_dependents(path)
+            self.value = self._sync_spending_change(path)
             self._refresh_visibility()
             self._changed(self.value)
             return
         super().edit(path, value)
+
+    def _sync_spending_change(self, path: Path) -> Any:
+        """Keep Spending change fields in step with the chosen action, item, and name."""
+        from app.inputs.events import (
+            apply_action,
+            fill_from_item,
+            item_id_from_name,
+            items_before,
+            taken_item_ids,
+        )
+
+        if not isinstance(self.value.config, SpendingChangeConfig):
+            return self.value
+        state = self._editor.shell.state
+        if state.config is None:
+            return self.value
+        household = state.config.household
+        event = self.value
+        change = event.config
+        if path == ("config", "action"):
+            event = apply_action(household, state.selected, event, str(change.action))
+        elif path == ("config", "item") and change.action == "change":
+            chosen = next(
+                (
+                    item
+                    for item in items_before(household, state.selected, event)
+                    if item.id == change.item
+                ),
+                None,
+            )
+            if chosen is not None:
+                event = replace(event, config=fill_from_item(change, chosen))
+        elif path == ("config", "item_name") and change.action == "add" and change.item_name:
+            taken = taken_item_ids(household, state.selected, event.id)
+            event = replace(
+                event, config=replace(change, item=item_id_from_name(change.item_name, taken))
+            )
+        if event is self.value:
+            return self.value
+        self.value = event
+        for other in list(self._controls):
+            if not other or other[0] != "config":
+                continue
+            control = self._controls.get(other)
+            if control is None:
+                continue
+            try:
+                current = value_at(event, other)
+            except (AttributeError, IndexError, KeyError, TypeError):
+                continue
+            self._check(control, current)
+            self._display(other, current)
+        self.refresh_items()
+        return event
 
     def refresh_hints(self) -> None:
         """Update the last active month of each end and the offsets from the start."""
@@ -505,12 +617,15 @@ class _Editor:
 
         if self.event.type == "job":
             return
+        today = False
+        if isinstance(self.event.config, SpendingChangeConfig):
+            today = amount_basis(self.event.config) == "today"
         decorate(
             self.shell,
             self.form,
             start=self.start(),
             calendar=self.calendar,
-            today=False,
+            today=today,
         )
 
     def _refresh(self) -> None:
@@ -518,6 +633,11 @@ class _Editor:
 
         decorate_event(self.shell, self.form, self.event)
         self._decorate_amounts()
+        self.form.refresh_items()
+        if isinstance(self.event.config, SpendingChangeConfig):
+            from app.inputs.events import _spending_change_actions
+
+            _spending_change_actions(self.shell, self.form)
         if self.readonly:
             self.form.lock()
         self._title.set_text(self.event.name)
