@@ -37,6 +37,7 @@ from household_planner.monthly import MonthlyRecorder
 from household_planner.result import SimulationResult
 from household_planner.settlement import settle
 from household_planner.spending import Spending
+from household_planner.tax_and_mortgage import mortgage_cash_payment
 from household_planner.trace import TraceCallback, Tracer
 
 
@@ -243,12 +244,14 @@ def run_simulation(
         else:
             if tracer is not None:
                 tracer.repay()
+            charged = mortgage_cash_payment(loan.balance, loan.rate, loan.payment)
+            interest = loan.balance * (loan.rate / 12.0)
             loan.balance = np.maximum(
                 0.0,
-                loan.balance - np.maximum(0.0, loan.payment - loan.balance * (loan.rate / 12.0)),
+                loan.balance - np.maximum(0.0, charged - interest),
             )
             loan.remaining_months = np.maximum(0.0, loan.remaining_months - 1.0)
-            ledger.add_outflow(Outflow.MORTGAGE, loan.payment)
+            ledger.add_outflow(Outflow.MORTGAGE, charged)
 
         timeline.step(Phase.SAVING, context)
 

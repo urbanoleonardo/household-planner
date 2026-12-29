@@ -20,6 +20,7 @@ from household_planner.ledger import (
     channel_total,
     entries_total,
 )
+from household_planner.tax_and_mortgage import mortgage_cash_payment
 
 CASH = "cash"
 MORTGAGE = "mortgage"
@@ -202,10 +203,11 @@ class Tracer:
         """Record the month's mortgage interest and repayment before they are applied."""
         loan = self._state.mortgage
         interest = loan.balance * (loan.rate / 12.0)
-        principal = loan.payment - interest
+        charged = mortgage_cash_payment(loan.balance, loan.rate, loan.payment)
+        principal = charged - interest
         paid = np.maximum(0.0, principal)
         self._returns[MORTGAGE] += interest
-        self._repayment += loan.payment
+        self._repayment += charged
         self._dropped[MORTGAGE] += (principal - paid) + _floor(loan.balance - paid)
 
     def cash(self, to_isa: Amount, unfloored: Amount) -> None:

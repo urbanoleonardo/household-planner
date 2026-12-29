@@ -62,6 +62,18 @@ def monthly_pmt(
     return principal * (r * factor) / (factor - 1.0)
 
 
+def mortgage_cash_payment(
+    balance: np.ndarray, annual_rate: np.ndarray, payment: np.ndarray
+) -> np.ndarray:
+    """Return the cash charged this month, capped at the amount still owed.
+
+    The amount still owed is the opening balance plus that month's interest. A zero balance
+    charges nothing. A payment that would clear the loan charges only what is still owed.
+    """
+    owed = np.maximum(0.0, balance + balance * (annual_rate / 12.0))
+    return np.minimum(np.maximum(payment, 0.0), owed)
+
+
 def loan_for_payment(payment: float, annual_rate: np.ndarray, term: int) -> np.ndarray:
     """Return the loan that a monthly `payment` repays over `term` months."""
     r_m = annual_rate / 12.0
