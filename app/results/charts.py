@@ -824,6 +824,14 @@ def _stress(rows: Sequence[Series], reference: str) -> None:
         _image(draw, title, rows, "stress")
 
 
+def _shows_remortgage(state: AppState, rows: Sequence[Series]) -> bool:
+    """Return whether the remortgage chart applies to these results."""
+    if any(row.remortgages for row in rows):
+        return True
+    config = state.ran_with or state.config
+    return config is None or config.household.household.mortgage is not None
+
+
 def render_others(shell: Shell) -> None:
     """Draw the savings, next-home, remortgage, and low-cash charts."""
     state = shell.state
@@ -832,5 +840,6 @@ def render_others(shell: Shell) -> None:
     with box("hp-charts"):
         _split(rows, reference)
         _house(state, rows, reference)
-        _remortgage(rows, reference)
+        if _shows_remortgage(state, rows):
+            _remortgage(rows, reference)
         _stress(rows, reference)

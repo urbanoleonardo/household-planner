@@ -206,8 +206,13 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "members": _section("People and current jobs", items=("Person {n}",))
         },
         "Current home and mortgage": {
-            "mortgage": _section("Current home and mortgage"),
-            "rent": _section("Rent"),
+            "mortgage": _section(
+                "Current home and mortgage",
+                visible=lambda household: household.mortgage is not None,
+            ),
+        },
+        "Rent": {
+            "rent": _section("Rent", visible=lambda household: household.rent is not None),
         },
         "Monthly spending": {"spending": _section("Monthly spending")},
         "Emergency fund and savings pots": {
@@ -290,6 +295,11 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "start": _month("Starts", low=0),
             "end": _month("Stops", low=1),
             "growth": _section("Growth"),
+        }
+    },
+    config.RentConfig: {
+        "": {
+            "monthly_gbp": _monthly("Monthly rent"),
         }
     },
     config.LoanConfig: {
@@ -580,6 +590,7 @@ FIELDS: Mapping[type, Mapping[str, FieldDef]] = {
 COLLAPSED_GROUPS = frozenset(
     {
         "Current home and mortgage",
+        "Rent",
         "Monthly spending",
         "Emergency fund and savings pots",
         "Starting balances",
@@ -596,6 +607,7 @@ SETUP_ORDER = (
     "Country",
     "People and current jobs",
     "Current home and mortgage",
+    "Rent",
     "Monthly spending",
     "Emergency fund and savings pots",
     "Starting balances",
@@ -746,7 +758,6 @@ _UNSHOWN = frozenset(
         (config.MemberConfig, "current_job"),
         (config.SpendingItem, "id"),
         (config.SavingsPot, "id"),
-        (config.StartingHousehold, "rent"),
     }
 )
 """Fields that have no form control yet."""

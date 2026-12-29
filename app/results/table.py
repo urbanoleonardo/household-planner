@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 EMPTY = "–"
 _EXPANDED: WeakKeyDictionary[Shell, set[str]] = WeakKeyDictionary()
+_REMORTGAGE_KEYS = frozenset({"remortgage_payment_p50", "ltv_within_threshold_pct"})
 
 
 def format_value(output: Output) -> str:
@@ -42,6 +43,11 @@ def share_note(output: Output) -> str | None:
 
 def _budget_shown(outputs: Sequence[Output]) -> bool:
     """Whether a budget check is present for at least one scenario."""
+    return any(output.value is not None or output.after_end for output in outputs)
+
+
+def _shown(outputs: Sequence[Output]) -> bool:
+    """Whether an output is present for at least one scenario."""
     return any(output.value is not None or output.after_end for output in outputs)
 
 
@@ -226,6 +232,8 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
                 first = outputs[0]
                 if first.basis is Basis.MIXED and not _budget_shown(outputs):
                     continue
+                if first.key in _REMORTGAGE_KEYS and not _shown(outputs):
+                    continue
                 if first.group is not group:
                     group = first.group
                     with box("hp-group", "tr"), box(tag="th").props(f"colspan={len(runs) + 1}"):
@@ -284,6 +292,8 @@ def _measures(
     check = 0
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
         if output.basis is Basis.MIXED and output.key not in shown:
+            continue
+        if output.key in _REMORTGAGE_KEYS and output.key not in shown:
             continue
         check += output.basis is Basis.MIXED
         if not expanded and output.key not in compare.MAIN_MEASURES:

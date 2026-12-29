@@ -413,12 +413,23 @@ def setup_summaries(household: Any, calendar: Calendar) -> dict[str, str]:
     people = len(household.members)
     jobs = sum(member.current_job is not None for member in household.members)
     home = household.mortgage
-    remortgage = home.remortgage
+    remortgage = None if home is None else home.remortgage
     until = (
         f" · fixed until {month_label(calendar.month_at(remortgage.fixed_until))}"
         if remortgage is not None
         else ""
     )
+    if household.rent is not None:
+        housing = {"Rent": f"{_money(household.rent.monthly_gbp)} a month"}
+    elif home is not None:
+        housing = {
+            "Current home and mortgage": (
+                f"{_money(home.current_balance_gbp)} mortgage at {home.initial_rate * 100:.2f}%"
+                f"{until}"
+            )
+        }
+    else:
+        housing = {}
     monthly = (
         household.spending.living_monthly_gbp
         + household.spending.fixed_bills_monthly_gbp
@@ -433,9 +444,7 @@ def setup_summaries(household: Any, calendar: Calendar) -> dict[str, str]:
             f"{people} {'person' if people == 1 else 'people'} · "
             f"{jobs} current job{'s' if jobs != 1 else ''}"
         ),
-        "Current home and mortgage": (
-            f"{_money(home.current_balance_gbp)} mortgage at {home.initial_rate * 100:.2f}%{until}"
-        ),
+        **housing,
         "Monthly spending": (
             f"{_money(monthly)} a month · {items} spending item{'s' if items != 1 else ''}"
         ),
@@ -531,7 +540,14 @@ def render(shell: Shell) -> None:
         config.household.household,
         calendar,
         update,
-        notes={"Estate charge": ESTATE_NOTE},
+        notes={
+            "Estate charge": ESTATE_NOTE,
+            **(
+                {"Rent": "Rent stays at this amount. It does not rise with inflation."}
+                if config.household.household.rent is not None
+                else {}
+            ),
+        },
         summaries=setup_summaries(config.household.household, calendar),
     )
     job.attach_rows(shell, form)
