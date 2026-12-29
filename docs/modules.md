@@ -414,7 +414,7 @@ and mobile. It holds no simulation logic.
 
 | Module | Purpose |
 | --- | --- |
-| `app/__init__.py` | The app package |
+| `app/__init__.py` | The app package. Puts `src/` on `sys.path` so a checkout can import `household_planner`. |
 | `app/main.py` | Starts the app on localhost |
 | `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs |
 | `app/state.py` | The state of one app session |

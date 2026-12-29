@@ -24,7 +24,7 @@ Add `--extra calibration` if you work on the PyMC fitting code.
 To try the app with the synthetic examples:
 
 ```bash
-uv run --extra app python -m app.main
+./scripts/run-app.sh
 ```
 
 To try the app with fitted economic models, build them into a config folder outside the
@@ -33,7 +33,7 @@ repository and start the app with that folder. See
 
 ```bash
 uv run python -m household_planner.fit_all ~/household-planner-data
-uv run --extra app python -m app.main ~/household-planner-data
+./scripts/run-app.sh ~/household-planner-data
 ```
 
 ## Run the checks

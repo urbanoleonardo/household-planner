@@ -53,8 +53,12 @@ checkout, because the app, example configs, and data live in the repository.
 Start the app with the synthetic example household:
 
 ```bash
-uv run --extra app python -m app.main
+./scripts/run-app.sh
 ```
+
+The script installs the `app` extra from the lockfile, keeps extras already in the environment,
+and starts the server. You can also run `uv run --extra app python -m app.main` from the
+repository root.
 
 It opens at `http://127.0.0.1:8080`. Choose **Run simulation**, or **Run** on mobile, to see the
 results. The **Models** area shows how the economic models work. The example run uses fixed
@@ -64,7 +68,7 @@ app with that config folder.
 To use your own household, pass the folder that holds your config files:
 
 ```bash
-uv run --extra app python -m app.main ~/household-planner-data
+./scripts/run-app.sh ~/household-planner-data
 ```
 
 [Private data](#private-data) explains how to set up that folder. Add `--port` to change the
@@ -101,7 +105,7 @@ repository:
 3. Start the app with that folder:
 
 ```bash
-uv run --extra app python -m app.main ~/household-planner-data
+./scripts/run-app.sh ~/household-planner-data
 ```
 
 In the Python example above, use these two paths in place of the example files:
