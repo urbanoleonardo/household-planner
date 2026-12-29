@@ -22,10 +22,13 @@ only what it holds. The withdrawn amounts are spent. They are not left in cash.
 - If cash, the savings pots, and the ISA are all gone, any unpaid remainder is still dropped.
   Later spending is not reduced. Cash stays at zero.
 
-A savings pot is filled only from surplus. A month that cannot cover its spending does not
-also add that month's pot saving. The draw happens before that month's growth, so money
-spent this month does not earn this month's return. A later surplus can fill the pots, cash,
-and the ISA again, in the existing order.
+A savings pot is filled only from surplus. Cash does not fund pot saving. A month with no
+surplus after spending and transfers adds nothing to a savings pot, even when cash still
+covers the month. A month whose surplus is smaller than the requested saving adds only that
+surplus. A month that cannot cover its spending adds no pot saving, so a drawn pot is not
+refilled in the same month. The draw happens before that month's growth, so money spent this
+month does not earn this month's return. A later surplus can fill the pots, cash, and the
+ISA again, in the existing order.
 
 Rent, a later home purchase, reported total wealth, and the market drivers are unchanged.
 Total wealth is still accessible savings plus pensions.
@@ -36,6 +39,9 @@ Total wealth is still accessible savings plus pensions.
   household balances.
 - The current settlement path fills savings pots, then cash up to the emergency target, then
   the ISA, and floors cash at zero.
+- The earlier settlement path still moved the requested pot saving out of cash when the month
+  had no surplus. This rule fills a pot only from surplus, so cash no longer funds that
+  saving.
 - The decision that a cash shortfall spends savings pots first, then the ISA, leaves the
   remortgage pot for the mortgage, and does not draw pensions or child savings.
 
@@ -91,12 +97,29 @@ Cash is £0.00. Spending exceeds income by £500.00. The savings pots are empty.
 Cash starts at £80.00. Income equals spending, so cash stays £80.00. The ISA holds £1,000.00.
 Cash is below £100.00, but the ISA is not gone, so cash stress is not marked.
 
+### Pot saving with cash left and no surplus
+
+Cash is £8,000.00. Income is £2,000.00. Spending is £1,500.00. A transfer of £500.00 leaves
+the month with no surplus. A savings pot starts at £0.00 and requests £500.00.
+
+- The pot stays at £0.00. Cash does not fund the saving.
+- Cash stays at £8,000.00.
+- The transfer is paid.
+- Cash is not below £100.00, so cash stress is not marked.
+
 ## Expected effect
 
 A path whose cash runs out can keep going while savings pots or the ISA still hold money.
 Those balances fall by the shortfall, and later returns apply only to what remains. Accessible
 savings and reported total wealth fall on paths that previously dropped the unpaid shortfall
-instead of spending savings. Paths that never exhaust cash are unchanged.
+instead of spending savings.
+
+A path that never exhausts cash can still change. A savings pot is now filled only from
+surplus, so a month that still covers its spending no longer moves cash into the pot. Cash
+stays higher in that month. A later surplus then refills cash sooner, and more of that later
+surplus can reach the ISA. Ending wealth can rise or fall on those paths, because the ISA
+return applies to a different balance. The savings pot itself can end lower when earlier
+months saved less.
 
 The share of futures marked with cash stress falls where cash dropped below the warning level
 while savings pots or the ISA still held money. It stays marked where those allowed savings
@@ -104,8 +127,11 @@ are also gone.
 
 On the synthetic example, the share of futures marked with cash stress falls from 0.02% to
 0.00% on the two income-cap scenarios, because those futures still held savings pots or the
-ISA. Median wealth on Offer B without the income cap falls by £17. Every other recorded
-golden field stays unchanged.
+ISA. Offer B without the income cap draws no savings pot and no ISA, and no path on that
+scenario hits cash zero. Its median wealth still falls from £755,178 to £755,161, because a
+savings pot is filled only from surplus and cash no longer funds that saving. Unrounded
+median wealth moves from 755178.28 to 755161.23. Every other recorded golden field stays
+unchanged.
 
 ## Limits
 
@@ -123,6 +149,6 @@ golden field stays unchanged.
 
 ## Reproducing
 
-The ordinary month, the pot-then-ISA month, the exhausted-savings month, and the warning-level
-month follow from the stated cash, balances, and shortfall, with zero growth. No historical
-data is used.
+The ordinary month, the pot-then-ISA month, the exhausted-savings month, the warning-level
+month, and the pot-saving month with no surplus follow from the stated cash, balances,
+income, spending, transfers, and shortfall, with zero growth. No historical data is used.

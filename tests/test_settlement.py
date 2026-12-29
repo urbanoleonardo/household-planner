@@ -163,6 +163,28 @@ def test_cash_below_threshold_without_empty_savings_is_not_stress() -> None:
     assert not state.cash_stress.any()
 
 
+def test_pot_saving_needs_surplus_even_when_cash_remains() -> None:
+    """Check that a month with cash and no surplus after transfers does not fill a pot."""
+    state = _state(cash=8_000.0)
+    pot = state.declare_account("pot", Growth.NONE, liquid=True, balance=0.0, cap=4_000.0)
+    reserve = state.declare_account(
+        "reserve", Growth.CASH_ISA, liquid=True, balance=0.0, transfer_after=Outflow.MORTGAGE
+    )
+    ledger = Ledger()
+    ledger.add_income("primary", 2_000.0)
+    ledger.add_outflow(Outflow.LIVING, 1_500.0)
+    ledger.add_transfer("reserve", 500.0)
+    ledger.add_surplus_saving("pot", 500.0)
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [8_000.0])
+    np.testing.assert_allclose(pot.balance, [0.0])
+    np.testing.assert_allclose(reserve.balance, [500.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [0.0])
+    assert not state.cash_stress.any()
+
+
 def test_shortfall_does_not_fill_a_savings_pot() -> None:
     """Check that a month cash cannot cover does not also add that month's pot saving."""
     state = _state(cash=100.0)
