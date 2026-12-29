@@ -111,6 +111,20 @@ Maps simulation month offsets to calendar months. `Calendar` converts between th
 - **Inputs:** a start month and a number of months.
 - **Outputs:** calendar months for offsets and offsets for calendar months.
 
+### `src/household_planner/household_sheet.py`
+
+Reads a folder of exported household-sheet snapshot tables and merges a Mortgage payment
+snapshot into a household file. It starts from a given household file, or from the synthetic
+example when none is given. Today and Income must be present. The sheet updates the fields it
+holds. Scenarios, shared events, and fields the sheet leaves empty stay as they are. A Rent
+snapshot is refused. The command
+`python -m household_planner.household_sheet SNAPSHOT DESTINATION` writes only outside the
+repository.
+
+- **Inputs:** a snapshot folder, a destination outside the repository, and an optional
+  household file.
+- **Outputs:** a household YAML file that the current loader can read.
+
 ## Simulation core
 
 ### `src/household_planner/engine.py`
