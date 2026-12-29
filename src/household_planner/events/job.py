@@ -31,7 +31,7 @@ from household_planner.events.base import (
     ScenarioView,
     event_error,
 )
-from household_planner.growth import YearlyGrowth
+from household_planner.growth import YearlyGrowth, carry_forward
 from household_planner.investments import ShareAward
 from household_planner.ledger import Ledger
 
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from household_planner.engine import MonthState, RunState
 
 PAY_RULES = ("full", "flat_salary")
+AMOUNT_BASES = ("today", "start_month")
 INCOME_CAP_ACTIVE = "income_cap_active"
 """Fact holding the set of members whose income cap is active this month."""
 PARENTAL_LEAVE = "parental_leave"
@@ -60,7 +61,9 @@ class JobConfig:
     With saved investment fits, `rsu_index` optionally chooses the equity index RSUs follow,
     and `rsu_company_std` optionally adds yearly company-specific variation.
     `sign_on_bonus_gbp` optionally pays a one-off gross bonus in a New job's start month.
-    A current job leaves it `None`.
+    A current job leaves it `None`. `amount_basis` is `today` when the salary, sign-on bonus,
+    and RSU grant are in today's money, or `start_month` when they are already in the money of
+    the job's start month. A missing basis is read as `start_month`.
     """
 
     member: str
@@ -85,6 +88,7 @@ class JobConfig:
     rsu_index: str | None = None
     rsu_company_std: float | None = None
     sign_on_bonus_gbp: float | None = None
+    amount_basis: str = "start_month"
 
 
 RULES: dict[str, Rule] = {
@@ -190,6 +194,9 @@ class JobInstance:
         self._n_paths = n_paths
         self._caps = caps
         self._gross = np.full(n_paths, config.base_salary_gbp)
+        self._sign_on_gbp = config.sign_on_bonus_gbp
+        self._rsu_total = config.rsu_total_usd
+        self._carried = config.amount_basis != "today"
         self._paid_months = config.paid_parental_leave_weeks / run.priors.weeks_per_month
         growth = config.growth
         self._growth = (
@@ -218,6 +225,8 @@ class JobInstance:
         config = self._config
         elapsed = month.month - self._start
         if phase is Phase.PAY_GROWTH:
+            if not self._carried:
+                self._carry(state.inflation)
             if self._growth is not None:
                 self._gross *= self._growth.step(elapsed, state.inflation)
             elif self._grows and config.pay_rules == "full" and elapsed > 0 and elapsed % 12 == 0:
@@ -232,6 +241,16 @@ class JobInstance:
                 self._full_pay(month.month, state.ledger)
             else:
                 self._flat_pay(month.month, state.ledger)
+
+    def _carry(self, inflation: Any) -> None:
+        """Scale today's-money amounts once, in the job's start month."""
+        if self._carried:
+            return
+        self._carried = True
+        self._gross = carry_forward(self._gross, inflation)
+        if self._sign_on_gbp is not None:
+            self._sign_on_gbp = carry_forward(self._sign_on_gbp, inflation)
+        self._rsu_total = carry_forward(self._rsu_total, inflation)
 
     def _bonus(self) -> np.ndarray:
         """Draw the bonus as a share of salary."""
@@ -267,23 +286,21 @@ class JobInstance:
             and elapsed % 12 == 0
         ):
             if self._award is not None:
-                return (config.rsu_total_usd / config.rsu_vest_years) * (
-                    self._award.pounds_per_dollar()
-                )
+                return (self._rsu_total / config.rsu_vest_years) * self._award.pounds_per_dollar()
             multiplier = np.clip(
                 self._draws.normal(
                     "job.rsu", priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std
                 ),
                 *priors.rsu_value_multiplier_bounds,
             )
-            return (config.rsu_total_usd / config.rsu_vest_years) * priors.usd_to_gbp * multiplier
+            return (self._rsu_total / config.rsu_vest_years) * priors.usd_to_gbp * multiplier
         return np.zeros(self._n_paths)
 
     def _sign_on(self, month: int) -> np.ndarray:
         """Return the gross sign-on bonus paid in this month, or zeros."""
-        amount = self._config.sign_on_bonus_gbp
+        amount = self._sign_on_gbp
         if month == self._start and amount is not None:
-            return np.full(self._n_paths, amount)
+            return np.broadcast_to(np.asarray(amount, dtype=float), (self._n_paths,)).copy()
         return np.zeros(self._n_paths)
 
     def _full_pay(self, month: int, ledger: Ledger) -> None:
@@ -325,7 +342,7 @@ class JobInstance:
     def _flat_pay(self, month: int, ledger: Ledger) -> None:
         """Record pay under the `flat_salary` rules."""
         config = self._config
-        salary = config.base_salary_gbp if self._growth is None else self._gross
+        salary = self._gross
         bonus = (
             self._bonus()
             if self._has_bonus and month % 12 == config.bonus_month_of_year
@@ -422,6 +439,8 @@ class JobPrimitive:
         check_event_growth(config.growth, scenario.name, event.id)
         if config.pay_rules not in PAY_RULES:
             raise scenario.error(event.id, "config.pay_rules", "must be full or flat_salary.")
+        if config.amount_basis not in AMOUNT_BASES:
+            raise scenario.error(event.id, "config.amount_basis", "must be today or start_month.")
         if config.pay_rules == "flat_salary" and filled.rsu_total_usd != 0.0:
             raise scenario.error(event.id, "config.rsu_total_usd", "must be 0 for flat_salary.")
         if (

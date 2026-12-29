@@ -37,6 +37,20 @@ def driver_path(setting: GrowthSetting, inflation: Any) -> DriverPath:
     return DRIVERS[setting.driver](inflation)
 
 
+def carry_forward_factor(inflation: Any) -> np.ndarray:
+    """Return the CPI factor that carries today's money to this month.
+
+    The factor is the CPI index accumulated over the months before this one. It is 1 in
+    month 0. Callers take it once, in the month that uses the amount.
+    """
+    return inflation.cumulative / (1.0 + inflation.monthly)
+
+
+def carry_forward(amount: np.ndarray | float, inflation: Any) -> np.ndarray:
+    """Scale an amount in today's money by this month's carry-forward factor."""
+    return np.asarray(amount, dtype=float) * carry_forward_factor(inflation)
+
+
 def growth_index(setting: GrowthSetting, month: int, inflation: Any) -> np.ndarray | float:
     """Return the growth of an amount from the start of the simulation through `month`.
 

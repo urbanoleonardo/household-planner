@@ -38,6 +38,28 @@ def _write(path: Path, content: Any) -> Path:
     return path
 
 
+def _job_configs(mapping: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the config of each New job in a household mapping."""
+    events = list(mapping.get("shared_events", []))
+    for scenario in mapping.get("scenarios", []):
+        events.extend(scenario.get("events", []))
+    return [event["config"] for event in events if event.get("type") == "job"]
+
+
+def _assert_job_bases(mapping: dict[str, Any]) -> None:
+    """Check that export writes each New job's default amount basis."""
+    for config in _job_configs(mapping):
+        assert config["amount_basis"] == "start_month"
+
+
+def _without_job_bases(mapping: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of a household mapping without New job amount bases."""
+    copied = copy.deepcopy(mapping)
+    for config in _job_configs(copied):
+        config.pop("amount_basis", None)
+    return copied
+
+
 def test_written_config_set_reloads_unchanged(tmp_path: Path) -> None:
     """Check that a config set written outside the repository reloads unchanged."""
     folder = tmp_path / "saved"
@@ -107,7 +129,11 @@ def test_mappings_match_the_files_and_round_trip() -> None:
 
     for name, mapping in (("household", household), ("market", market)):
         text = (DEFAULT_CONFIG_FOLDER / f"example_{name}.yaml").read_text(encoding="utf-8")
-        assert mapping == yaml.safe_load(text)
+        expected = yaml.safe_load(text)
+        if name == "household":
+            _assert_job_bases(mapping)
+            mapping = _without_job_bases(mapping)
+        assert mapping == expected
     assert event_household_from_mapping(household, SCHEMA) == CONFIG.household
     assert market_priors_from_mapping(market) == CONFIG.market
 

@@ -64,7 +64,11 @@ def test_example_household_loads() -> None:
         job = member.pop("current_job")
         if job is not None:
             assert job["end"] is None
-            member["current_job"] = {k: v for k, v in job["config"].items() if v is not None}
+            member["current_job"] = {
+                k: v
+                for k, v in job["config"].items()
+                if v is not None and not (k == "amount_basis" and v == "start_month")
+            }
     for item in dataclasses.fields(LoanConfig):
         if is_optional(item) and item.name not in raw["mortgage"]:
             assert sections["mortgage"].pop(item.name) is None
