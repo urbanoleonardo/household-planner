@@ -14,6 +14,8 @@ A rent start treats the rent as monthly housing spending.
 
 - Each month the household pays the rent amount. The whole payment is spent. It does not reduce
   a loan and it does not create home equity.
+- The rent stays at the amount entered. It does not rise with CPI. A later change to the rent
+  is a separate event.
 - The run has no mortgage. It charges no mortgage payment, amortizes no loan, and records no
   mortgage balance.
 - The run has no home. It grows no home value and records no home equity.
@@ -43,9 +45,19 @@ balance of zero. The New home check does not require a current mortgage, and it 
 a home the household does not own as still owned.
 
 The check uses that event's own highest monthly mortgage payment and mortgage term, and the
-market mortgage rate the run uses for a new loan. Usable savings are the household's accessible
-savings, less the later emergency-fund target and the event's extra savings kept aside. Current
-home equity adds nothing.
+market mortgage rate of the check month. The new loan's loan-to-value is not known until the
+purchase price is known, so the check adds no loan-to-value premium.
+
+- With saved interest-rate fits, the rate is that year's 75% loan-to-value mortgage rate.
+- Without those fits, the rate is the fixed assumptions' mortgage rate before the loan-to-value
+  spread: the same market draw a remortgage uses, taken in the check month, at the 85% reference
+  loan-to-value, then held within the market bounds.
+- A supplied mortgage-rate path, when the run has one, is that market rate.
+
+The fitted reference is 75% and the fixed reference is 85%, matching the two market paths the
+run already uses. Usable savings are the household's accessible savings, less the later
+emergency-fund target and the event's extra savings kept aside. Current home equity adds
+nothing.
 
 New home still only reports a budget. It does not buy the home, sell a home, or start a new
 loan. Buying stays later work. A mortgage household keeps today's New home check, which uses
@@ -58,6 +70,9 @@ that household's current home equity, mortgage balance, and current loan rate.
 - The decision that a rent household later buying a home has current equity and mortgage
   balance of zero, and that the New home check uses that event's payment limit and term and the
   run's market mortgage rate.
+- The decision that rent stays at the amount entered and does not rise with CPI.
+- The decision that the New home check on a rent household uses that market mortgage rate with
+  no loan-to-value premium.
 - The current mortgage path in the simulator: the payment is charged in full, interest is the
   monthly share of the annual rate, and principal reduces the balance.
 - [Interest rate models](interest-rates.md) and the fixed market assumptions, for the mortgage
@@ -74,11 +89,11 @@ to rent data.
 | Input | Meaning |
 | --- | --- |
 | Housing type | Rent, or mortgage. One type at the start. |
-| Monthly rent | The rent charged each month on a rent start. 0 or more. |
+| Monthly rent | The rent charged each month on a rent start. 0 or more. It stays at this amount and does not rise with CPI. |
 | Mortgage fields | Purchase price, balance, rate, remaining term, and payment. Required on a mortgage start. Rejected on a rent start. |
 | New home payment limit | Highest monthly mortgage payment on the New home event. |
 | New home term | Term of the new mortgage, in months. |
-| Market mortgage rate | The rate the run uses for a new loan in the check month. |
+| Market mortgage rate | The rate the run uses for a new loan in the check month, with no loan-to-value premium. |
 
 A rent start needs the monthly rent. It does not take a purchase price, mortgage balance, rate,
 term, or remortgage. A mortgage start still needs the loan fields the simulator uses today.
@@ -96,7 +111,7 @@ payment is £0. The mortgage balance is £0. There is no home value and no home 
 the rent lowers accessible savings by £1,400.00, together with the month's other spending.
 Reported total wealth does not include a home.
 
-Over 12 months, if the rent stays £1,400.00, housing spending is £16,800.00.
+The rent stays £1,400.00, so over 12 months housing spending is £16,800.00.
 
 ### Mortgage month
 
@@ -155,26 +170,6 @@ A higher rent lowers wealth by the extra rent and by the returns that cash would
 The size depends on the rent, the horizon, and the path. No golden field moves, because no
 example config becomes a rent household.
 
-## Assumptions to confirm
-
-These points are not settled by the housing rule above. They are proposed here so the rule can
-be built, and they need agreement before that build.
-
-- **Rent stays at the amount entered.** The starting rent is charged in full each month and
-  does not rise with CPI. Living costs, bills, and discretionary spending already rise. The
-  current mortgage payment stays at its configured amount until a remortgage. A later rent
-  change would be a separate event. If rent should follow CPI, real housing spending on a rent
-  start would stay closer to today's level, and wealth would be lower than under a constant
-  rent.
-- **Market mortgage rate for the New home check.** The new loan's loan-to-value is not known
-  until the purchase price is known, so the check does not add a loan-to-value premium. With
-  saved interest-rate fits, the rate is that year's 75% loan-to-value mortgage rate. Without
-  those fits, the rate is the fixed assumptions' mortgage rate before the loan-to-value spread:
-  the same market draw a remortgage uses, taken in the check month, at the 85% reference
-  loan-to-value, then held within the market bounds. A supplied mortgage-rate path, when the
-  run has one, is that market rate. The fitted reference is 75% and the fixed reference is 85%,
-  matching the two market paths the run already uses.
-
 ## Limits
 
 - Reported total wealth is accessible savings plus pensions. It still leaves out home equity,
@@ -183,8 +178,11 @@ be built, and they need agreement before that build.
   loan in future pounds with savings in today's money.
 - One housing type applies at the start. Paying rent and holding a mortgaged home in the same
   month is not covered.
-- Rent is a household input. The rule does not model a local rent index, a deposit paid to a
-  landlord, rent paid in advance, or a break clause.
+- Rent stays at the amount entered. It does not follow CPI or a local rent index. Living costs,
+  bills, and discretionary spending already rise, so a constant rent falls in real terms when
+  prices rise.
+- The rule does not model a deposit paid to a landlord, rent paid in advance, or a break
+  clause.
 - The mortgage payment still continues after the balance reaches zero, as it does today.
 - The estate charge stays off unless the run turns it on.
 
