@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 from nicegui import ui
 
 from app.edits import value_at
@@ -13,11 +12,9 @@ from app.inputs.fields import field_def
 from app.inputs.form import month_label
 from app.inputs.growth import DRIVER_PAGES
 from app.style import text
-from household_planner.calendar import MONTHS_PER_YEAR, Calendar
-from household_planner.config import MarketPriors
+from household_planner.calendar import Calendar
 from household_planner.fits import SavedFit
-from household_planner.growth import carry_forward
-from household_planner.macro import Inflation
+from household_planner.growth import typical_carry_forward_factor
 
 if TYPE_CHECKING:
     from app.inputs.household import EditableForm
@@ -48,78 +45,13 @@ CSS = """
 
 TODAY_TAG = "today's money"
 FIXED_NOTE = "Stays at the figure entered and is not raised with inflation."
-BASIS_NOTE = "One basis covers every amount this event enters in today's money."
-
-
-def _monthly(annual: np.ndarray | float) -> np.ndarray | float:
-    """Return the monthly rate that compounds to `annual`."""
-    return (1.0 + annual) ** (1.0 / MONTHS_PER_YEAR) - 1.0
-
-
-def _compound(annual: np.ndarray, months: int) -> np.ndarray | None:
-    """Return the CPI index after `months`, or `None` if a rate cannot compound."""
-    if months <= 0:
-        return np.ones(annual.shape[1] if annual.ndim == 2 else 1)
-    if annual.shape[0] < months or np.any(annual[:months] <= -1.0):
-        return None
-    monthly = _monthly(annual[:months])
-    return np.prod(1.0 + monthly, axis=0)
-
-
-def _fixed_annual(market: MarketPriors, months: int) -> np.ndarray:
-    """Return the clipped fixed CPI path for each of `months`."""
-    rates = []
-    last = len(market.cpi_path) - 1
-    for month in range(months):
-        year = min(month // MONTHS_PER_YEAR, last)
-        rates.append(float(np.clip(market.cpi_path[year], *market.cpi_bounds)))
-    return np.asarray(rates, dtype=float)[:, None]
-
-
-def _fitted_annual(fit: SavedFit, months: int) -> np.ndarray | None:
-    """Return each draw's expected yearly CPI, held across the months of that year."""
-    try:
-        mean = np.asarray(fit.draws["mean"], dtype=float)
-        persistence = np.asarray(fit.draws["persistence"], dtype=float)
-        current = np.full(mean.shape, float(fit.initial_state["cpi"]))
-    except (KeyError, TypeError, ValueError):
-        return None
-    years = max(1, -(-months // MONTHS_PER_YEAR)) if months else 0
-    yearly = np.empty((years, mean.size))
-    for year in range(years):
-        current = mean + persistence * (current - mean)
-        yearly[year] = current
-    if months == 0:
-        return np.empty((0, mean.size))
-    index = np.minimum(np.arange(months) // MONTHS_PER_YEAR, years - 1)
-    return yearly[index]
-
-
-def typical_factor(market: MarketPriors, start: int, fit: SavedFit | None = None) -> float | None:
-    """Return the typical CPI factor that carries today's money to `start`.
-
-    With fixed assumptions the factor compounds the clipped CPI path. With a saved CPI fit
-    it is the median of each draw's expected path, without shocks. The factor is 1 at month 0.
-    """
-    if start <= 0:
-        return 1.0
-    annual = _fixed_annual(market, start) if fit is None else _fitted_annual(fit, start)
-    if annual is None:
-        return None
-    factors = _compound(np.asarray(annual, dtype=float), start)
-    if factors is None or factors.size == 0 or not np.all(np.isfinite(factors)):
-        return None
-    return float(np.median(factors))
-
-
-def illustrative_amount(amount: float, factor: float) -> float:
-    """Scale an amount in today's money by a typical carry-forward factor."""
-    inflation = Inflation(
-        annual=np.array([0.0]),
-        monthly=np.array([0.0]),
-        cumulative=np.array([factor]),
-    )
-    return float(carry_forward(amount, inflation)[0])
+TODAY_BASIS_NOTE = (
+    "These amounts are in today's money. One basis covers every amount this event enters."
+)
+START_BASIS_NOTE = (
+    "These amounts are in the money of the start month. "
+    "One basis covers every amount this event enters."
+)
 
 
 def run_cpi_fit(shell: Shell) -> SavedFit | None:
@@ -193,11 +125,11 @@ def decorate(
     state = shell.state
     if state.config is None:
         return
-    factor = None
+    factor = 1.0
     month = ""
     if today and start is not None:
         month = month_label(calendar.month_at(start))
-        factor = typical_factor(state.config.market, start, run_cpi_fit(shell))
+        factor = typical_carry_forward_factor(state.config.market, start, run_cpi_fit(shell))
     for path, control in form._controls.items():
         try:
             owner = value_at(form.value, path[:-1]) if path[:-1] else form.value
@@ -214,9 +146,9 @@ def decorate(
             tag = text(TODAY_TAG, "hp-today-tag", "span")
         tag.mark(f"today:{'.'.join(map(str, path))}")
         amount = _shown_amount(value_at(form.value, path))
-        if factor is None or start is None or start <= 0 or amount is None:
+        if start is None or start <= 0 or amount is None:
             continue
-        figure = illustrative_amount(amount, factor)
+        figure = amount * factor
         _add_note(
             control,
             f"About {_money(figure, definition.unit)} in {month} with typical inflation.",
@@ -224,7 +156,9 @@ def decorate(
         )
     basis = form._controls.get(("config", "amount_basis"))
     if basis is not None and basis.element.visible:
-        _add_note(basis, BASIS_NOTE, "amount-basis-note")
+        chosen = value_at(form.value, ("config", "amount_basis"))
+        note = TODAY_BASIS_NOTE if chosen == "today" else START_BASIS_NOTE
+        _add_note(basis, note, "amount-basis-note")
     if today and start is not None and form._group_elements.get("Job") is not None:
         group = form._group_elements["Job"][0]
         slot = group.parent_slot

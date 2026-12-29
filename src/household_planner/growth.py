@@ -7,8 +7,9 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from household_planner.config import GrowthSetting
+from household_planner.config import GrowthSetting, MarketPriors
 from household_planner.draws import DrawSource
+from household_planner.fits import FitError, SavedFit
 
 MONTHS_PER_YEAR = 12
 
@@ -49,6 +50,61 @@ def carry_forward_factor(inflation: Any) -> np.ndarray:
 def carry_forward(amount: np.ndarray | float, inflation: Any) -> np.ndarray:
     """Scale an amount in today's money by this month's carry-forward factor."""
     return np.asarray(amount, dtype=float) * carry_forward_factor(inflation)
+
+
+def _monthly_rate(annual: np.ndarray) -> np.ndarray:
+    """Return the monthly rate that compounds to each annual rate."""
+    return (1.0 + annual) ** (1.0 / MONTHS_PER_YEAR) - 1.0
+
+
+def _compound_cpi(annual: np.ndarray) -> np.ndarray:
+    """Return the CPI index after each path's yearly rates, held across that year's months."""
+    if np.any(annual <= -1.0):
+        raise FitError("CPI fell to -100% or below. Check the saved inflation fits.")
+    return np.prod(1.0 + _monthly_rate(annual), axis=0)
+
+
+def _fixed_cpi(market: MarketPriors, months: int) -> np.ndarray:
+    """Return the clipped fixed CPI assumption for each of `months`."""
+    last = len(market.cpi_path) - 1
+    rates = [
+        float(np.clip(market.cpi_path[min(month // MONTHS_PER_YEAR, last)], *market.cpi_bounds))
+        for month in range(months)
+    ]
+    return np.asarray(rates, dtype=float)[:, None]
+
+
+def _expected_cpi(fit: SavedFit, months: int) -> np.ndarray:
+    """Return each draw's expected yearly CPI, held across the months of that year."""
+    try:
+        mean = np.asarray(fit.draws["mean"], dtype=float)
+        persistence = np.asarray(fit.draws["persistence"], dtype=float)
+        current = np.full(mean.shape, float(fit.initial_state["cpi"]))
+    except KeyError as error:
+        raise FitError(f"fit '{fit.driver}': missing {error.args[0]}.") from error
+    years = -(-months // MONTHS_PER_YEAR)
+    yearly = np.empty((years, mean.size))
+    for year in range(years):
+        current = mean + persistence * (current - mean)
+        yearly[year] = current
+    index = np.arange(months) // MONTHS_PER_YEAR
+    return yearly[index]
+
+
+def typical_carry_forward_factor(
+    market: MarketPriors, start: int, fit: SavedFit | None = None
+) -> float:
+    """Return the typical CPI factor that carries today's money to `start`.
+
+    With the fixed assumptions, the factor compounds `cpi_path`, limited to `cpi_bounds`,
+    over months `0` to `start - 1`. With a saved CPI fit, each parameter draw follows its
+    expected yearly CPI without shocks, and the factor is the median of those compounded
+    paths. The factor is 1 at month 0.
+    """
+    if start <= 0:
+        return 1.0
+    annual = _fixed_cpi(market, start) if fit is None else _expected_cpi(fit, start)
+    return float(np.median(_compound_cpi(annual)))
 
 
 def growth_index(setting: GrowthSetting, month: int, inflation: Any) -> np.ndarray | float:
