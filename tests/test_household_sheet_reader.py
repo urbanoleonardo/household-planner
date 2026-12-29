@@ -85,8 +85,11 @@ def test_synthetic_mortgage_snapshot_writes_a_loadable_household(tmp_path: Path)
     assert household.spending.discretionary_monthly_gbp == 300
     items = {item.id: item for item in household.spending.items}
     assert items["holiday"].monthly_gbp == float(lines["Holiday"]["Monthly (£)"])
+    assert items["holiday"].end == 12
     assert items["laptop"].monthly_gbp == float(lines["New laptop"]["Monthly (£)"])
+    assert items["laptop"].end == 12
     assert items["gifts"].monthly_gbp == float(lines["Gifts"]["Monthly (£)"])
+    assert items["gifts"].end == 120
     assert household.savings_pots[0].id == "savings_pot"
     assert household.savings_pots[0].monthly_gbp == 500
     assert household.savings_pots[0].target_gbp == 4000
@@ -281,6 +284,43 @@ def test_new_pocket_without_a_target_is_an_error(tmp_path: Path) -> None:
 
     with pytest.raises(SnapshotError, match="Target"):
         merge_snapshot(snapshot, tmp_path / "household.yaml")
+
+
+def test_filled_due_month_updates_an_existing_item_end(tmp_path: Path) -> None:
+    """Check that a filled Due month sets the spending item end."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    for row in rows:
+        if row["Name"] == "Holiday":
+            row["Due month"] = "2032-06"
+        if row["Name"] == "Gifts":
+            row["Due month"] = "2031-01"
+    _rewrite(snapshot / "budget_lines.csv", rows)
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+    items = {item.id: item for item in loaded.household.spending.items}
+
+    assert items["holiday"].end == 29
+    assert items["gifts"].end == 12
+
+
+def test_blank_due_month_keeps_an_existing_item_end(tmp_path: Path) -> None:
+    """Check that a blank Due month leaves the household-file end unchanged."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    for row in rows:
+        if row["Name"] == "Holiday":
+            row["Due month"] = ""
+    _rewrite(snapshot / "budget_lines.csv", rows)
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+    items = {item.id: item for item in loaded.household.spending.items}
+    example = load_event_household(EXAMPLE, SCHEMA)
+    example_items = {item.id: item for item in example.household.spending.items}
+
+    assert items["holiday"].end == example_items["holiday"].end
+    assert items["laptop"].end == example_items["laptop"].end
+    assert items["gifts"].end == example_items["gifts"].end
 
 
 def test_ids_stay_stable_when_the_same_snapshot_is_read_again(tmp_path: Path) -> None:

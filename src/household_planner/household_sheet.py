@@ -531,15 +531,12 @@ def _item(
     match = _match_named(existing, line["Id"], line["Name"])
     item_id = _stable_id(line["Id"], match.id if match else None, line["Name"], used)
     monthly = _number(line["Monthly (£)"], f"{line['Name']} Monthly (£)")
+    end = None if match is None else match.end
+    if line["Due month"]:
+        end = _due_end(line["Due month"], start, line["Name"])
     if match is None:
-        return SpendingItem(
-            item_id,
-            line["Name"],
-            monthly,
-            NEW_ITEM_GROWTH,
-            _due_end(line["Due month"], start, line["Name"]),
-        )
-    return replace(match, id=item_id, name=line["Name"], monthly_gbp=monthly)
+        return SpendingItem(item_id, line["Name"], monthly, NEW_ITEM_GROWTH, end)
+    return replace(match, id=item_id, name=line["Name"], monthly_gbp=monthly, end=end)
 
 
 def _due_end(due: str, start: Calendar, name: str) -> int | None:
