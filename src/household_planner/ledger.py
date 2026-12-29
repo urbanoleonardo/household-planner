@@ -30,6 +30,7 @@ class Outflow(StrEnum):
     """Fixed spending categories, in the order settlement adds them."""
 
     MORTGAGE = "mortgage"
+    RENT = "rent"
     BILLS = "bills"
     LIVING = "living"
     DISCRETIONARY = "discretionary"
@@ -77,6 +78,14 @@ class Mortgage:
             payment=np.full(n_paths, config.monthly_payment_gbp),
         )
 
+    @classmethod
+    def absent(cls, n_paths: int) -> Mortgage:
+        """Return a zero loan for a household that starts without a mortgage."""
+        zero = np.zeros(n_paths)
+        return cls(
+            balance=zero, rate=zero.copy(), remaining_months=zero.copy(), payment=zero.copy()
+        )
+
 
 def _total(amounts: Sequence[Amount]) -> Amount:
     """Add amounts in order, returning a single amount unchanged."""
@@ -94,6 +103,7 @@ class HouseholdState:
         pensions: Starting pension of each member, in member order.
         mortgage: The household's mortgage.
         home_value: Starting value of the home.
+        owns_home: Whether the household starts with a home and a mortgage.
     """
 
     def __init__(
@@ -103,6 +113,7 @@ class HouseholdState:
         pensions: Mapping[str, float],
         mortgage: Mortgage,
         home_value: float,
+        owns_home: bool = True,
     ) -> None:
         self.n_paths = n_paths
         self.cash = np.full(n_paths, cash)
@@ -110,6 +121,7 @@ class HouseholdState:
         self.accounts: dict[str, Account] = {}
         self.mortgage = mortgage
         self.home_value = np.full(n_paths, home_value)
+        self.owns_home = owns_home
         self.cash_stress = np.zeros(n_paths, dtype=bool)
 
     @property

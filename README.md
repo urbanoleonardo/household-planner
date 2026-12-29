@@ -202,8 +202,10 @@ The [module map](docs/modules.md) names every module.
   savings.
 - When spending exceeds income and cash runs out, cash stays at zero and savings are not drawn
   down.
-- Every household needs a mortgage. The mortgage payment continues after the balance reaches
-  zero, and next-home budgets combine a loan in future pounds with a deposit in today's money.
+- A household starts with either a mortgage or rent. A rent start pays the entered rent as
+  housing spending, with no mortgage, no home-value growth, and no home equity. The mortgage
+  payment continues after the balance reaches zero, and next-home budgets combine a loan in
+  future pounds with a deposit in today's money.
 - The estate charge is off by default and is available only from Python. Pension access and
   state pension ages are not used yet.
 - Each [modeling note](docs/modeling/) lists the limits of its own model.
