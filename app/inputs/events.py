@@ -197,7 +197,7 @@ def new_event(
         kind: The event type.
         reserved: Ids the new event must not take.
     """
-    if kind == "spending_change" and _template(config, scope, kind) is None:
+    if kind == "spending_change":
         return _new_spending_change(config, scope, reserved)
     found = _template(config, scope, kind)
     if found is None:
@@ -253,8 +253,6 @@ def new_event(
         )
     if isinstance(event.config, JobConfig):
         event = _free_job_start(config, scope, event)
-    if isinstance(event.config, SpendingChangeConfig):
-        event = _prepare_spending_change(config, scope, event)
     return event
 
 
@@ -357,7 +355,7 @@ def items_before(
             current.name,
             change.monthly_gbp,
             change.growth,
-            None if current.stopped else change.item_end,
+            change.item_end,
             stopped,
         )
     return tuple(states.values())
@@ -440,7 +438,7 @@ def apply_action(
         )
     items = items_before(config, scope, event)
     chosen = next((item for item in items if item.id == change.item), items[0] if items else None)
-    item_id = chosen.id if chosen is not None else (change.item or "")
+    item_id = chosen.id if chosen is not None else ""
     if action == "stop":
         return replace(event, config=SpendingChangeConfig("stop", item_id))
     growth = change.growth or (chosen.growth if chosen is not None else DEFAULT_GROWTH)
@@ -484,30 +482,6 @@ def _new_spending_change(
         Timing(DEFAULT_START, None),
         SpendingChangeConfig("add", item, item_name, DEFAULT_AMOUNT, DEFAULT_GROWTH, None, "today"),
     )
-
-
-def _prepare_spending_change(
-    config: EventHousehold, scope: str | None, event: EventConfig[Any]
-) -> EventConfig[Any]:
-    """Keep a copied Spending change valid for this timeline."""
-    change = event.config
-    if not isinstance(change, SpendingChangeConfig):
-        return event
-    timing = Timing(event.timing.start, None)
-    if change.action == "add":
-        name = change.item_name or DEFAULT_ITEM_NAME
-        item = item_id_from_name(name, taken_item_ids(config, scope, event.id))
-        change = replace(
-            change,
-            item=item,
-            item_name=name,
-            growth=change.growth or DEFAULT_GROWTH,
-            monthly_gbp=DEFAULT_AMOUNT if change.monthly_gbp is None else change.monthly_gbp,
-            amount_basis="today",
-        )
-    elif change.amount_basis is None and change.action != "stop":
-        change = replace(change, amount_basis="today")
-    return replace(event, timing=timing, config=change)
 
 
 def _resolved_start(
@@ -1196,7 +1170,15 @@ def _spending_change_actions(shell: Shell, form: EditableForm) -> None:
         None,
     )
     variation = form._controls.get(("config", "growth", "variation_std"))
-    if change.action == "stop":
+    growth = form._controls.get(("config", "growth"))
+    growth_box = None
+    if growth is not None:
+        slot = growth.element.parent_slot
+        growth_box = slot.parent if slot is not None else None
+    show_growth = change.action != "stop" and form._applies(("config", "growth"))
+    if growth_box is not None and "hp-growth" in getattr(growth_box, "classes", ()):
+        growth_box.set_visibility(show_growth)
+    if change.action == "stop" or not show_growth:
         if existing is not None:
             existing.set_visibility(False)
         return

@@ -326,6 +326,11 @@ class _Panel:
         state = form.shell.state
         assert state.config is not None
         self.estimate.set_visibility(linked)
+        driver = self.controls.get("driver")
+        if driver is not None and linked and setting.driver not in DRIVERS:
+            form._check(driver, setting.driver)
+            driver.problem.set_text("Choose what this follows.")
+            driver.element.classes("hp-invalid")
         if linked:
             self.estimate.set_text(estimate(setting, state.config.market, state.period.months))
         self.link.set_visibility(linked and setting.driver in DRIVER_PAGES)
@@ -346,7 +351,8 @@ class _Panel:
         rate = self.rates.get(mode)
         if rate is None:
             rate = self._starting_rate(mode, setting)
-        self.form._apply(self.path, replace(setting, mode=mode, rate=rate))
+        driver = setting.driver if setting.driver in DRIVERS else "cpi"
+        self.form._apply(self.path, replace(setting, mode=mode, rate=rate, driver=driver))
 
     def _starting_rate(self, mode: str, setting: GrowthSetting) -> float:
         loaded = loaded_value(self.form, self.path)

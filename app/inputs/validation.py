@@ -637,7 +637,7 @@ def _plain_fields(
             return "Use at most two earlier checks.", path
     if isinstance(root, EventConfig) and isinstance(root.config, SpendingChangeConfig):
         detail = _detail(error)
-        if detail.startswith("unknown spending item"):
+        if detail.startswith("unknown spending item") or detail == "must be a non-empty string.":
             return "Choose a spending item.", path
         if "already used by another spending item" in detail:
             return "That name is already used by a spending item.", ("config", "item_name")

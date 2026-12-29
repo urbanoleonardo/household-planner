@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +18,7 @@ from household_planner.config import ConfigError, EventHousehold
 from household_planner.events.base import ResolvedEvent, ResolvedTiming
 from household_planner.events.child import ChildConfig
 from household_planner.events.job import JobConfig
+from household_planner.events.scenario import resolve_scenarios
 from household_planner.events.spending_change import SpendingChangeConfig
 
 if TYPE_CHECKING:
@@ -282,6 +283,36 @@ def _head(event: Any, badge: str | None, new: bool = False) -> None:
             text(badge, f"hp-badge {_BADGES[badge]}", "span")
 
 
+def _item_names(shell: Shell) -> dict[str, str]:
+    """Return spending-item names for the timeline currently shown."""
+    state = shell.state
+    if state.config is None:
+        return {}
+    household = state.config.household
+    items = household.household.spending.items
+    if state.selected is not None:
+        chosen = next((s for s in household.scenarios if s.name == state.selected), None)
+        if chosen is not None:
+            try:
+                (resolved,) = resolve_scenarios(
+                    replace(household, scenarios=(chosen,)),
+                    current_month=state.current_month,
+                )
+                items = resolved.household.spending.items
+            except ConfigError:
+                items = household.household.spending.items
+    names = {item.id: item.name for item in items}
+    for other in editor.known_events(household, state.selected):
+        if (
+            other.type == "spending_change"
+            and isinstance(other.config, SpendingChangeConfig)
+            and other.config.action == "add"
+            and other.config.item_name
+        ):
+            names[other.config.item] = other.config.item_name
+    return names
+
+
 def _row(
     shell: Shell,
     row: TimelineRow,
@@ -298,24 +329,7 @@ def _row(
     with _opener(shell, event.id, event.name) as element:
         _head(event, row.badge if badged else None, event.id not in _known_ids(shell))
         text(f"{event_label(event.type)} · {dates(event, calendar)}", "hp-meta")
-        names = (
-            {item.id: item.name for item in shell.state.config.household.household.spending.items}
-            if shell.state.config is not None
-            else {}
-        )
-        if shell.state.config is not None:
-            for other in (
-                *shell.state.config.household.shared_events,
-                *(e for s in shell.state.config.household.scenarios for e in s.events),
-            ):
-                if (
-                    other.type == "spending_change"
-                    and isinstance(other.config, SpendingChangeConfig)
-                    and other.config.action == "add"
-                    and other.config.item_name
-                ):
-                    names[other.config.item] = other.config.item_name
-        text(summary(event, members, calendar, names), "hp-meta")
+        text(summary(event, members, calendar, _item_names(shell)), "hp-meta")
         if late:
             element.classes("hp-late")
             text("After the simulation · no effect on results", "hp-meta").mark("after-end")

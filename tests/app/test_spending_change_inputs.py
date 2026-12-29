@@ -91,6 +91,7 @@ def test_add_event_offers_spending_change_without_an_example() -> None:
         await user.should_see("More details")
         added = _added(state)
         assert added.config.amount_basis == "today"
+        assert added.config.item == "new_spending_item"
         await user.should_not_see(marker="config.item")
 
     _visit(visit)
@@ -282,3 +283,174 @@ def test_edits_save_and_links_include_spending_change(tmp_path: Path) -> None:
         assert any("Monthly amount" in user.label for user in users)
 
     _visit(visit)
+
+
+def test_second_add_starts_as_a_new_item() -> None:
+    """Check a later Spending change starts as an add, even after a stop or change."""
+    first = events.new_event(HOUSEHOLD, FIRST, "spending_change")
+    stopped = events.apply_action(HOUSEHOLD, FIRST, first, "stop")
+    household = events.add_event(HOUSEHOLD, FIRST, stopped)
+    second = events.new_event(household, FIRST, "spending_change")
+    assert second.config.action == "add"
+    assert second.config.item_name == "New spending item"
+    assert second.config.item != stopped.config.item
+    changed = events.apply_action(HOUSEHOLD, FIRST, first, "change")
+    household = events.add_event(HOUSEHOLD, FIRST, changed)
+    again = events.new_event(household, FIRST, "spending_change")
+    assert again.config.action == "add"
+    other = HOUSEHOLD.scenarios[1].name
+    copied = events.add_event(HOUSEHOLD, FIRST, stopped)
+    from_other = events.new_event(copied, other, "spending_change")
+    assert from_other.config.action == "add"
+
+
+def test_restart_keeps_the_change_end() -> None:
+    """Check a later change fills the end set when a stopped item was restarted."""
+    restart = EventConfig(
+        "holiday_back",
+        "spending_change",
+        "Holiday back",
+        Timing(12, None),
+        SpendingChangeConfig(
+            "change", "holiday", None, 150.0, GrowthSetting("fixed", 0.0), 24, "today"
+        ),
+    )
+    later = EventConfig(
+        "holiday_later",
+        "spending_change",
+        "Holiday later",
+        Timing(18, None),
+        SpendingChangeConfig(
+            "change", "holiday", None, 150.0, GrowthSetting("fixed", 0.0), None, "today"
+        ),
+    )
+    first = HOUSEHOLD.scenarios[0]
+    household = replace(
+        HOUSEHOLD,
+        scenarios=(
+            replace(first, events=(*first.events, restart, later)),
+            *HOUSEHOLD.scenarios[1:],
+        ),
+    )
+    holiday = next(
+        item for item in events.items_before(household, FIRST, later) if item.id == "holiday"
+    )
+    assert holiday.stopped is False
+    assert holiday.end == 24
+    filled = events.fill_from_item(later.config, holiday)
+    assert filled.item_end == 24
+
+
+def test_timeline_names_stay_on_the_current_scenario() -> None:
+    """Check a change summary uses this scenario's added item name."""
+    car = EventConfig(
+        "car_costs",
+        "spending_change",
+        "Car costs",
+        Timing(12, None),
+        SpendingChangeConfig(
+            "add", "car", "Car", 200.0, GrowthSetting("fixed", 0.0), None, "today"
+        ),
+    )
+    change = EventConfig(
+        "car_change",
+        "spending_change",
+        "Car change",
+        Timing(24, None),
+        SpendingChangeConfig(
+            "change", "car", None, 200.0, GrowthSetting("fixed", 0.0), None, "today"
+        ),
+    )
+    bike = EventConfig(
+        "bike_costs",
+        "spending_change",
+        "Bike costs",
+        Timing(12, None),
+        SpendingChangeConfig(
+            "add", "car", "Bike", 200.0, GrowthSetting("fixed", 0.0), None, "today"
+        ),
+    )
+    first, second, *rest = HOUSEHOLD.scenarios
+    household = replace(
+        HOUSEHOLD,
+        scenarios=(
+            replace(first, events=(*first.events, car, change)),
+            replace(second, events=(*second.events, bike)),
+            *rest,
+        ),
+    )
+
+    async def visit(user: User, state: AppState) -> None:
+        await user.should_see("Changes Car · £200 a month")
+        await user.should_not_see("Changes Bike")
+
+    _visit(visit, replace(CONFIG, household=household))
+
+
+def test_linked_growth_keeps_its_driver() -> None:
+    """Check switching Fixed then Linked stores CPI and shows Follows."""
+
+    async def visit(user: User, state: AppState) -> None:
+        user.find(marker="add-event").click()
+        user.find(marker="add:spending_change").click()
+        user.find(marker="fixed:config.growth.mode").click()
+        user.find(marker="linked:config.growth.mode").click()
+        growth = _added(state).config.growth
+        assert growth is not None
+        assert growth.mode == "linked"
+        assert growth.driver == "cpi"
+        await user.should_see("Follows")
+        user.find(marker="editor-reset-all").click()
+        user.find(marker="add-event").click()
+        user.find(marker="add:spending_change").click()
+        user.find(marker="fixed:config.growth.mode").click()
+        user.find(marker="linked:config.growth.mode").click()
+        restored = _added(state).config.growth
+        assert restored is not None and restored.driver == "cpi"
+        await user.should_see("Follows")
+
+    _visit(visit)
+
+
+def test_reopened_stop_can_switch_to_add() -> None:
+    """Check reopening a stop and choosing Add restores editable add fields."""
+
+    async def visit(user: User, state: AppState) -> None:
+        user.find(marker="add-event").click()
+        user.find(marker="add:spending_change").click()
+        _set(user, "config.action", "stop")
+        user.find(marker="close-editor").click()
+        user.find(marker="event:spending_change_1").click()
+        _set(user, "config.action", "add")
+        added = _added(state)
+        assert added.config.item_name == "New spending item"
+        assert added.config.monthly_gbp == 200.0
+        name = _find(user, "config.item_name")
+        assert name.value == "New spending item"
+        amount = _find(user, "config.monthly_gbp")
+        assert str(amount.value) in {"200", "200.0"}
+
+    _visit(visit)
+
+
+def test_change_without_items_hides_amount_fields() -> None:
+    """Check Change with no spending items shows an empty choice and no amount fields."""
+    household = replace(
+        HOUSEHOLD,
+        household=replace(
+            HOUSEHOLD.household,
+            spending=replace(HOUSEHOLD.household.spending, items=()),
+        ),
+    )
+
+    async def visit(user: User, state: AppState) -> None:
+        user.find(marker="add-event").click()
+        user.find(marker="add:spending_change").click()
+        _set(user, "config.action", "change")
+        changed = _added(state)
+        assert changed.config.item == ""
+        await user.should_see("No spending item can be chosen yet.")
+        await user.should_not_see("Monthly amount")
+        await user.should_not_see("new_spending_item")
+
+    _visit(visit, replace(CONFIG, household=household))

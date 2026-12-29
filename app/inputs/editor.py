@@ -219,6 +219,12 @@ class _EventForm(EditableForm):
             return False
         if path == ("timing", "end") and isinstance(self.value.config, SpendingChangeConfig):
             return False
+        if isinstance(self.value.config, SpendingChangeConfig) and path[:1] == ("config",):
+            change = self.value.config
+            if change.action in ("change", "stop") and path[-1] != "action":
+                items = self._item_options()
+                if not items or not change.item or change.item not in items:
+                    return path[-1] == "item"
         return super()._applies(path)
 
     def _render_field(self, path: Path, definition: FieldDef, label: str) -> Any:
@@ -238,6 +244,14 @@ class _EventForm(EditableForm):
     def _widget(self, path: Path, definition: FieldDef, kind: Kind, value: Any) -> ui.element:
         if path == ("config", "item") and isinstance(self.value.config, SpendingChangeConfig):
             return self._item_select(value)
+        if (
+            isinstance(self.value.config, SpendingChangeConfig)
+            and value is None
+            and path[-1] in {"item_name", "monthly_gbp"}
+        ):
+            entry = ui.input(value="").props("outlined dense")
+            entry.on_value_change(lambda e: self.enter(path, e.value or ""))
+            return entry
         if path == ("config", "amount_basis") and isinstance(
             self.value.config, SpendingChangeConfig
         ):
@@ -307,7 +321,9 @@ class _EventForm(EditableForm):
         if key in HIDDEN_VALUES and value_at(self._baseline, path) is not None:
             return HIDDEN_VALUES[key]
         config = self.value.config
-        if isinstance(config, SpendingChangeConfig) and path[:1] == ("config",):
+        if isinstance(config, SpendingChangeConfig) and path[:2] == ("config", "growth"):
+            return value
+        if isinstance(config, SpendingChangeConfig) and path[:1] == ("config",) and len(path) == 2:
             if config.action == "add" and path[-1] == "item":
                 return value
             if not self._applies(path):
@@ -316,13 +332,17 @@ class _EventForm(EditableForm):
 
     def _item_select(self, value: Any) -> ui.element:
         options = self._item_options()
-        if value and value not in options:
+        if value and value not in options and self.value.config.action == "add":
             options = {**options, str(value): str(value)}
-        shown = value if value in options else next(iter(options), None)
+        if not options:
+            options = {"": "Choose a spending item"}
+        shown = value if value in options else ""
+        if shown == "" and "" not in options:
+            options = {"": "Choose a spending item", **options}
         return ui.select(
-            options or {"": "Choose a spending item"},
+            options,
             value=shown,
-            on_change=lambda e: self.edit(("config", "item"), e.value),
+            on_change=lambda e: self.edit(("config", "item"), e.value or ""),
         ).props("outlined dense options-dense")
 
     def _item_options(self) -> dict[str, str]:
@@ -346,9 +366,14 @@ class _EventForm(EditableForm):
             return
         options = self._item_options()
         current = self.value.config.item
-        if current and current not in options:
+        if current and current not in options and self.value.config.action == "add":
             options = {**options, current: current}
-        widget.set_options(options or {current: current or "Choose a spending item"}, value=current)
+        if not options:
+            options = {"": "Choose a spending item"}
+        shown = current if current in options else ""
+        if shown == "" and "" not in options:
+            options = {"": "Choose a spending item", **options}
+        widget.set_options(options, value=shown)
 
     def edit(self, path: Path, value: Any) -> None:
         hidden = {p for p in self._controls if not self._applies(p)}
