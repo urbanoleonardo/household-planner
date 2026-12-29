@@ -205,7 +205,10 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "People and current jobs": {
             "members": _section("People and current jobs", items=("Person {n}",))
         },
-        "Current home and mortgage": {"mortgage": _section("Current home and mortgage")},
+        "Current home and mortgage": {
+            "mortgage": _section("Current home and mortgage"),
+            "rent": _section("Rent"),
+        },
         "Monthly spending": {"spending": _section("Monthly spending")},
         "Emergency fund and savings pots": {
             "emergency_fund": _section("Emergency fund"),
@@ -614,6 +617,7 @@ _REQUIRED_WHEN_SHOWN = frozenset(
         (SpendingChangeConfig, "monthly_gbp"),
         (SpendingChangeConfig, "growth"),
         (SpendingChangeConfig, "amount_basis"),
+        (config.StartingHousehold, "mortgage"),
     }
 )
 """Spending change fields that stay required while their action shows them."""
@@ -742,6 +746,7 @@ _UNSHOWN = frozenset(
         (config.MemberConfig, "current_job"),
         (config.SpendingItem, "id"),
         (config.SavingsPot, "id"),
+        (config.StartingHousehold, "rent"),
     }
 )
 """Fields that have no form control yet."""

@@ -20,6 +20,7 @@ from household_planner.config import (
     MemberConfig,
     Override,
     RemortgageConfig,
+    RentConfig,
     SavingsPot,
     SpendingItem,
     StartingHousehold,
@@ -162,10 +163,17 @@ def _apply_override(
         )
         return replace(household, members=members)
     if parts[0] == "mortgage":
+        if household.mortgage is None:
+            raise located_error(where, key, "a rent household has no mortgage.", scenario)
         mortgage = _override_mortgage(
             household.mortgage, parts[1:], override.value, index, where, scenario
         )
         return replace(household, mortgage=mortgage)
+    if parts[0] == "rent":
+        return replace(
+            household,
+            rent=_override_rent(household.rent, parts[1:], override.value, index, where, scenario),
+        )
     if parts[0] == "members":
         if len(parts) != 3 or parts[2] != "pension_gbp":
             raise located_error(
@@ -215,6 +223,23 @@ def _override_goals(
     changed = _override_path(found, rest, value, key, label, where, scenario)
     updated = tuple(changed if entry.id == path[0] else entry for entry in entries)
     return cast(tuple[SpendingItem, ...] | tuple[SavingsPot, ...], updated)
+
+
+def _override_rent(
+    rent: RentConfig | None,
+    path: list[str],
+    value: object,
+    index: int,
+    where: str,
+    scenario: str,
+) -> RentConfig:
+    """Return the rent with one override applied."""
+    key = f"overrides[{index}].key"
+    if rent is None:
+        raise located_error(where, key, "a mortgage household has no rent.", scenario)
+    if path != ["monthly_gbp"]:
+        raise located_error(where, key, "use rent.monthly_gbp.", scenario)
+    return _set_scalar(rent, "monthly_gbp", value, key, where, scenario)
 
 
 def _override_mortgage(

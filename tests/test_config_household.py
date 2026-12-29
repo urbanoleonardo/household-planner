@@ -16,6 +16,7 @@ from household_planner.config import (
     LiquidBalances,
     LoanConfig,
     MemberConfig,
+    RentConfig,
     SpendingConfig,
     StartingHousehold,
     is_optional,
@@ -69,6 +70,7 @@ def test_example_household_loads() -> None:
                 for k, v in job["config"].items()
                 if v is not None and not (k == "amount_basis" and v == "start_month")
             }
+    assert sections.pop("rent") is None
     for item in dataclasses.fields(LoanConfig):
         if is_optional(item) and item.name not in raw["mortgage"]:
             assert sections["mortgage"].pop(item.name) is None
@@ -90,13 +92,14 @@ def test_example_household_loads() -> None:
 
 def test_example_uses_only_event_format_sections() -> None:
     """Check that the example file has only the event-based sections."""
-    sections = {f.name for f in dataclasses.fields(StartingHousehold)}
+    sections = {f.name for f in dataclasses.fields(StartingHousehold) if not is_optional(f)}
 
     assert set(_example_raw()) == sections | {
         "start_month",
         "simulation_months",
         "shared_events",
         "scenarios",
+        "mortgage",
     }
 
 
@@ -109,6 +112,7 @@ def test_example_uses_only_event_format_sections() -> None:
         EmergencyFundConfig,
         EstateChargeSettings,
         LoanConfig,
+        RentConfig,
         StartingHousehold,
         EventHousehold,
     ],
@@ -126,6 +130,7 @@ def test_household_config_has_no_defaults(cls: type) -> None:
 def test_household_is_frozen() -> None:
     """Check that loaded household values cannot be changed."""
     household = load_event_household(EXAMPLE_PATH, SCHEMA).household
+    assert household.mortgage is not None
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         household.mortgage.initial_rate = 0.01
