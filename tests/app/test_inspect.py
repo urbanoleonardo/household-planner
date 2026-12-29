@@ -3,6 +3,7 @@
 import asyncio
 import csv
 import io
+import re
 from collections.abc import Awaitable, Callable
 
 import pytest
@@ -244,6 +245,35 @@ def test_edit_inputs_opens_the_inspected_scenario(
         user.find(marker="inspect-edit").click()
         assert state.selected == runs[1].name
         await user.should_see("Back to comparison")
+
+    _visit(state, check)
+
+
+def test_opening_inspect_asks_to_show_the_heading(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that opening a scenario asks the page to bring the inspect heading into view."""
+    state = _state(config, runs)
+    scripts: list[str] = []
+
+    async def check(user: User, shell: Shell) -> None:
+        user.javascript_rules[re.compile(r"[\s\S]*\.hp-inspect")] = lambda match: scripts.append(
+            match.string
+        )
+        user.find(marker=f"inspect:{runs[1].name}").click()
+        await user.should_see("Back to comparison")
+        await asyncio.sleep(0.2)
+        assert scripts
+        assert "window.scrollTo" in scripts[-1]
+        assert ".hp-top" in scripts[-1]
+        scripts.clear()
+        user.find(marker="inspect-back").click()
+        await user.should_see("Side by side")
+        user.find(marker=f"inspect-card:{runs[1].name}").click()
+        await user.should_see("Back to comparison")
+        await asyncio.sleep(0.2)
+        assert scripts
+        assert ".hp-inspect" in scripts[-1]
 
     _visit(state, check)
 

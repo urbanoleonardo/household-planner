@@ -176,12 +176,23 @@ def _detail(output: Output) -> str:
     return f"below £{output.threshold or 0:,.0f}"
 
 
+_SHOW_INSPECT = """
+setTimeout(() => {
+  const inspect = document.querySelector('.hp-inspect');
+  if (!inspect) return;
+  const top = document.querySelector('.hp-top')?.offsetHeight || 0;
+  window.scrollTo(0, Math.max(0, inspect.getBoundingClientRect().top + window.scrollY - top - 8));
+}, 50)
+"""
+
+
 def _inspect(shell: Shell, name: str) -> None:
-    """Open one scenario's results."""
+    """Open one scenario's results and bring its heading into view."""
     from app.results import inspect
 
     inspect.open_scenario(shell, name)
     shell.refresh_results()
+    shell.root.client.run_javascript(_SHOW_INSPECT)
 
 
 def _name_button(shell: Shell, run: ScenarioResult, marker: str) -> None:
