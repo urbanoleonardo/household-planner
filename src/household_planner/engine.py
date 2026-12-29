@@ -14,6 +14,7 @@ from household_planner.config import (
     MarketPriors,
     check_market_priors,
     check_starting_household,
+    require_mortgage,
 )
 from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
@@ -142,7 +143,7 @@ def run_simulation(
     household = scenario.household
     balances = household.starting_balances
     emergency = household.emergency_fund
-    mortgage = household.mortgage
+    mortgage = require_mortgage(household, "household", scenario.name)
 
     draws = DrawSource(seed, n_paths)
 

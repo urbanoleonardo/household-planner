@@ -593,6 +593,17 @@ class LoanConfig:
     remortgage: RemortgageConfig | None = None
 
 
+@dataclass(frozen=True)
+class RentConfig:
+    """Monthly rent at the start of the simulation.
+
+    A rent start has no mortgage, purchase price, or remortgage. The rent stays at this
+    amount and does not rise with CPI.
+    """
+
+    monthly_gbp: float
+
+
 COUNTRIES = ("uk",)
 """Keys of the countries whose rules the simulator has, matching `jurisdictions.JURISDICTIONS`."""
 
@@ -602,6 +613,8 @@ class StartingHousehold:
     """The household's situation at month 0 and its baseline spending.
 
     `country` is the registry key of the country rules used for the whole simulation.
+    A household has one housing type: `mortgage` for a home it owns, or `rent` for a
+    rented home. The other housing field is `None`.
     """
 
     country: str
@@ -611,7 +624,8 @@ class StartingHousehold:
     emergency_fund: EmergencyFundConfig
     savings_pots: tuple[SavingsPot, ...]
     estate_charge: EstateChargeSettings
-    mortgage: LoanConfig
+    mortgage: LoanConfig | None = None
+    rent: RentConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -741,6 +755,37 @@ def _located_mapping(
         if name not in keys:
             raise located_error(where, f"{prefix}{name}", "unknown key.", scenario, event_id)
     return raw
+
+
+def _located_housing_mapping(
+    raw: object, required: Collection[str], housing_keys: Collection[str], where: str
+) -> dict[str, Any]:
+    """Check household keys, allowing one of the housing sections."""
+    if not isinstance(raw, dict):
+        raise located_error(where, "", "must be a mapping of config keys.")
+    for name in required:
+        if name not in raw:
+            raise located_error(where, name, "missing required key.")
+    allowed = {*required, *housing_keys}
+    for name in raw:
+        if name not in allowed:
+            raise located_error(where, str(name), "unknown key.")
+    return raw
+
+
+def _load_housing(
+    raw: Mapping[str, Any], where: str
+) -> tuple[LoanConfig | None, RentConfig | None]:
+    """Load the mortgage or the rent of a starting household."""
+    has_mortgage = "mortgage" in raw
+    has_rent = "rent" in raw
+    if has_mortgage and has_rent:
+        raise located_error(where, "rent", "cannot be set together with mortgage.")
+    if has_rent:
+        return None, _located_value(RentConfig, raw["rent"], "rent", where)
+    if has_mortgage:
+        return _located_value(LoanConfig, raw["mortgage"], "mortgage", where), None
+    raise located_error(where, "mortgage", "missing required key.")
 
 
 def _located_list(raw: object, key: str, where: str, scenario: str | None = None) -> list[Any]:
@@ -945,10 +990,17 @@ def event_household_from_mapping(
     if not isinstance(raw, dict):
         raise ConfigError(f"{where}: expected a mapping of config keys.")
     sections = [f.name for f in fields(StartingHousehold)]
-    raw = _located_mapping(
+    housing_keys = ("mortgage", "rent")
+    raw = _located_housing_mapping(
         {"start_month": CURRENT_MONTH, "simulation_months": DEFAULT_SIMULATION_MONTHS} | raw,
-        ("start_month", "simulation_months", *sections, "shared_events", "scenarios"),
-        "",
+        (
+            "start_month",
+            "simulation_months",
+            *(name for name in sections if name not in housing_keys),
+            "shared_events",
+            "scenarios",
+        ),
+        housing_keys,
         where,
     )
     start_month = check_start_month(raw["start_month"], where)
@@ -957,9 +1009,10 @@ def event_household_from_mapping(
     values = {
         name: _located_value(hints[name], raw[name], name, where)
         for name in sections
-        if name != "members"
+        if name not in ("members", *housing_keys)
     }
     values["members"] = _load_members(raw["members"], schema, where)
+    values["mortgage"], values["rent"] = _load_housing(raw, where)
     household = StartingHousehold(**values)
     if not household.members:
         raise located_error(where, "members", "must list at least one member.")
@@ -1019,43 +1072,56 @@ def check_starting_household(
             household.estate_charge,
             {"initial_monthly_gbp": NON_NEGATIVE, "annual_reset_month": MONTH_OF_YEAR},
         ),
-        (
-            "mortgage",
-            household.mortgage,
-            {name: rule for name, rule in _non_negative(LoanConfig).items() if name != "remortgage"}
-            | {
-                "purchase_price_gbp": POSITIVE,
-                "remaining_months": POSITIVE,
-                "area": (
-                    lambda v: v is None or (bool(v.strip()) and "." not in v),
-                    "must be an area code without dots.",
-                ),
-                "property_type": (
-                    lambda v: v is None or v in PROPERTY_TYPES,
-                    f"must be one of: {', '.join(PROPERTY_TYPES)}.",
-                ),
-            },
-        ),
     ]
-    remortgage = household.mortgage.remortgage
-    if remortgage is not None:
+    if household.mortgage is not None and household.rent is not None:
+        raise located_error(where, "rent", "cannot be set together with mortgage.", scenario)
+    if household.mortgage is None and household.rent is None:
+        raise located_error(where, "mortgage", "missing required key.", scenario)
+    if household.rent is not None:
+        sections.append(("rent", household.rent, {"monthly_gbp": NON_NEGATIVE}))
+    if household.mortgage is not None:
         sections.append(
             (
-                "mortgage.remortgage",
-                remortgage,
+                "mortgage",
+                household.mortgage,
                 {
-                    "fixed_until": NON_NEGATIVE,
-                    "ltv_pot_monthly_gbp": NON_NEGATIVE,
-                    "target_ltv": SHARE,
-                    "interval_months": POSITIVE,
-                    "lump_trigger_gbp": NON_NEGATIVE,
-                    "ltv_mode": (
-                        lambda v: v in LTV_MODES,
-                        "must be lump_always or lump_if_under_trigger.",
+                    name: rule
+                    for name, rule in _non_negative(LoanConfig).items()
+                    if name != "remortgage"
+                }
+                | {
+                    "purchase_price_gbp": POSITIVE,
+                    "remaining_months": POSITIVE,
+                    "area": (
+                        lambda v: v is None or (bool(v.strip()) and "." not in v),
+                        "must be an area code without dots.",
+                    ),
+                    "property_type": (
+                        lambda v: v is None or v in PROPERTY_TYPES,
+                        f"must be one of: {', '.join(PROPERTY_TYPES)}.",
                     ),
                 },
             )
         )
+        remortgage = household.mortgage.remortgage
+        if remortgage is not None:
+            sections.append(
+                (
+                    "mortgage.remortgage",
+                    remortgage,
+                    {
+                        "fixed_until": NON_NEGATIVE,
+                        "ltv_pot_monthly_gbp": NON_NEGATIVE,
+                        "target_ltv": SHARE,
+                        "interval_months": POSITIVE,
+                        "lump_trigger_gbp": NON_NEGATIVE,
+                        "ltv_mode": (
+                            lambda v: v in LTV_MODES,
+                            "must be lump_always or lump_if_under_trigger.",
+                        ),
+                    },
+                )
+            )
     sections += [
         (f"spending.{f.name}", growth, GROWTH_RULES)
         for f in fields(SpendingConfig)
@@ -1077,6 +1143,19 @@ def check_starting_household(
                 f"must be '{member.id}'.",
                 scenario,
             )
+
+
+def require_mortgage(
+    household: StartingHousehold, where: str = "household", scenario: str | None = None
+) -> LoanConfig:
+    """Return the current mortgage.
+
+    Raises:
+        ConfigError: If the household rents and has no mortgage.
+    """
+    if household.mortgage is None:
+        raise located_error(where, "mortgage", "a rent household has no mortgage.", scenario)
+    return household.mortgage
 
 
 def _check_goals(household: StartingHousehold, where: str, scenario: str | None) -> None:

@@ -809,7 +809,11 @@ class Validation:
         for problem in self._cached:
             found.setdefault(problem.location, problem)
         household = state.config.household.household
-        missing = mixes.missing_series(household.mortgage, state.fits)
+        missing = (
+            None
+            if household.mortgage is None
+            else mixes.missing_series(household.mortgage, state.fits)
+        )
         if missing is not None:
             checker = _Checker(state.config, state.current_month)
             path = ("mortgage", "area")

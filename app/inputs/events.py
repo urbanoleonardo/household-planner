@@ -1018,7 +1018,8 @@ def _home_actions(shell: Shell, form: EditableForm) -> None:
     assert state.config is not None and state.baseline is not None
     mortgage = form._group_elements.get("Mortgage")
     if mortgage is not None:
-        remortgage = state.config.household.household.mortgage.remortgage
+        home = state.config.household.household.mortgage
+        remortgage = None if home is None else home.remortgage
         extra = (
             f" Later fixed rates last {remortgage.interval_months} months."
             if remortgage is not None

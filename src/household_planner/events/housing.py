@@ -197,7 +197,8 @@ class HomeInstance:
 
 def bind_home(household: StartingHousehold, run: Any) -> HomeInstance | None:
     """Bind remortgaging of the current home, or `None` when it does not remortgage."""
-    remortgage = household.mortgage.remortgage
+    mortgage = household.mortgage
+    remortgage = None if mortgage is None else mortgage.remortgage
     if remortgage is None:
         return None
     return HomeInstance(remortgage, run)

@@ -213,7 +213,8 @@ def month_label(month: CalendarMonth) -> str:
 def _housing_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
     """Return the absolute month of each housing output."""
     months: dict[str, int] = {}
-    remortgage = scenario.household.mortgage.remortgage
+    mortgage = scenario.household.mortgage
+    remortgage = None if mortgage is None else mortgage.remortgage
     if remortgage is not None:
         months["ltv_within_threshold_pct"] = remortgage.fixed_until
         months["remortgage_payment_p50"] = remortgage.fixed_until

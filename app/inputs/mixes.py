@@ -165,9 +165,11 @@ def problems(household: StartingHousehold) -> Iterable[tuple[Path, str]]:
         problem = mix_problem(mix)
         if problem is not None:
             yield path, problem
-    problem = area_problem(household.mortgage.area)
-    if problem is not None:
-        yield ("mortgage", "area"), problem
+    mortgage = household.mortgage
+    if mortgage is not None:
+        problem = area_problem(mortgage.area)
+        if problem is not None:
+            yield ("mortgage", "area"), problem
 
 
 def add_holding(mix: Mix) -> Mix:
@@ -716,7 +718,8 @@ def paydown_on(remortgage: RemortgageConfig | None) -> bool:
 def _example_remortgage() -> RemortgageConfig:
     from app.adapter import load_inputs
 
-    remortgage = load_inputs().household.household.mortgage.remortgage
+    mortgage = load_inputs().household.household.mortgage
+    remortgage = None if mortgage is None else mortgage.remortgage
     if remortgage is None:
         return RemortgageConfig(24, 0.0, 1.0, 36, "lump_always", 0.0)
     return remortgage

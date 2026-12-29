@@ -882,9 +882,10 @@ def _move_housing(config: EventHousehold, where: str) -> EventHousehold:
         )
     else:
         shared_events = tuple(shared)
-    household = replace(
-        config.household, mortgage=replace(config.household.mortgage, remortgage=shared_remortgage)
-    )
+    mortgage = config.household.mortgage
+    if mortgage is None:
+        raise located_error(where, "mortgage", "missing required key.")
+    household = replace(config.household, mortgage=replace(mortgage, remortgage=shared_remortgage))
     return replace(
         config, household=household, shared_events=shared_events, scenarios=tuple(scenarios)
     )
