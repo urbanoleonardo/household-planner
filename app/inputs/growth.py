@@ -36,6 +36,7 @@ from household_planner.config import (
 )
 from household_planner.events.child import ChildConfig
 from household_planner.events.job import JobConfig
+from household_planner.events.spending_change import SpendingChangeConfig
 
 if TYPE_CHECKING:
     from app.inputs.household import EditableForm
@@ -191,12 +192,23 @@ SLOTS: Mapping[tuple[type, str], Slot] = {
         "Stays at the amount entered.",
         "Grows from the start of the simulation.",
     ),
+    (SpendingChangeConfig, "growth"): Slot(
+        "Stays at the amount entered.",
+        "Grows from this change's start month.",
+    ),
     (SavingsPot, "growth"): Slot(
         "Stays at the amount entered.",
         "Grows from the start of the simulation. The target balance stays as entered.",
     ),
 }
 """Every config field that holds an optional growth setting."""
+
+
+def _growth_required(owner: Any) -> bool:
+    """Return whether a growth setting must stay on."""
+    if isinstance(owner, SpendingItem):
+        return True
+    return isinstance(owner, SpendingChangeConfig) and owner.action != "stop"
 
 
 def _percent(rate: float) -> str:
@@ -314,6 +326,11 @@ class _Panel:
         state = form.shell.state
         assert state.config is not None
         self.estimate.set_visibility(linked)
+        driver = self.controls.get("driver")
+        if driver is not None and linked and setting.driver not in DRIVERS:
+            form._check(driver, setting.driver)
+            driver.problem.set_text("Choose what this follows.")
+            driver.element.classes("hp-invalid")
         if linked:
             self.estimate.set_text(estimate(setting, state.config.market, state.period.months))
         self.link.set_visibility(linked and setting.driver in DRIVER_PAGES)
@@ -334,7 +351,8 @@ class _Panel:
         rate = self.rates.get(mode)
         if rate is None:
             rate = self._starting_rate(mode, setting)
-        self.form._apply(self.path, replace(setting, mode=mode, rate=rate))
+        driver = setting.driver if setting.driver in DRIVERS else "cpi"
+        self.form._apply(self.path, replace(setting, mode=mode, rate=rate, driver=driver))
 
     def _starting_rate(self, mode: str, setting: GrowthSetting) -> float:
         loaded = loaded_value(self.form, self.path)
@@ -524,7 +542,8 @@ class GrowthForm(Form):
     def _toggle_growth(self, path: Path, on: bool) -> None:
         if self._growth_syncing:
             return
-        if isinstance(value_at(self.value, path[:-1]), SpendingItem) and not on:
+        owner = value_at(self.value, path[:-1])
+        if _growth_required(owner) and not on:
             return
         if not on:
             self.edit(path, None)
@@ -568,7 +587,7 @@ class GrowthForm(Form):
         if panel.setting is not None:
             self._pending.extend(panel.build())
             panel.refresh()
-        required = isinstance(panel.owner, SpendingItem)
+        required = _growth_required(panel.owner)
         if required:
             control.element.set_visibility(False)
         off.set_visibility(panel.setting is None and not required)
@@ -578,7 +597,7 @@ class GrowthForm(Form):
         """Hide fields that do not apply, then keep required item growth always on."""
         super()._refresh_visibility()
         for path, panel in getattr(self, "_panels", {}).items():
-            if isinstance(panel.owner, SpendingItem) and path in self._controls:
+            if _growth_required(panel.owner) and path in self._controls:
                 self._controls[path].element.set_visibility(False)
 
     def _sync_growth(self) -> None:
@@ -586,7 +605,7 @@ class GrowthForm(Form):
         for path, panel in self._panels.items():
             on = panel.setting is not None
             head = self._controls[path]
-            required = isinstance(panel.owner, SpendingItem)
+            required = _growth_required(panel.owner)
             checkbox = list(head.element)[1]
             if required:
                 head.element.set_visibility(False)

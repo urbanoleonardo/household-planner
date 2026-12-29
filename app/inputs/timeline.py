@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +18,8 @@ from household_planner.config import ConfigError, EventHousehold
 from household_planner.events.base import ResolvedEvent, ResolvedTiming
 from household_planner.events.child import ChildConfig
 from household_planner.events.job import JobConfig
+from household_planner.events.scenario import resolve_scenarios
+from household_planner.events.spending_change import SpendingChangeConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -32,6 +34,7 @@ ICONS = {
     "job": "work",
     "child": "child_care",
     "new_home": "home",
+    "spending_change": "receipt_long",
 }
 """The icon of each event type."""
 
@@ -153,7 +156,10 @@ def _money(value: float) -> str:
 
 
 def summary(
-    event: ResolvedEvent[Any], members: dict[str, str], calendar: Calendar | None = None
+    event: ResolvedEvent[Any],
+    members: dict[str, str],
+    calendar: Calendar | None = None,
+    items: dict[str, str] | None = None,
 ) -> str:
     """Return a one-line summary of an event."""
     c = event.config
@@ -181,8 +187,22 @@ def summary(
                 f"Budget up to {_money(c.max_monthly_mortgage_gbp)} a month"
                 f" · {c.mortgage_term_months} months"
             )
+        case "spending_change":
+            return _spending_change_summary(c, items or {})
         case _:
             return event_label(event.type)
+
+
+def _spending_change_summary(config: Any, items: dict[str, str]) -> str:
+    """Return a one-line summary of a Spending change."""
+    if not isinstance(config, SpendingChangeConfig):
+        return event_label("spending_change")
+    if config.action == "stop":
+        return f"Stops {items.get(config.item, config.item)}"
+    name = config.item_name if config.action == "add" else items.get(config.item, config.item)
+    amount = "" if config.monthly_gbp is None else f" · {_money(config.monthly_gbp)} a month"
+    verb = "Adds" if config.action == "add" else "Changes"
+    return f"{verb} {name}{amount}"
 
 
 def dates(event: ResolvedEvent[Any], calendar: Calendar) -> str:
@@ -263,6 +283,36 @@ def _head(event: Any, badge: str | None, new: bool = False) -> None:
             text(badge, f"hp-badge {_BADGES[badge]}", "span")
 
 
+def _item_names(shell: Shell) -> dict[str, str]:
+    """Return spending-item names for the timeline currently shown."""
+    state = shell.state
+    if state.config is None:
+        return {}
+    household = state.config.household
+    items = household.household.spending.items
+    if state.selected is not None:
+        chosen = next((s for s in household.scenarios if s.name == state.selected), None)
+        if chosen is not None:
+            try:
+                (resolved,) = resolve_scenarios(
+                    replace(household, scenarios=(chosen,)),
+                    current_month=state.current_month,
+                )
+                items = resolved.household.spending.items
+            except ConfigError:
+                items = household.household.spending.items
+    names = {item.id: item.name for item in items}
+    for other in editor.known_events(household, state.selected):
+        if (
+            other.type == "spending_change"
+            and isinstance(other.config, SpendingChangeConfig)
+            and other.config.action == "add"
+            and other.config.item_name
+        ):
+            names[other.config.item] = other.config.item_name
+    return names
+
+
 def _row(
     shell: Shell,
     row: TimelineRow,
@@ -279,7 +329,7 @@ def _row(
     with _opener(shell, event.id, event.name) as element:
         _head(event, row.badge if badged else None, event.id not in _known_ids(shell))
         text(f"{event_label(event.type)} · {dates(event, calendar)}", "hp-meta")
-        text(summary(event, members, calendar), "hp-meta")
+        text(summary(event, members, calendar, _item_names(shell)), "hp-meta")
         if late:
             element.classes("hp-late")
             text("After the simulation · no effect on results", "hp-meta").mark("after-end")

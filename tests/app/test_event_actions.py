@@ -154,6 +154,7 @@ def test_housing_is_offered_once() -> None:
     assert events.unavailable(HOUSEHOLD, FIRST, "new_home")
     assert events.unavailable(HOUSEHOLD, None, "new_home")
     assert events.unavailable(HOUSEHOLD, FIRST, "job") is None
+    assert events.unavailable(HOUSEHOLD, FIRST, "spending_change") is None
     assert events.unavailable(_empty().household, FIRST, "new_home") is None
 
 
@@ -207,6 +208,7 @@ def test_add_event_opens_the_editor() -> None:
         await user.should_see("Child")
         await user.should_see("Birth, parental leave, childcare, income caps, and child savings.")
         await user.should_see("New home")
+        await user.should_see("Spending change")
         housing = next(iter(user.find(marker="add:new_home").elements))
         assert "disabled" in housing.props
         await user.should_see("This timeline already has a New home.")

@@ -13,6 +13,7 @@ from household_planner.events.base import EventConfig, Timing
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave
 from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import DEPENDENTS, JobConfig
+from household_planner.events.spending_change import SpendingChangeConfig
 from household_planner.jurisdictions import COUNTRY_NAMES
 
 
@@ -171,6 +172,18 @@ def _has_bonus(job: JobConfig) -> bool:
 
 def _has_rsu(job: JobConfig) -> bool:
     return _full(job) and job.rsu_total_usd is not None
+
+
+def _added_item(change: SpendingChangeConfig) -> bool:
+    return change.action == "add"
+
+
+def _changed_item(change: SpendingChangeConfig) -> bool:
+    return change.action in ("change", "stop")
+
+
+def _item_level(change: SpendingChangeConfig) -> bool:
+    return change.action in ("add", "change")
 
 
 def bonus_varies(job: JobConfig) -> bool:
@@ -527,6 +540,28 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "earlier_checks": _month("Earlier budget check", items=("{n}",)),
         },
     },
+    SpendingChangeConfig: {
+        "Spending": {
+            "action": _choice(
+                "What changes",
+                {
+                    "add": "Add a spending item",
+                    "change": "Change an existing item",
+                    "stop": "Stop an existing item",
+                },
+            ),
+            "item": FieldDef("Spending item", Kind.CHOICE, "choice", visible=_changed_item),
+            "item_name": FieldDef("New item name", Kind.TEXT, "text", visible=_added_item),
+            "monthly_gbp": _monthly("Monthly amount", today=True, visible=_item_level),
+            "growth": _section("Growth", visible=_item_level),
+            "item_end": _month("Stops", low=1, visible=_item_level),
+            "amount_basis": _choice(
+                "Amounts are in",
+                {"today": "Today's money", "start_month": "Money of the start month"},
+                visible=_item_level,
+            ),
+        },
+    },
 }
 
 FIELDS: Mapping[type, Mapping[str, FieldDef]] = {
@@ -572,13 +607,25 @@ HIDDEN_VALUES: Mapping[tuple[type, str | int], Any] = {
 }
 """Values the engine requires of fields while they do not apply."""
 
-END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end")})
+_REQUIRED_WHEN_SHOWN = frozenset(
+    {
+        (SpendingChangeConfig, "item"),
+        (SpendingChangeConfig, "item_name"),
+        (SpendingChangeConfig, "monthly_gbp"),
+        (SpendingChangeConfig, "growth"),
+        (SpendingChangeConfig, "amount_basis"),
+    }
+)
+"""Spending change fields that stay required while their action shows them."""
+
+END_FIELDS = frozenset({(Timing, "end"), (IncomeCap, "end"), (SpendingChangeConfig, "item_end")})
 """Month fields that mark the first inactive month and may stay open."""
 
 EVENT_LABELS: Mapping[str, str] = {
     "job": "New job",
     "child": "Child",
     "new_home": "New home",
+    "spending_change": "Spending change",
 }
 """Display names of the event types on the timeline and in Add event."""
 
@@ -586,6 +633,7 @@ EVENT_TYPES: Mapping[str, str] = {
     "job": "Replaces one person's job from its start month.",
     "child": "Birth, parental leave, childcare, income caps, and child savings.",
     "new_home": "The budget for a planned new home.",
+    "spending_change": "Adds, changes, or stops a spending item from a later month.",
 }
 """Descriptions of the event types offered by Add event, in display order."""
 
@@ -672,6 +720,8 @@ def field_def(owner: Any, name: str) -> FieldDef:
         known = replace(known, label=MARGIN_LABEL)
     if (type(owner), name) in END_FIELDS:
         return known
+    if (type(owner), name) in _REQUIRED_WHEN_SHOWN:
+        return known
     if not known.optional and _hint_allows_none(owner, name):
         known = replace(known, optional=True)
     return known
@@ -713,6 +763,7 @@ _DEDICATED_OPTIONAL = frozenset(
         (JobConfig, "bonus_variation"),
         (JobConfig, "rsu_index"),
         (JobConfig, "rsu_company_std"),
+        (SpendingChangeConfig, "growth"),
     }
 )
 """Optional fields that keep their existing on/off controls while empty."""
@@ -769,6 +820,7 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (config.SpendingConfig, "discretionary_monthly_gbp"): ("cpi", "discretionary_growth", ""),
     (config.SpendingConfig, "shock_annual_probability"): ("", "shock_growth", "One-off costs"),
     (config.SpendingItem, "monthly_gbp"): ("", "growth", ""),
+    (SpendingChangeConfig, "monthly_gbp"): ("", "growth", "Monthly amount"),
     (config.SavingsPot, "monthly_gbp"): ("", "growth", ""),
     (config.EmergencyFundConfig, "initial_target_gbp"): ("cpi", "", ""),
     (config.EmergencyFundConfig, "later_target_gbp"): ("cpi", "", ""),

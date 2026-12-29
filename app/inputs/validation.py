@@ -38,6 +38,7 @@ from household_planner.events.child import ChildConfig
 from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+from household_planner.events.spending_change import SpendingChangeConfig
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -634,6 +635,24 @@ def _plain_fields(
             return "Must be a different month from the other check.", path
         if "at most two" in detail:
             return "Use at most two earlier checks.", path
+    if isinstance(root, EventConfig) and isinstance(root.config, SpendingChangeConfig):
+        detail = _detail(error)
+        if detail.startswith("unknown spending item") or detail == "must be a non-empty string.":
+            return "Choose a spending item.", path
+        if "already used by another spending item" in detail:
+            return "That name is already used by a spending item.", ("config", "item_name")
+        if "already used by a savings pot" in detail:
+            return "That name is already used by a savings pot.", ("config", "item_name")
+        if "starts before the add" in detail:
+            return "Must start after the Spending change that adds this item.", path
+        if "same month" in detail and "same item" in detail:
+            return "Another Spending change already starts in this month for this item.", path
+        if "must be after the start month" in detail:
+            return "Must be after the start month.", path
+        if detail == "is required for add.":
+            return "Enter a name.", path
+        if "is not used by action" in detail:
+            return "This setting does not apply to the chosen action.", path
     return None, path
 
 
