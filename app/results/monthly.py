@@ -20,7 +20,13 @@ from app.outputs import month_label
 from app.results import charts, compare
 from app.style import box, dot, text
 from household_planner.calendar import Calendar, SimulationPeriod
-from household_planner.result import MonthlyMetric, MonthlyRange, MonthlyShare, OutputBasis
+from household_planner.result import (
+    MEMBER_PENSION_PREFIX,
+    MonthlyMetric,
+    MonthlyRange,
+    MonthlyShare,
+    OutputBasis,
+)
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -198,10 +204,51 @@ def _plain(name: str) -> str:
     return name.replace("_", " ").strip().capitalize()
 
 
-def describe(key: str, values: MonthlyMetric) -> Metric:
+def _member_id(key: str) -> str | None:
+    """Return the member id of a monthly pension metric, or `None` for any other key."""
+    if not key.startswith(MEMBER_PENSION_PREFIX):
+        return None
+    member = key.removeprefix(MEMBER_PENSION_PREFIX)
+    return member or None
+
+
+def _member_names(state: AppState) -> dict[str, str]:
+    """Return each member's display name from the config that produced the results."""
+    config = state.ran_with or state.config
+    if config is None:
+        return {}
+    return {member.id: member.name for member in config.household.household.members}
+
+
+def _member_order(results: Sequence[ScenarioResult], names: Mapping[str, str]) -> list[str]:
+    """Return member ids in household order, then any further ids the results hold."""
+    order = list(names)
+    for run in results:
+        for member in run.result.members:
+            if member.member not in order:
+                order.append(member.member)
+        for key in run.result.monthly or {}:
+            member = _member_id(key)
+            if member is not None and member not in order:
+                order.append(member)
+    return order
+
+
+def describe(key: str, values: MonthlyMetric, names: Mapping[str, str] | None = None) -> Metric:
     """Return the labels of a returned metric with the basis the engine gave it."""
     known = METRICS.get(key)
-    if known is None:
+    member = _member_id(key)
+    if known is None and member is not None:
+        shown = (names or {}).get(member, member)
+        label = f"{shown}: pension"
+        known = Metric(
+            key,
+            _W,
+            label,
+            f"{shown}'s pension at the end of each month.",
+            subject=f"Typical {shown}: pension",
+        )
+    elif known is None:
         label = _plain(key)
         known = Metric(key, _plain(values.group), label, f"{label} in each month.")
     single = isinstance(values, MonthlyShare)
@@ -209,20 +256,31 @@ def describe(key: str, values: MonthlyMetric) -> Metric:
     return replace(known, basis=basis, single=single)
 
 
-def metrics_of(results: Sequence[ScenarioResult]) -> list[Metric]:
+def metrics_of(
+    results: Sequence[ScenarioResult], names: Mapping[str, str] | None = None
+) -> list[Metric]:
     """Return every monthly metric the results hold, in group and picker order."""
+    shown = names or {}
     found: dict[str, MonthlyMetric] = {}
     for run in results:
         for key, values in (run.result.monthly or {}).items():
-            if key in METRICS:
+            if key in METRICS or _member_id(key) is not None:
                 found.setdefault(key, values)
     order = list(METRICS)
+    members = _member_order(results, shown)
+    pension_at = order.index("pension")
 
-    def rank(metric: Metric) -> tuple[int, int]:
+    def rank(metric: Metric) -> tuple[int, int, int]:
         group = GROUPS.index(metric.group) if metric.group in GROUPS else len(GROUPS)
-        return group, order.index(metric.key) if metric.key in METRICS else len(order)
+        if metric.key in METRICS:
+            return group, order.index(metric.key), 0
+        member = _member_id(metric.key)
+        if member is not None:
+            place = members.index(member) if member in members else len(members)
+            return group, pension_at, place + 1
+        return group, len(order), 0
 
-    return sorted((describe(key, values) for key, values in found.items()), key=rank)
+    return sorted((describe(key, values, shown) for key, values in found.items()), key=rank)
 
 
 @dataclass(frozen=True)
@@ -641,7 +699,7 @@ def render(shell: Shell) -> None:
     """Draw the Month by month section."""
     state = shell.state
     ui.html(CSS, sanitize=False, tag="style")
-    metrics = {metric.key: metric for metric in metrics_of(state.results)}
+    metrics = {metric.key: metric for metric in metrics_of(state.results, _member_names(state))}
     with box("hp-card").mark("chart:monthly"):
         text("Month by month", tag="h2")
         if not metrics:
