@@ -209,8 +209,9 @@ def test_floors_and_caps_are_recorded() -> None:
 
     trace = _settle(state, ledger, _Returns(-1.5, -1.2))
 
-    np.testing.assert_allclose(trace.dropped[CASH], [550.0])
-    np.testing.assert_allclose(trace.dropped[account_key("goal")], [-150.0])
+    np.testing.assert_allclose(trace.dropped[CASH], [0.0])
+    np.testing.assert_allclose(_moved(trace, account_key("goal"), CASH), [550.0])
+    np.testing.assert_allclose(trace.dropped[account_key("goal")], [0.0])
     np.testing.assert_allclose(trace.dropped[ISA_KEY], [500.0])
     np.testing.assert_allclose(trace.dropped[pension_key("primary")], [400.0])
 

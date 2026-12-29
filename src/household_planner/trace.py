@@ -177,6 +177,7 @@ class Tracer:
         self._returns = {name: self._paths(0.0) for name in self._opening}
         self._dropped = {name: self._paths(0.0) for name in self._opening}
         self._transfers: list[Transfer] = []
+        self._funded_saving: dict[str, Amount] = {}
         self._repayment = self._paths(0.0)
 
     def home_grown(self) -> None:
@@ -209,6 +210,14 @@ class Tracer:
         self._returns[MORTGAGE] += interest
         self._repayment += charged
         self._dropped[MORTGAGE] += (principal - paid) + _floor(loan.balance - paid)
+
+    def draw(self, name: str, amount: Amount) -> None:
+        """Record a cash shortfall drawn from a savings pot or the ISA."""
+        self._transfer(account_key(name), CASH, amount)
+
+    def fund_saving(self, name: str, amount: Amount) -> None:
+        """Record the surplus saving actually paid into a pot this month."""
+        self._funded_saving[name] = amount
 
     def cash(self, to_isa: Amount, unfloored: Amount) -> None:
         """Record the surplus moved into the ISA and the shortfall the cash floor absorbs."""
@@ -258,9 +267,13 @@ class Tracer:
     def close(self, ledger: Ledger, cpi_cum: np.ndarray) -> None:
         """Hand the finished month to the callback."""
         members = self._state.members
-        for channel in (ledger.transfer, ledger.surplus_saving):
-            for name, entries in channel.items():
-                self._transfer(CASH, account_key(name), entries_total(entries))
+        for name, entries in ledger.transfer.items():
+            self._transfer(CASH, account_key(name), entries_total(entries))
+        savings = self._funded_saving or {
+            name: entries_total(entries) for name, entries in ledger.surplus_saving.items()
+        }
+        for name, amount in savings.items():
+            self._transfer(CASH, account_key(name), amount)
         income = {member_key(m): self._paths(channel_total(ledger.net_income, m)) for m in members}
         income[SPILLOVER] = self._paths(entries_total(ledger.pension_spillover))
         trace = MonthTrace(

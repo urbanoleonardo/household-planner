@@ -9,6 +9,7 @@ import numpy as np
 from household_planner.config import EmergencyFundConfig
 from household_planner.ledger import (
     ISA,
+    Account,
     Amount,
     Growth,
     HouseholdState,
@@ -58,9 +59,74 @@ def _outflows(state: HouseholdState, ledger: Ledger) -> Amount:
     return entries_total(parts)
 
 
-def _contribution(ledger: Ledger, name: str) -> Amount:
-    """Return everything paid into an account this month."""
-    return entries_total([*ledger.transfer.get(name, []), *ledger.surplus_saving.get(name, [])])
+def _paths(state: HouseholdState, amount: Amount) -> np.ndarray:
+    """Return `amount` as one value per path."""
+    return np.array(np.broadcast_to(amount, state.cash.shape), dtype=float)
+
+
+def _fund_surplus_saving(
+    state: HouseholdState, ledger: Ledger, surplus: Amount
+) -> dict[str, np.ndarray]:
+    """Fund each savings pot from whatever surplus remains, in ledger order."""
+    remaining = np.maximum(_paths(state, surplus), 0.0)
+    funded: dict[str, np.ndarray] = {}
+    for name, entries in ledger.surplus_saving.items():
+        requested = _paths(state, entries_total(entries))
+        take = np.minimum(requested, remaining)
+        funded[name] = take
+        remaining = remaining - take
+    return funded
+
+
+def _contribution(ledger: Ledger, name: str, funded: dict[str, np.ndarray]) -> Amount:
+    """Return the transfer and the funded surplus saving paid into an account this month."""
+    parts: list[Amount] = list(ledger.transfer.get(name, []))
+    if name in funded:
+        parts.append(funded[name])
+    return entries_total(parts)
+
+
+def _is_savings_pot(name: str, account: Account) -> bool:
+    """Return whether `account` is a savings pot that a cash shortfall may spend."""
+    return account.liquid and name != ISA and account.growth is Growth.NONE
+
+
+def _draw(account: Account, need: np.ndarray) -> np.ndarray:
+    """Take up to `need` from `account` and return the amount drawn on each path."""
+    taken = np.minimum(need, np.maximum(account.balance, 0.0))
+    account.balance = account.balance - taken
+    return taken
+
+
+def _draw_shortfall(state: HouseholdState, need: np.ndarray, trace: Tracer | None) -> np.ndarray:
+    """Spend savings pots, then the ISA, toward a cash shortfall.
+
+    The remortgage pot, pensions, and child savings are left in place.
+    """
+    remaining = np.maximum(need, 0.0)
+    sources = [
+        (name, account)
+        for name, account in state.accounts.items()
+        if _is_savings_pot(name, account)
+    ]
+    sources.append((ISA, state.account(ISA)))
+    drawn = np.zeros_like(remaining)
+    for name, account in sources:
+        taken = _draw(account, remaining)
+        remaining = remaining - taken
+        drawn = drawn + taken
+        if trace is not None and np.any(taken):
+            trace.draw(name, taken)
+    return drawn
+
+
+def _allowed_savings(state: HouseholdState) -> np.ndarray:
+    """Return the savings pots and the ISA added on each path."""
+    total = state.account(ISA).balance.copy()
+    for name, account in state.accounts.items():
+        if _is_savings_pot(name, account):
+            total = total + account.balance
+    return total
 
 
 def settle(
@@ -75,8 +141,9 @@ def settle(
 ) -> None:
     """Apply one month's ledger to the household's balances.
 
-    Surplus first fills surplus savings, then the emergency fund, then the ISA. Each account
-    and pension then grows and receives its contributions.
+    Surplus first fills surplus savings, then the emergency fund, then the ISA. When cash
+    cannot cover the month, savings pots are spent first, then the ISA. Each account and
+    pension then grows and receives its contributions.
 
     Args:
         state: Household balances, updated in place.
@@ -93,7 +160,11 @@ def settle(
     """
     _check_ledger(state, ledger)
     surplus = _income(state, ledger) - _outflows(state, ledger)
-    saved = entries_total([entries_total(v) for v in ledger.surplus_saving.values()])
+    funded = _fund_surplus_saving(state, ledger, surplus)
+    saved = entries_total(list(funded.values()))
+    if trace is not None:
+        for name, amount in funded.items():
+            trace.fund_saving(name, amount)
 
     target = (
         emergency.initial_target_gbp
@@ -105,6 +176,11 @@ def settle(
     to_cash = np.minimum(np.maximum(surplus - saved, 0.0), np.maximum(0.0, emergency_cap - cash))
     to_isa = np.maximum(surplus - saved - to_cash, 0.0)
     unfloored = cash + to_cash + np.minimum(surplus - saved, 0.0)
+    shortfall = np.maximum(
+        0.0, -np.broadcast_to(np.asarray(unfloored, dtype=float), state.cash.shape)
+    ).copy()
+    drawn = _draw_shortfall(state, shortfall, trace)
+    unfloored = unfloored + drawn
     state.cash = np.maximum(0.0, unfloored)
     if trace is not None:
         trace.cash(to_isa, unfloored)
@@ -113,7 +189,7 @@ def settle(
     r_pen = macro.pension_return()
 
     for name, account in state.accounts.items():
-        added = _contribution(ledger, name)
+        added = _contribution(ledger, name, funded)
         if name == ISA:
             added = (
                 to_isa + added
@@ -140,4 +216,5 @@ def settle(
         if trace is not None:
             trace.pension(member, pension, growth, added)
 
-    state.cash_stress |= state.cash < emergency.cash_stress_threshold_gbp
+    allowed_gone = _allowed_savings(state) <= 0.0
+    state.cash_stress |= (state.cash < emergency.cash_stress_threshold_gbp) & allowed_gone
