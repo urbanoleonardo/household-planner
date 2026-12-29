@@ -58,15 +58,19 @@ def value_to_plain(value: Any) -> Any:
     return _to_plain(value)
 
 
-def _write_job_amount_basis(events: object) -> None:
-    """Write each New job's amount basis, including the start-month default."""
+def _write_amount_basis(events: object) -> None:
+    """Write each New job's and Spending change's amount basis, including the default."""
     if not isinstance(events, list):
         return
     for event in events:
-        if not isinstance(event, dict) or event.get("type") != "job":
+        if not isinstance(event, dict):
             continue
         config = event.get("config")
-        if isinstance(config, dict):
+        if not isinstance(config, dict):
+            continue
+        if event.get("type") == "job" or (
+            event.get("type") == "spending_change" and config.get("action") in ("add", "change")
+        ):
             config.setdefault("amount_basis", "start_month")
 
 
@@ -74,7 +78,8 @@ def event_household_to_mapping(household: EventHousehold) -> dict[str, Any]:
     """Convert household inputs to a plain mapping with the layout of a household file.
 
     A current-month start stays `current`, and the simulation length is always written.
-    Each New job writes its `amount_basis`.
+    Each New job and each Spending change that adds or changes an item writes its
+    `amount_basis`.
     """
     raw: dict[str, Any] = {}
     for f in fields(household):
@@ -83,10 +88,10 @@ def event_household_to_mapping(household: EventHousehold) -> dict[str, Any]:
             raw.update(value)
         else:
             raw[f.name] = value
-    _write_job_amount_basis(raw.get("shared_events"))
+    _write_amount_basis(raw.get("shared_events"))
     for scenario in raw.get("scenarios", []):
         if isinstance(scenario, dict):
-            _write_job_amount_basis(scenario.get("events"))
+            _write_amount_basis(scenario.get("events"))
     return raw
 
 

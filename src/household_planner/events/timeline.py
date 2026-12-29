@@ -74,6 +74,7 @@ def resolve_scenario(
     members: Sequence[str],
     registry: PrimitiveRegistry,
     starting: frozenset[str] = frozenset(),
+    spending_items: Sequence[Any] = (),
 ) -> ScenarioView:
     """Resolve and validate the events of one scenario.
 
@@ -84,6 +85,7 @@ def resolve_scenario(
         members: Ids of the household's members, in order.
         registry: The primitives the events may use.
         starting: Ids of the events that stand for the household's starting situation.
+        spending_items: Named spending items after the scenario's overrides.
 
     Returns:
         The resolved scenario.
@@ -119,7 +121,7 @@ def resolve_scenario(
         held = getattr(primitive, "income_caps", None)
         if held is not None:
             caps += held(done, scenario)
-    scenario = replace(scenario, income_caps=tuple(caps))
+    scenario = replace(scenario, income_caps=tuple(caps), spending_items=tuple(spending_items))
     for done, primitive in zip(done_events, primitives, strict=True):
         primitive.validate(done, scenario)
         _member_position(scenario, done)
@@ -174,7 +176,12 @@ class Timeline:
             if home is not None:
                 timing = ResolvedTiming(0, None, {"start": 0})
                 slots.append((0, 0, -1.0, timing, "home", home))
-            goals = bind_goals(household, run.state.household, run.state.draws)
+            changes = tuple(
+                (event.config.item, event.timing.start)
+                for event in scenario.events
+                if event.type == "spending_change"
+            )
+            goals = bind_goals(household, run.state.household, run.state.draws, changes)
             for j, goal in enumerate(goals):
                 timing = ResolvedTiming(goal.start(), goal.end(), {"start": goal.start()})
                 slots.append((goal.start(), 0, float(current) + j / 1000.0, timing, "goal", goal))

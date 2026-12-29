@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -16,7 +16,7 @@ from household_planner.config import (
     StartingHousehold,
 )
 from household_planner.draws import DrawSource
-from household_planner.growth import growth_index, spending_index
+from household_planner.growth import MONTHS_PER_YEAR, driver_path, growth_index, spending_index
 from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
 from household_planner.ledger import Account, Growth, Outflow
 from household_planner.macro import Inflation
@@ -33,6 +33,26 @@ GOAL_PREFIX = "spending_goal:"
 def goal_name(goal_id: str) -> str:
     """Return the account and draw-source name kept from the earlier spending goal."""
     return f"{GOAL_PREFIX}{goal_id}"
+
+
+def growth_from_start(
+    setting: GrowthSetting, month: int, start: int, inflation: Any, opening: np.ndarray | float
+) -> np.ndarray | float:
+    """Return growth from `start` through `month`, counting `month - start + 1` months.
+
+    `opening` is the driver's index at the start of month `start`. Month 0 uses the same
+    growth as an item in the starting setup.
+    """
+    if start == 0:
+        return growth_index(setting, month, inflation)
+    years = (month - start + 1) / MONTHS_PER_YEAR
+    if setting.mode == "fixed":
+        return (1.0 + setting.rate) ** years
+    relative = driver_path(setting, inflation).cumulative / opening
+    if setting.rate == 0.0:
+        return relative
+    yearly = relative ** (1.0 / years) - 1.0 + setting.rate
+    return np.maximum(0.0, 1.0 + yearly) ** years
 
 
 class Spending:
@@ -155,9 +175,15 @@ class Spending:
 class SpendingItemRun:
     """A spending item bound to a run."""
 
-    def __init__(self, item: SpendingItem, draws: DrawSource) -> None:
+    def __init__(
+        self,
+        item: SpendingItem,
+        draws: DrawSource,
+        changes: tuple[tuple[str, int], ...] = (),
+    ) -> None:
         self._item = item
         self._draws = draws
+        self._changes = changes
 
     def start(self) -> int:
         """Return the first month the item is spent."""
@@ -176,6 +202,8 @@ class SpendingItemRun:
     def active(self, month: int) -> bool:
         """Return whether the item is spent in `month`."""
         end = self._item.end
+        if any(item == self._item.id and start <= month for item, start in self._changes):
+            return False
         return month >= 0 and (end is None or month < end)
 
     def step(self, phase: Phase, month: MonthContext) -> None:
@@ -238,10 +266,13 @@ class SavingsPotRun:
 
 
 def bind_goals(
-    household: StartingHousehold, state: HouseholdState, draws: DrawSource
+    household: StartingHousehold,
+    state: HouseholdState,
+    draws: DrawSource,
+    changes: tuple[tuple[str, int], ...] = (),
 ) -> tuple[SpendingItemRun | SavingsPotRun, ...]:
     """Declare each savings pot's account and bind the household's items and pots."""
-    items = tuple(SpendingItemRun(item, draws) for item in household.spending.items)
+    items = tuple(SpendingItemRun(item, draws, changes) for item in household.spending.items)
     pots = []
     for pot in household.savings_pots:
         account = state.declare_account(
