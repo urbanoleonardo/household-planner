@@ -102,6 +102,8 @@ def test_every_example_event_has_a_summary() -> None:
 
     assert all(summary(row.event, members) for row in rows)
     assert summary(rows[0].event, members).startswith("Primary earner · £90,000 a year")
+    offer = replace(rows[0].event, config=replace(rows[0].event.config, sign_on_bonus_gbp=10_000.0))
+    assert "£10,000 sign-on" in summary(offer, members)
     child = next(row.event for row in rows if row.event.id == "child_1")
     assert "income cap £70,000" in summary(child, members)
     home = next(row.event for row in rows if row.event.id == "home")

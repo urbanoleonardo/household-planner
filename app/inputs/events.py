@@ -192,11 +192,15 @@ def new_event(
         return value
 
     settings = _map(template.config, remap)
-    if kind == "job" and members:
-        busy = {e.config.member for view in _views(config, scope) for e in view if e.type == kind}
-        free = [m for m in members if m not in busy]
-        if free and (settings.member in busy or not busy):
-            settings = replace(settings, member=free[0])
+    if kind == "job" and isinstance(settings, JobConfig):
+        settings = replace(settings, sign_on_bonus_gbp=None)
+        if members:
+            busy = {
+                e.config.member for view in _views(config, scope) for e in view if e.type == kind
+            }
+            free = [m for m in members if m not in busy]
+            if free and (settings.member in busy or not busy):
+                settings = replace(settings, member=free[0])
     if isinstance(settings, ChildConfig):
         leaves: dict[str, ParentalLeave] = {}
         for leave in settings.parental_leave:

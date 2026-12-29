@@ -59,6 +59,8 @@ class JobConfig:
     optionally turns random bonuses on or off. It defaults to off when `growth` is set.
     With saved investment fits, `rsu_index` optionally chooses the equity index RSUs follow,
     and `rsu_company_std` optionally adds yearly company-specific variation.
+    `sign_on_bonus_gbp` optionally pays a one-off gross bonus in a New job's start month.
+    A current job leaves it `None`.
     """
 
     member: str
@@ -82,6 +84,7 @@ class JobConfig:
     bonus_variation: bool | None = None
     rsu_index: str | None = None
     rsu_company_std: float | None = None
+    sign_on_bonus_gbp: float | None = None
 
 
 RULES: dict[str, Rule] = {
@@ -102,6 +105,7 @@ RULES: dict[str, Rule] = {
         f"must be one of: {', '.join(EQUITY_INDICES)}.",
     ),
     "rsu_company_std": (lambda v: v is None or v >= 0, "must be 0 or more."),
+    "sign_on_bonus_gbp": (lambda v: v is None or v >= 0, "must be 0 or more."),
 }
 
 DEPENDENTS: dict[str, tuple[str, ...]] = {
@@ -275,6 +279,13 @@ class JobInstance:
             return (config.rsu_total_usd / config.rsu_vest_years) * priors.usd_to_gbp * multiplier
         return np.zeros(self._n_paths)
 
+    def _sign_on(self, month: int) -> np.ndarray:
+        """Return the gross sign-on bonus paid in this month, or zeros."""
+        amount = self._config.sign_on_bonus_gbp
+        if month == self._start and amount is not None:
+            return np.full(self._n_paths, amount)
+        return np.zeros(self._n_paths)
+
     def _full_pay(self, month: int, ledger: Ledger) -> None:
         """Record pay under the `full` rules."""
         config = self._config
@@ -300,10 +311,11 @@ class JobInstance:
         )
         net = self._on_leave(net_yr / 12.0, ledger)
         pension_raw = (employee_yr + gross * config.employer_pension_pct) / 12.0
+        sign_on = self._sign_on(month)
         if cap_active:
-            pension_raw += gross * bonus + rsu
+            pension_raw += gross * bonus + rsu + sign_on
         else:
-            net += (gross * bonus + rsu) * kept
+            net += (gross * bonus + rsu + sign_on) * kept
 
         allowance = jur.annual_pension_allowance / 12.0
         ledger.add_income(config.member, net)
@@ -325,7 +337,11 @@ class JobInstance:
             0.0,
             config.salary_sacrifice,
         )
-        net = self._on_leave(net_yr / 12.0, ledger) + salary * bonus * config.bonus_net_share
+        net = (
+            self._on_leave(net_yr / 12.0, ledger)
+            + salary * bonus * config.bonus_net_share
+            + self._sign_on(month) * config.bonus_net_share
+        )
         ledger.add_income(config.member, net)
         ledger.add_pension(
             config.member, (employee_yr + salary * config.employer_pension_pct) / 12.0
@@ -408,6 +424,13 @@ class JobPrimitive:
             raise scenario.error(event.id, "config.pay_rules", "must be full or flat_salary.")
         if config.pay_rules == "flat_salary" and filled.rsu_total_usd != 0.0:
             raise scenario.error(event.id, "config.rsu_total_usd", "must be 0 for flat_salary.")
+        if (
+            event.id == f"members.{config.member}.current_job"
+            and config.sign_on_bonus_gbp is not None
+        ):
+            raise scenario.error(
+                event.id, "config.sign_on_bonus_gbp", "must be empty on a current job."
+            )
 
     def bind(self, event: ResolvedEvent[JobConfig], run: RunContext) -> JobInstance:
         """Create the job at its base salary."""
