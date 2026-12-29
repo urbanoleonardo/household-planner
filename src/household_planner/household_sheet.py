@@ -1,8 +1,9 @@
-"""Read a household sheet snapshot and merge a mortgage starting setup.
+"""Read a household sheet snapshot and merge a starting setup.
 
 Usage: `uv run python -m household_planner.household_sheet SNAPSHOT DESTINATION [--household FILE]`
 
 The snapshot folder and the written household file stay outside the repository.
+A Rent snapshot writes rent. A Mortgage payment snapshot writes the loan.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from household_planner.config import (
     LoanConfig,
     MemberConfig,
     RemortgageConfig,
+    RentConfig,
     SavingsPot,
     SpendingConfig,
     SpendingItem,
@@ -88,6 +90,7 @@ LOAN_FIELDS = (
     "Interest rate (%)",
     "Remaining term (months)",
 )
+MORTGAGE_TODAY_FIELDS = (*LOAN_FIELDS, "Monthly payment (£)")
 PAY_RULES = {
     "Flat salary (no growth or RSUs)": "flat_salary",
     "Salary growth, bonus, and RSUs": "full",
@@ -116,7 +119,7 @@ def merge_snapshot(
     destination: str | Path,
     household: str | Path | None = None,
 ) -> Path:
-    """Merge a mortgage snapshot into a household file written outside the repository.
+    """Merge a snapshot into a household file written outside the repository.
 
     Args:
         snapshot: Folder of exported snapshot CSV tables.
@@ -127,7 +130,7 @@ def merge_snapshot(
         The path of the written household file.
 
     Raises:
-        SnapshotError: If the snapshot is incomplete, invalid, or not a runnable mortgage setup.
+        SnapshotError: If the snapshot is incomplete, invalid, or not a runnable setup.
         ConfigError: If the destination is inside the repository or the merged file is invalid.
     """
     destination_path = _destination_file(destination)
@@ -166,11 +169,6 @@ def _merge(base: EventHousehold, snapshot: Path) -> EventHousehold:
     tables = _read_snapshot(snapshot)
     lines = _budget_lines(tables["budget_lines.csv"])
     housing = _housing_line(lines)
-    if housing["Type"] == "Rent":
-        raise SnapshotError(
-            "A Rent snapshot cannot replace a starting setup. "
-            "This reader writes a mortgage household only."
-        )
     today = _today(tables["today.csv"])
     people = tables["people.csv"]
     if not people:
@@ -180,6 +178,7 @@ def _merge(base: EventHousehold, snapshot: Path) -> EventHousehold:
     start = Calendar(CalendarMonth(*parse_start_month(start_month, "today.csv")))
     more = tables.get("more.csv", [])
     spending = _apply_more_spending(_spending(base, lines, start), more)
+    mortgage, rent = _housing(base, today, housing, more, start)
     household = replace(
         base.household,
         country=_country(_required(today, "Country")),
@@ -192,8 +191,8 @@ def _merge(base: EventHousehold, snapshot: Path) -> EventHousehold:
         spending=spending,
         savings_pots=_pots(base, lines),
         estate_charge=_estate_charge(base.household.estate_charge, lines),
-        mortgage=_mortgage(base.household.mortgage, today, housing, more, start),
-        rent=None,
+        mortgage=mortgage,
+        rent=rent,
         emergency_fund=_emergency_fund(base.household.emergency_fund, more, start),
     )
     merged = replace(base, start_month=start_month, household=household)
@@ -280,7 +279,9 @@ def _housing_line(lines: Sequence[Mapping[str, str]]) -> dict[str, str]:
     """Return the single housing payment line."""
     housing = [dict(line) for line in lines if line["Type"] in HOUSING_TYPES]
     if not housing:
-        raise SnapshotError("budget_lines.csv: missing required snapshot field Mortgage payment.")
+        raise SnapshotError(
+            "budget_lines.csv: missing required snapshot field Rent or Mortgage payment."
+        )
     if len(housing) > 1:
         raise SnapshotError("budget_lines.csv: a generic month has one housing type.")
     return housing[0]
@@ -603,6 +604,35 @@ def _estate_charge(
     return replace(current, initial_monthly_gbp=amount)
 
 
+def _housing(
+    base: EventHousehold,
+    today: Mapping[str, str],
+    housing: Mapping[str, str],
+    more: Sequence[Mapping[str, str]],
+    start: Calendar,
+) -> tuple[LoanConfig | None, RentConfig | None]:
+    """Return the rent or the mortgage the snapshot holds."""
+    if housing["Type"] == "Rent":
+        _refuse_rent_loan_fields(today)
+        return None, _rent(housing)
+    return _mortgage(base.household.mortgage, today, housing, more, start), None
+
+
+def _rent(housing: Mapping[str, str]) -> RentConfig:
+    """Write the Budget rent amount. The reader does not copy it into a mortgage payment."""
+    return RentConfig(_number(housing["Monthly (£)"], "Rent Monthly (£)"))
+
+
+def _refuse_rent_loan_fields(today: Mapping[str, str]) -> None:
+    """Raise if a Rent snapshot also carries mortgage loan fields."""
+    carried = [field for field in MORTGAGE_TODAY_FIELDS if field in today]
+    if carried:
+        names = ", ".join(carried)
+        raise SnapshotError(
+            f"today.csv: a Rent snapshot cannot carry mortgage loan fields. Found {names}."
+        )
+
+
 def _mortgage(
     current: LoanConfig | None,
     today: Mapping[str, str],
@@ -862,7 +892,7 @@ def _month_offset(value: str, start: Calendar, where: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Merge a mortgage snapshot into a household file outside the repository."""
+    """Merge a snapshot into a household file outside the repository."""
     parser = argparse.ArgumentParser(prog=READ_COMMAND, description=main.__doc__)
     parser.add_argument("snapshot", type=Path, help="Folder of exported snapshot CSV tables.")
     parser.add_argument(
