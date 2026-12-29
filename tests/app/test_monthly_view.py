@@ -22,7 +22,13 @@ from app.results.monthly import Line, View
 from app.state import AppState
 from household_planner.calendar import CalendarMonth, SimulationPeriod
 from household_planner.config import ConfigSet
-from household_planner.result import MonthlyMetric, MonthlyRange, MonthlyShare, OutputBasis
+from household_planner.result import (
+    MonthlyMetric,
+    MonthlyRange,
+    MonthlyShare,
+    OutputBasis,
+    member_pension_metric,
+)
 
 START = CalendarMonth(2030, 1)
 
@@ -94,14 +100,23 @@ def test_section_follows_the_wealth_chart() -> None:
     assert results.SECTIONS[:3] == [charts.render_wealth, monthly.render, table.render]
 
 
-def test_all_fourteen_metrics_are_labeled(runs: tuple[ScenarioResult, ...]) -> None:
+def _names(config: ConfigSet) -> dict[str, str]:
+    """Return each synthetic member's display name."""
+    return {member.id: member.name for member in config.household.household.members}
+
+
+def test_all_fourteen_metrics_are_labeled(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
     """Check the labels, groups, and order of every metric."""
     returned = runs[0].result.monthly or {}
+    names = _names(config)
     assert set(monthly.METRICS) <= set(returned)
+    assert {member_pension_metric(member) for member in names} <= set(returned)
     reversed_run = replace(
         runs[0], result=replace(runs[0].result, monthly=dict(reversed(returned.items())))
     )
-    found = monthly.metrics_of([reversed_run])
+    found = monthly.metrics_of([reversed_run], names)
     for metric in found:
         assert metric.group.lower().replace(" ", "_") == returned[metric.key].group
 
@@ -110,6 +125,8 @@ def test_all_fourteen_metrics_are_labeled(runs: tuple[ScenarioResult, ...]) -> N
         "Accessible savings",
         "Emergency cash",
         "Pension",
+        "Primary earner: pension",
+        "Partner: pension",
         "Child savings",
         "Take-home income",
         "Spending",
@@ -121,6 +138,10 @@ def test_all_fourteen_metrics_are_labeled(runs: tuple[ScenarioResult, ...]) -> N
         "Loan-to-value",
         "Chance cash has run low",
     ]
+    assert all(":wealth" not in m.key for m in found)
+    by_key = {m.key: m for m in found}
+    assert by_key[member_pension_metric("primary")].subject == "Typical Primary earner: pension"
+    assert by_key["pension"].label == "Pension"
     assert list(dict.fromkeys(m.group for m in found)) == list(monthly.GROUPS)
     by_key = {m.key: m for m in found}
     assert by_key["mortgage_balance"].basis_label == "in future pounds"
@@ -146,6 +167,27 @@ def test_unknown_metrics_and_share_bases_are_described() -> None:
     assert share.basis_label == "share of simulated futures"
 
 
+def test_one_adult_offers_that_persons_pension(runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that a one-adult run still offers the household Pension and that person's pension."""
+    monthly_values = dict(runs[0].result.monthly or {})
+    monthly_values.pop(member_pension_metric("partner"))
+    one = replace(
+        runs[0],
+        result=replace(
+            runs[0].result,
+            monthly=monthly_values,
+            members=runs[0].result.members[:1],
+        ),
+    )
+    found = monthly.metrics_of([one], {"primary": "Primary earner"})
+    labels = [metric.label for metric in found if metric.group == "Wealth"]
+
+    assert "Pension" in labels
+    assert "Primary earner: pension" in labels
+    assert "Partner: pension" not in labels
+    assert "Primary earner: wealth" not in labels
+
+
 def test_titles_compare_against_the_reference() -> None:
     """Check titles for one scenario, several, ties, rates, and left over."""
     values = {"A": _range(200_000), "B": _range(150_000), "C": _range(100_000)}
@@ -157,6 +199,13 @@ def test_titles_compare_against_the_reference() -> None:
     )
     assert monthly.title(_view("pension", {"A": _range(1_500)})) == (
         "Typical pension in Mar 2030 is £1.5k for A"
+    )
+    person = monthly.describe(
+        member_pension_metric("primary"), _range(1_500), {"primary": "Primary earner"}
+    )
+    person_view = replace(_view("pension", {"A": _range(1_500)}), metric=person)
+    assert monthly.title(person_view) == (
+        "Typical Primary earner: pension in Mar 2030 is £1.5k for A"
     )
     same = {"A": _range(10), "B": _range(10)}
     assert monthly.title(_view("child_savings", same)).endswith("are the same for every scenario")
@@ -261,9 +310,28 @@ def test_switching_metrics_does_not_rerun(
     async def check(user: User, shell: Shell) -> None:
         picker = next(iter(user.find(marker="monthly-metric").elements))
         assert picker.props["value"] == "total_wealth"
-        assert sum(len(labels) for labels in _options(picker).values()) == 14
+        wealth = _options(picker)["Wealth"]
+        assert wealth == [
+            "Total wealth",
+            "Accessible savings",
+            "Emergency cash",
+            "Pension",
+            "Primary earner: pension",
+            "Partner: pension",
+            "Child savings",
+        ]
+        assert "Primary earner: wealth" not in wealth
+        assert "Partner: wealth" not in wealth
+        assert sum(len(labels) for labels in _options(picker).values()) == 16
         await user.should_see("Total wealth month by month · today's money")
         await user.should_see(monthly.MEDIAN_NOTE)
+
+        user.find(marker="monthly-metric").trigger("change", member_pension_metric("primary"))
+        await user.should_see("Primary earner: pension month by month · today's money")
+        await user.should_see("Primary earner's pension at the end of each month.")
+
+        user.find(marker="monthly-metric").trigger("change", "pension")
+        await user.should_see("Pension month by month · today's money")
 
         user.find(marker="monthly-metric").trigger("change", "spending")
         await user.should_see("Spending month by month · today's money")
