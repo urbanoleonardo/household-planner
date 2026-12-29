@@ -349,6 +349,7 @@ class CurrentJobForm(EditableForm):
         return path not in {
             ("config", "member"),
             ("config", "sign_on_bonus_gbp"),
+            ("config", "amount_basis"),
         } and super()._applies(path)
 
     def _settle(self, path: Path, value: Any) -> Any:
@@ -557,4 +558,28 @@ def decorate_event(shell: Shell, form: EditableForm, event: EventConfig[Any]) ->
         ),
         cap_conflict(state.config.household, state.selected, event.config, start, end),
         sign_on=True,
+    )
+    from app.inputs.amounts import decorate as decorate_amounts
+    from app.inputs.editor import resolve
+
+    resolved: int | None = start if isinstance(event.timing.start, int) else None
+    try:
+        found = next(
+            item
+            for item in resolve(
+                _events_for(state.config.household, state.selected),
+                state.selected,
+                state.period.months,
+            ).events
+            if item.id == event.id
+        )
+        resolved = found.timing.start
+    except (ConfigError, StopIteration):
+        pass
+    decorate_amounts(
+        shell,
+        form,
+        start=resolved,
+        calendar=calendar,
+        today=event.config.amount_basis == "today",
     )

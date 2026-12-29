@@ -392,6 +392,7 @@ class _Editor:
             from app.inputs.job import decorate_event
 
             decorate_event(shell, self.form, event)
+            self._decorate_amounts()
             self._milestones.move(target_index=-1)
         if readonly:
             self.form.lock()
@@ -498,10 +499,27 @@ class _Editor:
                 return str(error)
         return ""
 
+    def _decorate_amounts(self) -> None:
+        """Label fixed amounts, and today's-money amounts on events that use them."""
+        from app.inputs.amounts import decorate
+
+        if self.event.type == "job":
+            return
+        decorate(
+            self.shell,
+            self.form,
+            start=self.start(),
+            calendar=self.calendar,
+            today=False,
+        )
+
     def _refresh(self) -> None:
         from app.inputs.job import decorate_event
 
         decorate_event(self.shell, self.form, self.event)
+        self._decorate_amounts()
+        if self.readonly:
+            self.form.lock()
         self._title.set_text(self.event.name)
         problem = self._check()
         self._problem.set_text(problem)

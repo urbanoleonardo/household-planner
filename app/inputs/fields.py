@@ -52,6 +52,8 @@ class FieldDef:
         subgroup: A collapsed group inside `group` that holds the field.
         variation: Whether the field is a standard deviation.
         optional: Whether the field may be left empty and stored as `null`.
+        today: Whether the amount is entered in today's money when the event uses that basis.
+        fixed_figure: Whether the amount stays at the figure entered.
     """
 
     label: str
@@ -68,6 +70,8 @@ class FieldDef:
     subgroup: str = ""
     variation: bool = False
     optional: bool = False
+    today: bool = False
+    fixed_figure: bool = False
 
     def item_label(self, index: int) -> str:
         """Return the label of one entry of a tuple field."""
@@ -387,17 +391,17 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     JobConfig: {
         "Job": {
             "member": _MEMBER,
-            "base_salary_gbp": _money("Base salary", "£ per year"),
+            "base_salary_gbp": _money("Base salary", "£ per year", today=True),
             "growth": _section("Yearly growth"),
             "salary_growth_mean": _rate("Salary growth", visible=_original_pay),
-            "sign_on_bonus_gbp": _money("Sign-on bonus"),
+            "sign_on_bonus_gbp": _money("Sign-on bonus", today=True),
             "amount_basis": _choice(
-                "Amount basis",
-                {"today": "Today's money", "start_month": "Start-month money"},
+                "Amounts are in",
+                {"today": "Today's money", "start_month": "Money of the start month"},
             ),
         },
         "Share awards (RSUs)": {
-            "rsu_total_usd": _money("Total grant", "US$", visible=_full),
+            "rsu_total_usd": _money("Total grant", "US$", visible=_full, today=True),
             "rsu_vest_years": _count("Vesting period", "years", visible=_has_rsu),
             "rsu_cliff_months": _count("Time before first vesting", visible=_has_rsu),
             "rsu_index": _choice(
@@ -458,7 +462,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     IncomeCap: {
         "": {
             "member": _MEMBER,
-            "cap_gbp": _money("Yearly income cap", "£ per year"),
+            "cap_gbp": _money("Yearly income cap", "£ per year", fixed_figure=True),
             "start": _month("Cap starts", low=0),
             "end": _month("Cap stops"),
         }
@@ -475,7 +479,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "childcare_fee_change_age_months": _age("Later fee from age"),
             "growth": _section("Childcare cost growth"),
             "childcare_support_monthly_gbp": _monthly(
-                "Childcare support while an income cap applies"
+                "Childcare support while an income cap applies", fixed_figure=True
             ),
             "income_caps": _section("Income caps", items=("Income cap {n}",)),
         },
@@ -688,7 +692,6 @@ _UNSHOWN = frozenset(
         (config.MemberConfig, "current_job"),
         (config.SpendingItem, "id"),
         (config.SavingsPot, "id"),
-        (JobConfig, "amount_basis"),
     }
 )
 """Fields that have no form control yet."""
