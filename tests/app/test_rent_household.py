@@ -200,6 +200,55 @@ def test_rent_run_shows_results_without_mortgage_housing(
     _visit(mortgage_state, mortgage_page)
 
 
+def test_rent_inspect_and_expanded_card_hide_remortgage_rows(
+    rent: ConfigSet, mortgage: ConfigSet
+) -> None:
+    """Check inspect and an expanded card omit empty remortgage rows on a rent run."""
+    rent_runs = tuple(run_scenarios(rent, n_paths=5))
+    mortgage_runs = tuple(run_scenarios(mortgage, n_paths=5))
+    rent_state = AppState(rent, "Rent example", results=rent_runs, n_paths=5, ran_with=rent)
+    mortgage_state = AppState(
+        mortgage, "Example", results=mortgage_runs, n_paths=5, ran_with=mortgage
+    )
+    hidden = (
+        "Monthly mortgage payment after the current home's first remortgage",
+        "Chance loan-to-value",
+    )
+
+    async def rent_page(user: User, shell: Shell) -> None:
+        user.find(marker=f"inspect:{rent_runs[0].name}").click()
+        await user.should_see(marker="inspect")
+        inspect_text = " ".join(_texts(next(iter(user.find(marker="inspect").elements))))
+        for label in hidden:
+            assert label not in inspect_text
+        user.find(marker="inspect-back").click()
+        await user.should_see("Side by side")
+        user.find(marker=f"more:{rent_runs[0].name}").click()
+        card = next(iter(user.find(marker=f"card:{rent_runs[0].name}").elements))
+        card_text = " ".join(_texts(card))
+        assert "Show fewer results" in card_text
+        for label in hidden:
+            assert label not in card_text
+        assert shell.state.results
+
+    async def mortgage_page(user: User, _shell: Shell) -> None:
+        user.find(marker=f"inspect:{mortgage_runs[0].name}").click()
+        await user.should_see(marker="inspect")
+        inspect_text = " ".join(_texts(next(iter(user.find(marker="inspect").elements))))
+        for label in hidden:
+            assert label in inspect_text
+        user.find(marker="inspect-back").click()
+        await user.should_see("Side by side")
+        user.find(marker=f"more:{mortgage_runs[0].name}").click()
+        card = next(iter(user.find(marker=f"card:{mortgage_runs[0].name}").elements))
+        card_text = " ".join(_texts(card))
+        for label in hidden:
+            assert label in card_text
+
+    _visit(rent_state, rent_page)
+    _visit(mortgage_state, mortgage_page)
+
+
 def test_rent_household_runs_from_the_app(rent: ConfigSet) -> None:
     """Check that Run simulates a rent household and shows results."""
     state = AppState(rent, "Rent example", n_paths=5)

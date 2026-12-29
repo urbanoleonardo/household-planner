@@ -293,6 +293,8 @@ def _measures(
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
         if output.basis is Basis.MIXED and output.key not in shown:
             continue
+        if output.key in _REMORTGAGE_KEYS and output.key not in shown:
+            continue
         check += output.basis is Basis.MIXED
         if not expanded and output.key not in compare.MAIN_MEASURES:
             continue
