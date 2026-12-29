@@ -1,0 +1,381 @@
+"""Tests for reading a mortgage snapshot and merging it into a household file."""
+
+import csv
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    ConfigError,
+    EventSchema,
+    load_event_household,
+)
+from household_planner.config_io import REPOSITORY_ROOT, event_household_to_mapping
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, Timing
+from household_planner.household_sheet import SnapshotError, merge_snapshot
+
+ROOT = Path(__file__).resolve().parents[1]
+SNAPSHOT = ROOT / "tests" / "household_sheet"
+EXAMPLE = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+
+
+def _copy_snapshot(destination: Path) -> Path:
+    """Copy the synthetic snapshot tables into a temporary folder."""
+    shutil.copytree(SNAPSHOT, destination)
+    return destination
+
+
+def _rewrite(path: Path, rows: list[dict[str, str]]) -> None:
+    """Replace a snapshot table with the given rows, keeping its headers."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        headers = csv.DictReader(handle).fieldnames
+    assert headers is not None
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=headers)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    """Return one snapshot table as row mappings."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _load(path: Path):
+    """Load a written household file with the current loader."""
+    return load_event_household(path, SCHEMA)
+
+
+def test_synthetic_mortgage_snapshot_writes_a_loadable_household(tmp_path: Path) -> None:
+    """Check that the synthetic mortgage snapshot writes the snapshot's starting values."""
+    written = merge_snapshot(SNAPSHOT, tmp_path / "household.yaml")
+    loaded = _load(written)
+    example = load_event_household(EXAMPLE, SCHEMA)
+    household = loaded.household
+    partner = household.members[1]
+    job = partner.current_job
+    today = {row["Field"]: row["Value"] for row in _rows(SNAPSHOT / "today.csv")}
+    income = _rows(SNAPSHOT / "income.csv")[0]
+    lines = {row["Name"]: row for row in _rows(SNAPSHOT / "budget_lines.csv")}
+
+    assert written == tmp_path / "household.yaml"
+    assert loaded.start_month == today["As of"]
+    assert household.country == "uk"
+    assert household.starting_balances.cash_gbp == float(today["Emergency cash (£)"])
+    assert household.starting_balances.isa_gbp == float(today["Invested savings (£)"])
+    assert household.members[0].id == "primary"
+    assert household.members[0].name == "Primary earner"
+    assert household.members[0].pension_gbp == 40000
+    assert partner.id == "partner"
+    assert partner.pension_gbp == 20000
+    assert job is not None
+    assert job.config.base_salary_gbp == float(income["Yearly salary before tax (£)"])
+    assert job.config.employee_pension_pct == 0.03
+    assert job.config.employer_pension_pct == 0.05
+    assert job.config.bonus_target_pct == 0.08
+    assert job.config.bonus_month_of_year == 3
+    assert household.spending.living_monthly_gbp == 1200
+    assert household.spending.fixed_bills_monthly_gbp == 900
+    assert household.spending.discretionary_monthly_gbp == 300
+    items = {item.id: item for item in household.spending.items}
+    assert items["holiday"].monthly_gbp == float(lines["Holiday"]["Monthly (£)"])
+    assert items["laptop"].monthly_gbp == float(lines["New laptop"]["Monthly (£)"])
+    assert items["gifts"].monthly_gbp == float(lines["Gifts"]["Monthly (£)"])
+    assert household.savings_pots[0].id == "savings_pot"
+    assert household.savings_pots[0].monthly_gbp == 500
+    assert household.savings_pots[0].target_gbp == 4000
+    assert household.estate_charge.initial_monthly_gbp == 150
+    assert household.rent is None
+    assert household.mortgage is not None
+    assert example.household.mortgage is not None
+    assert household.mortgage.purchase_price_gbp == 400000
+    assert household.mortgage.current_balance_gbp == 320000
+    assert household.mortgage.initial_rate == 0.045
+    assert household.mortgage.remaining_months == 300
+    assert household.mortgage.monthly_payment_gbp == 1778.66
+    assert loaded.shared_events == example.shared_events
+    assert loaded.scenarios == example.scenarios
+    assert loaded.simulation_months == example.simulation_months
+    assert household.mortgage.remortgage == example.household.mortgage.remortgage
+    assert household.estate_charge.index_type == example.household.estate_charge.index_type
+
+
+def test_merge_without_a_household_file_starts_from_the_synthetic_example(tmp_path: Path) -> None:
+    """Check that a first-time merge uses the synthetic example for fields the sheet omits."""
+    written = merge_snapshot(SNAPSHOT, tmp_path)
+    loaded = _load(written)
+    example = load_event_household(EXAMPLE, SCHEMA)
+
+    assert written == tmp_path / "household.yaml"
+    assert loaded.household.spending.living_floor_monthly_gbp == (
+        example.household.spending.living_floor_monthly_gbp
+    )
+    assert loaded.household.members[1].current_job is not None
+    assert loaded.household.members[1].current_job.config.pay_rules == "flat_salary"
+    assert loaded.scenarios[0].name == example.scenarios[0].name
+
+
+def test_budget_only_folder_is_refused(tmp_path: Path) -> None:
+    """Check that a Budget-only folder cannot replace a starting setup."""
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    shutil.copy(SNAPSHOT / "budget_lines.csv", snapshot / "budget_lines.csv")
+    destination = tmp_path / "household.yaml"
+
+    with pytest.raises(SnapshotError, match="today.csv and income.csv must be present"):
+        merge_snapshot(snapshot, destination)
+
+    assert not destination.exists()
+
+
+def test_blank_or_unknown_type_is_an_error(tmp_path: Path) -> None:
+    """Check that a blank type or a type outside the list is an error."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    rows[0]["Type"] = ""
+    _rewrite(snapshot / "budget_lines.csv", rows)
+
+    with pytest.raises(SnapshotError, match="Type"):
+        merge_snapshot(snapshot, tmp_path / "blank.yaml")
+
+    rows[0]["Type"] = "Groceries"
+    _rewrite(snapshot / "budget_lines.csv", rows)
+    with pytest.raises(SnapshotError, match="outside the approved list"):
+        merge_snapshot(snapshot, tmp_path / "unknown.yaml")
+
+
+def test_type_is_not_inferred_from_the_name(tmp_path: Path) -> None:
+    """Check that a Bill named like a pocket stays a Bill."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    rows[0]["Name"] = "Savings pocket"
+    rows[0]["Type"] = "Bill"
+    _rewrite(snapshot / "budget_lines.csv", rows)
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+
+    assert loaded.household.spending.fixed_bills_monthly_gbp == 900
+    assert [pot.id for pot in loaded.household.savings_pots] == ["savings_pot"]
+
+
+def test_missing_required_field_names_the_field(tmp_path: Path) -> None:
+    """Check that a missing required Today field is a clear error."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = [row for row in _rows(snapshot / "today.csv") if row["Field"] != "Emergency cash (£)"]
+    _rewrite(snapshot / "today.csv", rows)
+
+    with pytest.raises(SnapshotError, match="Emergency cash"):
+        merge_snapshot(snapshot, tmp_path / "household.yaml")
+
+
+def test_mortgage_payment_without_loan_fields_is_not_runnable(tmp_path: Path) -> None:
+    """Check that a payment without Today loan fields does not write a mortgage setup."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    keep = {
+        "Country",
+        "As of",
+        "Emergency cash (£)",
+        "Invested savings (£)",
+        "Pension, Primary earner (£)",
+        "Pension, Partner (£)",
+        "Monthly payment (£)",
+    }
+    rows = [row for row in _rows(snapshot / "today.csv") if row["Field"] in keep]
+    _rewrite(snapshot / "today.csv", rows)
+    destination = tmp_path / "household.yaml"
+
+    with pytest.raises(SnapshotError, match="Outstanding balance"):
+        merge_snapshot(snapshot, destination)
+
+    assert not destination.exists()
+
+
+def test_plan_lines_and_month_values_do_not_change_the_starting_setup(tmp_path: Path) -> None:
+    """Check that saving-plan lines stay off the starting setup."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    for row in rows:
+        if row["Type"] in {"Cash saving", "Invested saving"}:
+            row["Monthly (£)"] = "1"
+    rows.append(
+        {
+            "Name": "Extra paydown",
+            "Type": "Mortgage overpayment",
+            "Monthly (£)": "250",
+            "Id": "",
+            "Target (£)": "",
+            "Due month": "",
+        }
+    )
+    _rewrite(snapshot / "budget_lines.csv", rows)
+    (snapshot / "month.csv").write_text(
+        "Name,Type,January 2030 actual (£)\nGroceries,Everyday costs,9\n"
+    )
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+    baseline = _load(merge_snapshot(SNAPSHOT, tmp_path / "baseline.yaml"))
+
+    assert loaded.household.starting_balances == baseline.household.starting_balances
+    assert loaded.household.mortgage == baseline.household.mortgage
+    assert loaded.household.spending == baseline.household.spending
+    assert loaded.household.savings_pots == baseline.household.savings_pots
+
+
+def test_estate_charge_copies_the_amount_and_does_not_change_other_settings(
+    tmp_path: Path,
+) -> None:
+    """Check that an Estate charge line copies the monthly amount only."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    for row in rows:
+        if row["Type"] == "Estate charge":
+            row["Monthly (£)"] = "175"
+    _rewrite(snapshot / "budget_lines.csv", rows)
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+    example = load_event_household(EXAMPLE, SCHEMA)
+
+    assert loaded.household.estate_charge.initial_monthly_gbp == 175
+    assert loaded.household.estate_charge.index_type == example.household.estate_charge.index_type
+    assert (
+        loaded.household.estate_charge.annual_reset_month
+        == example.household.estate_charge.annual_reset_month
+    )
+
+
+def test_pocket_without_a_target_keeps_the_household_target(tmp_path: Path) -> None:
+    """Check that a matching Pocket with no target keeps the household-file target."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    for row in rows:
+        if row["Type"] == "Pocket":
+            row["Target (£)"] = ""
+    _rewrite(snapshot / "budget_lines.csv", rows)
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+
+    assert loaded.household.savings_pots[0].target_gbp == 4000
+
+
+def test_new_pocket_without_a_target_is_an_error(tmp_path: Path) -> None:
+    """Check that a new Pocket with no target is an error."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    rows.append(
+        {
+            "Name": "Holiday pocket",
+            "Type": "Pocket",
+            "Monthly (£)": "50",
+            "Id": "",
+            "Target (£)": "",
+            "Due month": "",
+        }
+    )
+    _rewrite(snapshot / "budget_lines.csv", rows)
+
+    with pytest.raises(SnapshotError, match="Target"):
+        merge_snapshot(snapshot, tmp_path / "household.yaml")
+
+
+def test_ids_stay_stable_when_the_same_snapshot_is_read_again(tmp_path: Path) -> None:
+    """Check that a second read keeps member, item, and pocket ids."""
+    first = merge_snapshot(SNAPSHOT, tmp_path / "first.yaml")
+    second = merge_snapshot(SNAPSHOT, tmp_path / "second.yaml", household=first)
+    loaded_first = _load(first)
+    loaded_second = _load(second)
+
+    assert [member.id for member in loaded_second.household.members] == [
+        member.id for member in loaded_first.household.members
+    ]
+    assert [item.id for item in loaded_second.household.spending.items] == [
+        item.id for item in loaded_first.household.spending.items
+    ]
+    assert [pot.id for pot in loaded_second.household.savings_pots] == [
+        pot.id for pot in loaded_first.household.savings_pots
+    ]
+
+
+def test_existing_id_is_kept_when_the_display_name_matches(tmp_path: Path) -> None:
+    """Check that a blank snapshot id keeps the household id for the same display name."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    people = _rows(snapshot / "people.csv")
+    for row in people:
+        row["Id"] = ""
+    _rewrite(snapshot / "people.csv", people)
+    income = _rows(snapshot / "income.csv")
+    income[0]["Id"] = ""
+    _rewrite(snapshot / "income.csv", income)
+    lines = _rows(snapshot / "budget_lines.csv")
+    for row in lines:
+        row["Id"] = ""
+    _rewrite(snapshot / "budget_lines.csv", lines)
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+
+    assert [member.id for member in loaded.household.members] == ["primary", "partner"]
+    assert {item.id for item in loaded.household.spending.items} == {"holiday", "laptop", "gifts"}
+    assert loaded.household.savings_pots[0].id == "savings_pot"
+
+
+def test_output_inside_the_repository_is_refused() -> None:
+    """Check that a destination inside the repository is refused."""
+    destination = REPOSITORY_ROOT / "household.yaml"
+
+    with pytest.raises(ConfigError, match="cannot be written inside the repository"):
+        merge_snapshot(SNAPSHOT, destination)
+
+    assert not destination.exists()
+
+
+def test_rent_snapshot_is_not_written(tmp_path: Path) -> None:
+    """Check that a Rent snapshot is refused and does not write a household file."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = _rows(snapshot / "budget_lines.csv")
+    for row in rows:
+        if row["Type"] == "Mortgage payment":
+            row["Type"] = "Rent"
+            row["Name"] = "Rent"
+    _rewrite(snapshot / "budget_lines.csv", rows)
+    destination = tmp_path / "household.yaml"
+
+    with pytest.raises(SnapshotError, match="Rent snapshot"):
+        merge_snapshot(snapshot, destination)
+
+    assert not destination.exists()
+
+
+def test_mortgage_snapshot_replaces_rent_on_the_base_household(tmp_path: Path) -> None:
+    """Check that a mortgage snapshot writes a mortgage and leaves rent unset."""
+    raw = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    del raw["mortgage"]
+    raw["rent"] = {"monthly_gbp": 1400.0}
+    household = tmp_path / "rent.yaml"
+    household.write_text(yaml.safe_dump(raw), encoding="utf-8")
+
+    loaded = _load(merge_snapshot(SNAPSHOT, tmp_path / "household.yaml", household=household))
+
+    assert loaded.household.rent is None
+    assert loaded.household.mortgage is not None
+    assert loaded.household.mortgage.monthly_payment_gbp == 1778.66
+    assert loaded.household.mortgage.current_balance_gbp == 320000
+
+
+def test_example_household_file_is_unchanged_by_a_merge(tmp_path: Path) -> None:
+    """Check that merging does not edit the synthetic example household."""
+    before = EXAMPLE.read_text(encoding="utf-8")
+
+    merge_snapshot(SNAPSHOT, tmp_path / "household.yaml")
+
+    assert EXAMPLE.read_text(encoding="utf-8") == before
+    loaded = load_event_household(EXAMPLE, SCHEMA)
+    raw = yaml.safe_load(before)
+    assert (
+        event_household_to_mapping(loaded)["mortgage"]["monthly_payment_gbp"]
+        == (raw["mortgage"]["monthly_payment_gbp"])
+    )
