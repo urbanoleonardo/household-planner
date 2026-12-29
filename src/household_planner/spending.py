@@ -1,4 +1,4 @@
-"""Baseline household spending for a simulation run."""
+"""Baseline household spending for a simulation run, including rent when the household rents."""
 
 from __future__ import annotations
 
@@ -65,6 +65,7 @@ class Spending:
         draws: The run's draw source.
         n_paths: Number of simulated paths.
         use_estate_charge: Whether to add the estate charge on top of fixed bills.
+        rent_monthly_gbp: Monthly rent, or `None` when the household has a mortgage.
     """
 
     def __init__(
@@ -75,9 +76,11 @@ class Spending:
         draws: DrawSource,
         n_paths: int,
         use_estate_charge: bool,
+        rent_monthly_gbp: float | None = None,
     ) -> None:
         self._config = config
         self._draws = draws
+        self._rent = rent_monthly_gbp
         self._bills_multiplier = priors.fixed_bills_cpi_multiplier
         self._use_estate_charge = use_estate_charge
         self._living = np.full(n_paths, config.living_monthly_gbp)
@@ -146,6 +149,13 @@ class Spending:
                 config.discretionary_monthly_gbp, growth, inflation, "spending.discretionary"
             )
         return config.discretionary_monthly_gbp * inflation.cumulative
+
+    def rent(self) -> float | None:
+        """Return this month's rent, which stays at the entered amount.
+
+        Returns `None` when the household starts with a mortgage.
+        """
+        return self._rent
 
     def shock(self, inflation: Inflation | None = None) -> np.ndarray | float:
         """Draw this month's one-off costs, which are zero on paths without a shock.

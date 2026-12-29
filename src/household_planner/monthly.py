@@ -67,13 +67,26 @@ def _flows(ledger: Ledger, cpi_cum: np.ndarray) -> dict[str, np.ndarray]:
 
 
 def _home(state: HouseholdState, ledger: Ledger) -> dict[str, Amount]:
-    """Return the home's balances and mortgage payment in future pounds, and the loan-to-value."""
+    """Return the home's balances and mortgage payment in future pounds, and the loan-to-value.
+
+    A rent household has no home, so these metrics stay absent and nothing divides by a home
+    value of zero.
+    """
+    if not state.owns_home:
+        return {}
     balance = state.mortgage.balance
+    home_value = state.home_value
+    loan_to_value = np.divide(
+        balance,
+        home_value,
+        out=np.zeros_like(balance, dtype=float),
+        where=home_value != 0.0,
+    )
     return {
         "mortgage_balance": balance,
         "mortgage_payment": channel_total(ledger.outflow, Outflow.MORTGAGE),
-        "home_value": state.home_value,
-        LOAN_TO_VALUE: balance / state.home_value * 100.0,
+        "home_value": home_value,
+        LOAN_TO_VALUE: loan_to_value * 100.0,
     }
 
 
@@ -114,6 +127,8 @@ class MonthlyRecorder:
         """Return the recorded metrics by name."""
         metrics: dict[str, MonthlyMetric] = {}
         for name, rows in self._ranges.items():
+            if not rows:
+                continue
             p10, p50, p90 = zip(*rows, strict=True)
             group, basis = _RANGE_LABELS.get(name, (WEALTH, OutputBasis.TODAYS_MONEY))
             metrics[name] = MonthlyRange(group, basis, p10, p50, p90)

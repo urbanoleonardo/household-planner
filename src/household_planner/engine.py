@@ -143,22 +143,47 @@ def run_simulation(
     household = scenario.household
     balances = household.starting_balances
     emergency = household.emergency_fund
-    mortgage = require_mortgage(household, "household", scenario.name)
+    if household.rent is not None and household.mortgage is not None:
+        raise ConfigError(
+            f"scenario '{scenario.name}', rent: cannot be set together with mortgage.",
+            scenario.name,
+            key="rent",
+        )
 
     draws = DrawSource(seed, n_paths)
 
-    state = HouseholdState(
-        n_paths,
-        cash=balances.cash_gbp,
-        pensions={member.id: member.pension_gbp for member in household.members},
-        mortgage=Mortgage.from_config(mortgage, n_paths),
-        home_value=mortgage.purchase_price_gbp,
-    )
+    if household.rent is not None:
+        state = HouseholdState(
+            n_paths,
+            cash=balances.cash_gbp,
+            pensions={member.id: member.pension_gbp for member in household.members},
+            mortgage=Mortgage.absent(n_paths),
+            home_value=0.0,
+            owns_home=False,
+        )
+        rent_monthly = household.rent.monthly_gbp
+        mortgage = None
+    else:
+        mortgage = require_mortgage(household, "household", scenario.name)
+        state = HouseholdState(
+            n_paths,
+            cash=balances.cash_gbp,
+            pensions={member.id: member.pension_gbp for member in household.members},
+            mortgage=Mortgage.from_config(mortgage, n_paths),
+            home_value=mortgage.purchase_price_gbp,
+        )
+        rent_monthly = None
     loan = state.mortgage
     state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
 
     spending = Spending(
-        household.spending, household.estate_charge, priors, draws, n_paths, use_rpi_estate_charge
+        household.spending,
+        household.estate_charge,
+        priors,
+        draws,
+        n_paths,
+        use_rpi_estate_charge,
+        rent_monthly,
     )
 
     macro = Macro(priors, draws, n_paths, fits, scenario.calendar)
@@ -212,13 +237,18 @@ def run_simulation(
 
         ledger.add_outflow(Outflow.SHOCK, spending.shock(inflation))
 
-        if tracer is not None:
-            tracer.repay()
-        loan.balance = np.maximum(
-            0.0, loan.balance - np.maximum(0.0, loan.payment - loan.balance * (loan.rate / 12.0))
-        )
-        loan.remaining_months = np.maximum(0.0, loan.remaining_months - 1.0)
-        ledger.add_outflow(Outflow.MORTGAGE, loan.payment)
+        rent = spending.rent()
+        if rent is not None:
+            ledger.add_outflow(Outflow.RENT, rent)
+        else:
+            if tracer is not None:
+                tracer.repay()
+            loan.balance = np.maximum(
+                0.0,
+                loan.balance - np.maximum(0.0, loan.payment - loan.balance * (loan.rate / 12.0)),
+            )
+            loan.remaining_months = np.maximum(0.0, loan.remaining_months - 1.0)
+            ledger.add_outflow(Outflow.MORTGAGE, loan.payment)
 
         timeline.step(Phase.SAVING, context)
 

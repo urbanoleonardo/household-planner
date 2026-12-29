@@ -1,4 +1,9 @@
-"""The current home's remortgaging and the `new_home` budget primitive."""
+"""The current home's remortgaging and the `new_home` budget primitive.
+
+A rent household does not remortgage. Its New home check uses zero current equity and
+mortgage balance, the event's payment limit and term, and the market mortgage rate with no
+loan-to-value premium.
+"""
 
 from __future__ import annotations
 
@@ -41,11 +46,53 @@ if TYPE_CHECKING:
 HOUSE_REPORTS = ("home_budget_1", "home_budget_2", "home_budget_3")
 """Result fields for the house budgets, in report order."""
 LTV_POT = "ltv_pot"
+FITTED_NEW_HOME_LTV = 0.75
+"""Loan-to-value of the fitted mortgage rate used for a rent household's New home check."""
 
 
 def _median(values: np.ndarray) -> float:
     """Return the median across paths."""
     return float(np.percentile(values, 50))
+
+
+def _fixed_market_mortgage_rate(run: RunState) -> np.ndarray:
+    """Draw the fixed-assumption mortgage rate before any loan-to-value spread."""
+    priors = run.priors
+    corr = priors.macro_correlation
+    z_rate = corr * run.macro.shared_shock + np.sqrt(1.0 - corr**2) * (
+        run.draws.normal("housing.mortgage_rate", 0.0, 1.0)
+    )
+    position = 1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate))
+    u_rate = np.clip(position, *priors.mortgage_rate_mapping_bounds)
+    lo, md, hi = priors.mortgage_rate_triangle
+    fc = (md - lo) / (hi - lo)
+    rate = np.where(
+        u_rate < fc,
+        lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
+        hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
+    )
+    supplied = run.macro.supplied_paths
+    if supplied is not None and MORTGAGE_RATE in supplied:
+        rate = supplied.now(MORTGAGE_RATE)
+    if (paths := run.macro.market_paths) is not None:
+        paths.observe(MORTGAGE_RATE, rate, clipped=u_rate != position)
+    return np.clip(rate, *priors.mortgage_rate_bounds)
+
+
+def market_mortgage_rate(run: RunState) -> np.ndarray:
+    """Return the market mortgage rate for a new loan, with no loan-to-value premium.
+
+    With saved interest-rate fits, this is that year's 75% loan-to-value rate. Without those
+    fits, it is the fixed assumptions' rate at the 85% reference, held within the market
+    bounds. A supplied mortgage-rate path is that market rate.
+    """
+    supplied = run.macro.supplied_paths
+    if supplied is not None and MORTGAGE_RATE in supplied:
+        return np.clip(supplied.now(MORTGAGE_RATE), *run.priors.mortgage_rate_bounds)
+    rates = run.macro.interest_rates
+    if rates is not None:
+        return rates.mortgage_rate(np.full(run.household.n_paths, FITTED_NEW_HOME_LTV))
+    return _fixed_market_mortgage_rate(run)
 
 
 @dataclass(frozen=True)
@@ -213,6 +260,10 @@ class NewHomeInstance:
         self._goal = event.config
         self._months = budget_months(event, run.scenario)
         self._reserve = run.state.emergency.later_target_gbp + self._goal.contingency_gbp
+        self._renting = not self._state.owns_home
+        supplied = self._run.macro.supplied_paths
+        if self._renting and supplied is not None:
+            supplied.require(MORTGAGE_RATE, self._months)
 
     def outside(self, month: int) -> bool:
         """Return whether a budget check falls in `month`."""
@@ -232,11 +283,14 @@ class NewHomeInstance:
         """Return the median budget for a future home."""
         goal = self._goal
         state = self._state
-        loan = state.mortgage
-        max_loan = loan_for_payment(
-            goal.max_monthly_mortgage_gbp, loan.rate, goal.mortgage_term_months
-        )
-        equity = np.maximum(0.0, state.home_value - loan.balance) / cpi_cum
+        if self._renting:
+            rate = market_mortgage_rate(self._run)
+            equity = np.zeros_like(cpi_cum)
+        else:
+            loan = state.mortgage
+            rate = loan.rate
+            equity = np.maximum(0.0, state.home_value - loan.balance) / cpi_cum
+        max_loan = loan_for_payment(goal.max_monthly_mortgage_gbp, rate, goal.mortgage_term_months)
         usable = (
             max(0.0, _median(equity)) + _median(state.liquid_wealth() / cpi_cum) - self._reserve
         )

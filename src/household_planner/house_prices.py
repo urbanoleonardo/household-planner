@@ -99,8 +99,10 @@ class HousePriceProcess:
         return self.nominal
 
 
-def home_growth(macro: Macro, home: LoanConfig) -> HousePriceProcess | None:
-    """Return the run's house price process for this home, or `None` without a saved fit."""
+def home_growth(macro: Macro, home: LoanConfig | None) -> HousePriceProcess | None:
+    """Return the run's house price process for this home, or `None` without a home or fit."""
+    if home is None:
+        return None
     process: HousePriceProcess | None = macro.processes.get(HOUSE_PRICES)
     if process is not None:
         process.select(home)
