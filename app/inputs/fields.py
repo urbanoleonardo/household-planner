@@ -391,6 +391,10 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "growth": _section("Yearly growth"),
             "salary_growth_mean": _rate("Salary growth", visible=_original_pay),
             "sign_on_bonus_gbp": _money("Sign-on bonus"),
+            "amount_basis": _choice(
+                "Amount basis",
+                {"today": "Today's money", "start_month": "Start-month money"},
+            ),
         },
         "Share awards (RSUs)": {
             "rsu_total_usd": _money("Total grant", "US$", visible=_full),
@@ -684,6 +688,7 @@ _UNSHOWN = frozenset(
         (config.MemberConfig, "current_job"),
         (config.SpendingItem, "id"),
         (config.SavingsPot, "id"),
+        (JobConfig, "amount_basis"),
     }
 )
 """Fields that have no form control yet."""
