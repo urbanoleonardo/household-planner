@@ -1,0 +1,28 @@
+Field,Person,Value
+Lowest living costs,,700
+Monthly variation in living costs,,100
+Yearly chance of an unexpected cost,,10.00
+Smallest one-off cost,,1000
+Largest one-off cost,,3000
+Emergency fund target,,20000
+Later target,,25000
+Later target from,,2035-01
+Warn when cash falls below,,3000
+Remortgage this home,,On
+Monthly saving toward the remortgage paydown,,400
+Salary growth,Partner,2.50
+Salary growth variation,Partner,1.50
+Largest bonus,Partner,18.00
+Bonus variation,Partner,2.00
+Salary sacrifice,Partner,On
+Fully paid parental leave,Partner,26
+Total grant,Partner,0
+Vesting period,Partner,4
+Time before first vesting,Partner,12
+Pay rules,Partner,Flat salary (no growth or RSUs)
+Bonus kept after tax,Partner,60.00
+Current fixed rate ends,,2032-01
+Target loan-to-value,,80.00
+Later fixed rates last,,36
+Lump-sum paydown,,Use the remortgage savings only if the amount needed is within a limit
+Paydown limit,,8000
