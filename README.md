@@ -56,8 +56,9 @@ Start the app with the synthetic example household:
 ./scripts/run-app.sh
 ```
 
-The script installs the `app` extra from the lockfile and starts the server. You can also run
-`uv run --extra app python -m app.main` from the repository root.
+The script installs the `app` extra from the lockfile, keeps extras already in the environment,
+and starts the server. You can also run `uv run --extra app python -m app.main` from the
+repository root.
 
 It opens at `http://127.0.0.1:8080`. Choose **Run simulation**, or **Run** on mobile, to see the
 results. The **Models** area shows how the economic models work. The example run uses fixed

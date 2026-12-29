@@ -17,6 +17,14 @@ def test_wheel_packages_the_src_layout() -> None:
     assert (ROOT / "src" / "household_planner" / "__init__.py").is_file()
 
 
+def test_launch_script_keeps_installed_extras() -> None:
+    """Check that the launch script syncs without removing installed extras."""
+    script = (ROOT / "scripts" / "run-app.sh").read_text(encoding="utf-8")
+
+    assert "uv sync --locked --inexact --extra app" in script
+    assert "uv sync --locked --extra app" not in script
+
+
 def test_app_import_finds_household_planner_in_src() -> None:
     """Check that importing the app can load household_planner from src/ alone."""
     code = (
