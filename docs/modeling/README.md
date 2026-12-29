@@ -15,7 +15,7 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Amounts for future events](future-amounts.md) | Amounts for a later event entered in today's money are scaled by the CPI accumulated before the event's start month. | Accepted |
 | [Spending change](spending-change.md) | A Spending change adds, changes, or stops a named spending item from its start month, and the latest change for an item applies. | Accepted |
 | [Rent housing](rent-housing.md) | A rent start treats rent as monthly housing spending, with no mortgage, no home-value growth, no remortgage, and no home equity. | Accepted |
-| [Mortgage payoff](mortgage-payoff.md) | The mortgage payment stops when the loan is paid off. A remaining balance at term end is left in place, with no balloon payment. | Proposed |
+| [Mortgage payoff](mortgage-payoff.md) | The mortgage payment stops when the loan is paid off. A remaining balance at term end is left in place, with no balloon payment. | Accepted |
 
 The economic models apply only when a run is given their saved fits. Without them, the
 simulation uses the fixed market assumptions in the config. The

@@ -1,6 +1,9 @@
 # Mortgage payoff
 
-Status: proposed.
+Status: accepted.
+
+Accepted on 29 December 2026. The accepted rule charges only what is still owed, then charges
+nothing after the loan is paid off.
 
 ## Rule
 
