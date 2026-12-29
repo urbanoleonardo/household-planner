@@ -193,7 +193,7 @@ def new_event(
 
     settings = _map(template.config, remap)
     if kind == "job" and isinstance(settings, JobConfig):
-        settings = replace(settings, sign_on_bonus_gbp=None)
+        settings = replace(settings, sign_on_bonus_gbp=None, amount_basis="today")
         if members:
             busy = {
                 e.config.member for view in _views(config, scope) for e in view if e.type == kind

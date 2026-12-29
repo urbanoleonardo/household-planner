@@ -180,7 +180,10 @@ Fixed and driver-linked growth of pay and spending, with optional personal varia
 described in the [linked growth note](modeling/linked-growth.md).
 
 - **Inputs:** a `GrowthSetting`, the month, the simulated inflation, and the draw source.
-- **Outputs:** growth factors and yearly raises for each path.
+  `typical_carry_forward_factor` also takes the market assumptions, a start month, and an
+  optional saved CPI fit.
+- **Outputs:** growth factors and yearly raises for each path, and the typical CPI factor that
+  carries today's money to a start month.
 
 ### `src/household_planner/spending.py`
 

@@ -24,7 +24,11 @@ from household_planner.events.base import EventConfig, MonthContext, Phase, RunC
 from household_planner.events.child import ChildConfig, IncomeCap
 from household_planner.events.job import INCOME_CAP_ACTIVE, JobConfig, extra_sacrifice
 from household_planner.events.timeline import Timeline, resolve_scenario
-from household_planner.growth import carry_forward, carry_forward_factor
+from household_planner.growth import (
+    carry_forward,
+    carry_forward_factor,
+    typical_carry_forward_factor,
+)
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import Ledger, Outflow, channel_total, entries_total
 from household_planner.macro import Inflation
@@ -121,6 +125,14 @@ def _net(salary: float) -> np.ndarray:
 def _cash(ledger: Ledger) -> np.ndarray:
     """Return cash income, counting pension spillover as cash."""
     return _income(ledger) + entries_total(ledger.pension_spillover)
+
+
+def test_typical_factor_matches_the_illustrative_example() -> None:
+    """Check the note's typical factor and £90,000 figure at month 24."""
+    factor = typical_carry_forward_factor(PRIORS, 24)
+    assert factor == pytest.approx(1.03 * 1.028)
+    assert 90_000.0 * factor == pytest.approx(95_295.6)
+    assert typical_carry_forward_factor(PRIORS, 0) == 1.0
 
 
 def test_carry_forward_factor_matches_the_note() -> None:
