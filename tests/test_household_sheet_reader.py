@@ -1,9 +1,11 @@
-"""Tests for reading a mortgage snapshot and merging it into a household file."""
+"""Tests for reading a snapshot and merging it into a household file."""
 
 import csv
 import shutil
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 import yaml
 
@@ -12,16 +14,40 @@ from household_planner.config import (
     ConfigError,
     EventSchema,
     load_event_household,
+    load_market_priors,
 )
 from household_planner.config_io import REPOSITORY_ROOT, event_household_to_mapping
-from household_planner.events import REGISTRY
+from household_planner.engine import run_simulation
+from household_planner.events import REGISTRY, housing
 from household_planner.events.base import EventConfig, Timing
+from household_planner.events.scenario import load_scenarios
 from household_planner.household_sheet import SnapshotError, merge_snapshot
+from household_planner.ledger import Outflow
+from household_planner.trace import MonthTrace
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "tests" / "household_sheet"
 EXAMPLE = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+RENT = 1_400.0
+N_PATHS = 8
+LOAN_TODAY_FIELDS = (
+    "Purchase price (£)",
+    "Outstanding balance (£)",
+    "Interest rate (%)",
+    "Remaining term (months)",
+    "Monthly payment (£)",
+)
+REMORTGAGE_MORE_FIELDS = (
+    "Remortgage this home",
+    "Monthly saving toward the remortgage paydown",
+    "Current fixed rate ends",
+    "Target loan-to-value",
+    "Later fixed rates last",
+    "Lump-sum paydown",
+    "Paydown limit",
+)
 
 
 def _copy_snapshot(destination: Path) -> Path:
@@ -50,6 +76,53 @@ def _rows(path: Path) -> list[dict[str, str]]:
 def _load(path: Path):
     """Load a written household file with the current loader."""
     return load_event_household(path, SCHEMA)
+
+
+def _rent_snapshot(destination: Path) -> Path:
+    """Copy the synthetic snapshot and turn it into a Rent snapshot."""
+    snapshot = _copy_snapshot(destination)
+    rows = _rows(snapshot / "budget_lines.csv")
+    for row in rows:
+        if row["Type"] == "Mortgage payment":
+            row["Type"] = "Rent"
+            row["Name"] = "Rent"
+            row["Monthly (£)"] = "1400"
+    _rewrite(snapshot / "budget_lines.csv", rows)
+    today = [row for row in _rows(snapshot / "today.csv") if row["Field"] not in LOAN_TODAY_FIELDS]
+    _rewrite(snapshot / "today.csv", today)
+    more = [
+        row for row in _rows(snapshot / "more.csv") if row["Field"] not in REMORTGAGE_MORE_FIELDS
+    ]
+    _rewrite(snapshot / "more.csv", more)
+    return snapshot
+
+
+def _traced(path: Path, months: int) -> list[MonthTrace]:
+    """Run the first scenario of a written household and return each month's trace."""
+    traces: list[MonthTrace] = []
+    run_simulation(
+        load_scenarios(path)[0],
+        MARKET,
+        n_paths=N_PATHS,
+        months=months,
+        seed=7,
+        trace=traces.append,
+    )
+    return traces
+
+
+def _capture_budget(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
+    """Record the loan and usable savings passed to the house-budget solver."""
+    seen: dict[str, float] = {}
+    original = housing.solve_max_house
+
+    def capture(max_loan: float, usable: float, fees: float, jurisdiction: Any) -> float:
+        seen["loan"] = max_loan
+        seen["usable"] = usable
+        return original(max_loan, usable, fees, jurisdiction)
+
+    monkeypatch.setattr(housing, "solve_max_house", capture)
+    return seen
 
 
 def test_synthetic_mortgage_snapshot_writes_a_loadable_household(tmp_path: Path) -> None:
@@ -373,19 +446,88 @@ def test_output_inside_the_repository_is_refused() -> None:
     assert not destination.exists()
 
 
-def test_rent_snapshot_is_not_written(tmp_path: Path) -> None:
-    """Check that a Rent snapshot is refused and does not write a household file."""
-    snapshot = _copy_snapshot(tmp_path / "snapshot")
-    rows = _rows(snapshot / "budget_lines.csv")
-    for row in rows:
-        if row["Type"] == "Mortgage payment":
-            row["Type"] = "Rent"
-            row["Name"] = "Rent"
-    _rewrite(snapshot / "budget_lines.csv", rows)
+def test_rent_snapshot_writes_a_loadable_rent_setup(tmp_path: Path) -> None:
+    """Check that a Rent snapshot writes rent and does not need the loan fields."""
+    snapshot = _rent_snapshot(tmp_path / "snapshot")
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+    example = load_event_household(EXAMPLE, SCHEMA)
+
+    assert loaded.household.rent is not None
+    assert loaded.household.rent.monthly_gbp == RENT
+    assert loaded.household.mortgage is None
+    assert loaded.shared_events == example.shared_events
+    assert loaded.scenarios == example.scenarios
+    assert loaded.simulation_months == example.simulation_months
+
+
+def test_rent_snapshot_run_digests_rent_as_housing_spending(tmp_path: Path) -> None:
+    """Check that a written rent household spends the rent and records no home."""
+    written = merge_snapshot(_rent_snapshot(tmp_path / "snapshot"), tmp_path / "household.yaml")
+    month = _traced(written, 1)[0]
+
+    np.testing.assert_array_equal(month.outflows[Outflow.RENT], np.full(N_PATHS, RENT))
+    np.testing.assert_array_equal(month.outflows[Outflow.MORTGAGE], np.zeros(N_PATHS))
+    np.testing.assert_array_equal(month.closing["mortgage"], np.zeros(N_PATHS))
+    np.testing.assert_array_equal(month.closing["home_value"], np.zeros(N_PATHS))
+
+
+def test_rent_snapshot_with_loan_fields_is_an_error(tmp_path: Path) -> None:
+    """Check that a Rent snapshot with mortgage loan fields is refused."""
+    snapshot = _rent_snapshot(tmp_path / "snapshot")
+    today = _rows(snapshot / "today.csv")
+    today.append({"Field": "Outstanding balance (£)", "Value": "320000"})
+    _rewrite(snapshot / "today.csv", today)
     destination = tmp_path / "household.yaml"
 
-    with pytest.raises(SnapshotError, match="Rent snapshot"):
+    with pytest.raises(SnapshotError, match="mortgage loan fields"):
         merge_snapshot(snapshot, destination)
+
+    assert not destination.exists()
+
+
+def test_rent_is_not_copied_into_the_mortgage_payment(tmp_path: Path) -> None:
+    """Check that a Rent snapshot does not write the rent as a mortgage payment."""
+    written = merge_snapshot(_rent_snapshot(tmp_path / "snapshot"), tmp_path / "household.yaml")
+    raw = yaml.safe_load(written.read_text(encoding="utf-8"))
+    loaded = _load(written)
+
+    assert "mortgage" not in raw
+    assert loaded.household.mortgage is None
+    assert loaded.household.rent is not None
+    assert loaded.household.rent.monthly_gbp == RENT
+
+
+def test_rent_overlay_on_the_example_removes_the_mortgage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that overlaying Rent drops the example loan, home, and remortgage."""
+    written = merge_snapshot(_rent_snapshot(tmp_path / "snapshot"), tmp_path / "household.yaml")
+    loaded = _load(written)
+    example = load_event_household(EXAMPLE, SCHEMA)
+    rent_seen = _capture_budget(monkeypatch)
+    months = 109
+    run_simulation(load_scenarios(written)[0], MARKET, n_paths=N_PATHS, months=months, seed=7)
+    rent_usable = rent_seen["usable"]
+
+    mortgage_seen = _capture_budget(monkeypatch)
+    run_simulation(load_scenarios(EXAMPLE)[0], MARKET, n_paths=N_PATHS, months=months, seed=7)
+
+    assert loaded.household.mortgage is None
+    assert loaded.household.rent is not None
+    assert loaded.shared_events == example.shared_events
+    assert loaded.scenarios == example.scenarios
+    assert any(event.type == "new_home" for event in loaded.shared_events)
+    assert rent_usable < mortgage_seen["usable"]
+    assert mortgage_seen["usable"] - rent_usable > 50_000.0
+
+
+def test_rent_snapshot_output_inside_the_repository_is_refused(tmp_path: Path) -> None:
+    """Check that a Rent snapshot still cannot write inside the repository."""
+    destination = REPOSITORY_ROOT / "household.yaml"
+
+    with pytest.raises(ConfigError, match="cannot be written inside the repository"):
+        merge_snapshot(_rent_snapshot(tmp_path / "snapshot"), destination)
 
     assert not destination.exists()
 

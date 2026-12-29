@@ -114,10 +114,11 @@ Maps simulation month offsets to calendar months. `Calendar` converts between th
 ### `src/household_planner/household_sheet.py`
 
 Reads a folder of exported household-sheet snapshot tables and merges a Mortgage payment
-snapshot into a household file. It starts from a given household file, or from the synthetic
-example when none is given. Today and Income must be present. The sheet updates the fields it
-holds. Scenarios, shared events, and fields the sheet leaves empty stay as they are. A Rent
-snapshot is refused. The command
+or Rent snapshot into a household file. It starts from a given household file, or from the
+synthetic example when none is given. Today and Income must be present. A Rent snapshot
+writes rent and does not need the loan fields. A Rent snapshot that also carries those loan
+fields is an error. The sheet updates the fields it holds. Scenarios, shared events, and
+fields the sheet leaves empty stay as they are. The command
 `python -m household_planner.household_sheet SNAPSHOT DESTINATION` writes only outside the
 repository.
 
