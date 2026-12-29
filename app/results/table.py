@@ -73,6 +73,11 @@ CSS = """
 }
 .hp-group span.hp-explain { display: block; margin-top: 2px; font-size: 12px; }
 .hp-compare .hp-name { overflow-wrap: anywhere; }
+.hp button.hp-inspect-name {
+  display: inline; border: 0; padding: 0; background: none; color: var(--accent);
+  font: inherit; font-weight: 650; text-align: left; cursor: pointer; min-height: 40px;
+  overflow-wrap: anywhere;
+}
 .hp-compare .hp-ref { background: #f7f9fc; }
 .hp-delta { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .hp-delta.hp-better { color: #1d6b4f; }
@@ -93,7 +98,8 @@ CSS = """
     display: flex; flex-direction: column; gap: 6px; min-width: 0;
   }
   .hp-scenario-head { display: flex; align-items: center; gap: 8px; font-weight: 650; }
-  .hp-scenario-head > span:not(.hp-dot):not(.hp-badge) {
+  .hp-scenario-head > span:not(.hp-dot):not(.hp-badge),
+  .hp-scenario-head > button.hp-inspect-name {
     flex: 1; min-width: 0; overflow-wrap: anywhere;
   }
   .hp-measures { display: flex; flex-direction: column; gap: 4px; }
@@ -170,8 +176,26 @@ def _detail(output: Output) -> str:
     return f"below £{output.threshold or 0:,.0f}"
 
 
-def _table(state: AppState, base: ScenarioResult) -> None:
+def _inspect(shell: Shell, name: str) -> None:
+    """Open one scenario's results."""
+    from app.results import inspect
+
+    inspect.open_scenario(shell, name)
+    shell.refresh_results()
+
+
+def _name_button(shell: Shell, run: ScenarioResult, marker: str) -> None:
+    """Draw a scenario name that opens its inspect view."""
+    name = text(run.name, "hp-inspect-name", "button").on(
+        "click", lambda: _inspect(shell, run.name)
+    )
+    name.props(f'aria-label="Inspect {run.name}"')
+    name.mark(marker)
+
+
+def _table(shell: Shell, base: ScenarioResult) -> None:
     """Draw the desktop table with one column per scenario."""
+    state = shell.state
     runs = state.results
     with box("hp-table-wrap").props("tabindex=0"), box("hp-table", "table"):
         with box(tag="thead"), box(tag="tr"):
@@ -180,7 +204,7 @@ def _table(state: AppState, base: ScenarioResult) -> None:
                 classes = "hp-name hp-ref" if run is base else "hp-name"
                 with box(classes, "th").props("scope=col"):
                     dot(state.color(run.name))
-                    text(run.name, tag="span")
+                    _name_button(shell, run, f"inspect:{run.name}")
                     if run is base:
                         text("Reference", "hp-delta")
         with box(tag="tbody"):
@@ -225,6 +249,16 @@ def _card_label(output: Output, runs: Sequence[ScenarioResult], check: int) -> s
     return row_label(outputs, check)
 
 
+def full_measures(
+    run: ScenarioResult,
+    base: ScenarioResult,
+    shown: frozenset[str],
+    runs: Sequence[ScenarioResult],
+) -> None:
+    """Draw every shown measure of one scenario, with differences from the reference."""
+    _measures(run, base, True, True, shown, runs)
+
+
 def _measures(
     run: ScenarioResult,
     base: ScenarioResult,
@@ -266,13 +300,14 @@ def _measures(
 
 
 def _card(
-    state: AppState, run: ScenarioResult, base: ScenarioResult, expanded: set[str], notes: bool
+    shell: Shell, run: ScenarioResult, base: ScenarioResult, expanded: set[str], notes: bool
 ) -> None:
     """Draw one scenario's mobile card."""
+    state = shell.state
     with box("hp-scenario", "article").mark(f"card:{run.name}"):
         with box("hp-scenario-head"):
             dot(state.color(run.name))
-            text(run.name, tag="span")
+            _name_button(shell, run, f"inspect-card:{run.name}")
             if run is base:
                 text("Reference", "hp-badge", "span")
         measures = box("hp-measures")
@@ -300,18 +335,20 @@ def _card(
         draw()
 
 
-def _comparison(state: AppState, expanded: set[str]) -> None:
+def _comparison(shell: Shell, expanded: set[str]) -> None:
     """Draw the explanation, the desktop table, and the mobile cards."""
+    state = shell.state
     base = compare.reference(state)
     if len(state.results) == 1:
         text("Only one scenario has results. Run at least two scenarios to compare them.")
     else:
         text(compare.color_note(base.name), "hp-muted")
-    _table(state, base)
+    text("Select a scenario to inspect it.", "hp-muted")
+    _table(shell, base)
     noted = next((run for run in state.results if run is not base), base)
     with box("hp-cards"):
         for run in state.results:
-            _card(state, run, base, expanded, run is noted)
+            _card(shell, run, base, expanded, run is noted)
 
 
 def picker(state: AppState, on_change: Callable[[], None]) -> None:
@@ -340,4 +377,4 @@ def render(shell: Shell) -> None:
     with box("hp-card"):
         text("Side by side", tag="h3")
         with box("hp-compare"):
-            _comparison(shell.state, _EXPANDED.setdefault(shell, set()))
+            _comparison(shell, _EXPANDED.setdefault(shell, set()))
