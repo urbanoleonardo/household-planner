@@ -271,4 +271,36 @@ def test_snapshot_uses_the_synthetic_household_names() -> None:
     assert "Partner" in layout
     assert "3200" in layout
     assert "2800" in layout
-    assert "Employer names stay off the required fields." in layout
+    assert "Employer names stay off the required fields." in _layout()
+
+
+def test_layout_keeps_the_household_fill_rules() -> None:
+    """Check that Pocket, Set-aside, Goal, Today, Month, and More stay fillable."""
+    text = _layout()
+    layout = LAYOUT.read_text(encoding="utf-8")
+
+    assert "Set-aside is money saved to spend on a bill" in text
+    assert "Goal is money saved to spend on a named plan" in text
+    assert "belongs under Kept money, with type Pocket" in text
+    assert "Cash saving and Invested saving are this month's plan to add money" in text
+    assert "They are not the balances on Today" in text
+    assert "Emergency cash and Invested savings are what the household holds now" in text
+    assert "Cost divided by 12" in text
+    assert "Gifts | Set-aside | formula, 80 | 960 |" in layout
+    assert "A Goal can be filled with a typed Monthly alone" in text
+    assert "Each pension is typed once" in text
+    assert "Id is left blank unless it is already filled, or derived from the display name" in text
+    assert "| Primary earner | primary |" in layout
+    assert "| Partner | partner |" in layout
+    assert "| Primary earner | primary | 40000 |" not in layout
+    assert "January 2030 actual (£)" in layout
+    assert "| Gifts | Set-aside | typed |" in layout
+    assert "Paid in is this month's amount put into that Pocket, Set-aside, or Goal" in text
+    assert "They are loan settings, not job settings" in text
+    assert "Repeat the job rows for each person who has a current job" in text
+    job_table = layout.split("Partner's current job:")[1].split("## Snapshot export")[0]
+    assert "Current fixed rate ends" not in job_table
+    assert "Paydown limit" not in job_table
+    remortgage_table = layout.split("Remortgage settings apply")[1].split("Repeat the job rows")[0]
+    assert "Current fixed rate ends" in remortgage_table
+    assert "Salary growth" not in remortgage_table

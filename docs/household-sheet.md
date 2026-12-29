@@ -89,10 +89,11 @@ typed amount and a helper formula disagree, the line is a mismatch.
 - **Everyday costs and Can cut.** Type Monthly (£). Unit cost, People, Times per week, and
   Weeks stay optional. When the helpers are filled and Monthly is blank, the sheet
   multiplies. Weeks defaults to 4 and can be changed.
-- **Set-aside, Goal, and Pocket.** A Set-aside has a Cost (£). The sheet fills Monthly from
-  that cost when Monthly is blank. A Goal has a target and either a due month or Months
-  left. The sheet may fill Monthly from the target and the time left when Monthly is blank.
-  A Pocket has Monthly (£) and an optional Target (£).
+- **Set-aside, Goal, and Pocket.** A Set-aside has a Cost (£) for the yearly amount. When
+  Monthly is blank, the sheet sets Monthly to Cost divided by 12. A Goal can be filled with
+  a typed Monthly alone. Target, Due month, and Months left stay optional. When Monthly is
+  blank, the sheet may fill Monthly from the target and the time left. A Pocket has
+  Monthly (£) and an optional Target (£).
 - **Rent, Mortgage payment, Cash saving, Invested saving, and Mortgage overpayment.** Type
   Monthly (£).
 
@@ -185,16 +186,26 @@ wealth split needs those loan fields.
 
 ### Set-asides and goals
 
+Set-aside is money saved to spend on a bill. Goal is money saved to spend on a named plan.
+The same name with a different type means a different use of pay. A pocket that keeps the
+money belongs under Kept money, with type Pocket. The household must choose Pocket,
+Set-aside, or Goal. A bank or app name never selects the type.
+
 | Name | Type | Monthly (£) | Cost (£) | Target (£) | Due month | Months left |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| Gifts | Set-aside | 80 | | | | |
+| Gifts | Set-aside | formula, 80 | 960 | | | |
 | Holiday | Goal | formula, 150 | | 1800 | January 2031 | formula, 12 |
 | New laptop | Goal | 100 | | | | |
 
-Holiday uses the as-of month of January 2030, so Months left is 12. A typed Monthly would
-win if the household filled it.
+Gifts shows Cost filled and Monthly left to the sheet: 960 divided by 12 is 80. Holiday
+uses the as-of month of January 2030, so Months left is 12. New laptop is a Goal filled
+with a typed Monthly alone. Target and Due month stay blank. A typed Monthly would win on
+Holiday if the household filled it.
 
 ### Kept money
+
+Pocket means money the household keeps. Cash saving and Invested saving are this month's
+plan to add money. They are not the balances on Today.
 
 | Name | Type | Monthly (£) | Target (£) |
 | --- | --- | ---: | ---: |
@@ -242,17 +253,20 @@ month is a calendar month. The mortgage rate is typed as a percent.
 | Monthly payment (£) | formula, from the Mortgage payment line on Budget |
 
 The home and mortgage rows appear when the housing type is Mortgage payment. Emergency cash
-is everyday and emergency cash as one figure. Invested savings stay separate. The row label
-stays Invested savings. Remaining term may be typed as years and months, or as an end month.
-The sheet then shows months left.
+and Invested savings are what the household holds now. Emergency cash is everyday and
+emergency cash as one figure. Invested savings stay separate. The row label stays Invested
+savings. Cash saving and Invested saving on Budget are this month's plan, not these
+balances. Remaining term may be typed as years and months, or as an end month. The sheet
+then shows months left.
 
-People have a display name. A short id, if present, is filled once and left alone, or
-derived from the display name. Employer names stay off the required fields.
+Each pension is typed once, on the Field table above. People have a display name. Id is
+left blank unless it is already filled, or derived from the display name. Employer names
+stay off the required fields.
 
-| Name | Id | Pension (£) |
-| --- | --- | ---: |
-| Primary earner | primary | 40000 |
-| Partner | partner | 20000 |
+| Name | Id |
+| --- | --- |
+| Primary earner | primary |
+| Partner | partner |
 
 ## Income
 
@@ -274,24 +288,48 @@ Other current-job settings belong on More or stay in the household file.
 ## Month
 
 Month can stay empty. It is tracking only, and it is not part of the snapshot. Line names
-and types come from Budget by formula. The household types this month's actual amount beside
-each line, and this month's balances for Pocket, Set-aside, and Goal lines. Older months can
-sit in further columns. Holding balances stay optional.
+and types come from Budget by formula, so every Budget line has a row. The household types
+this month's actual amount beside each line. The tracking month is named in the column
+heading. This example uses the as-of month, January 2030. Older months can sit in further
+columns. Holding balances stay optional.
 
-| Name | Type | March 2030 actual (£) | February 2030 actual (£) |
-| --- | --- | ---: | ---: |
-| Groceries | Everyday costs | typed | typed |
-| Mortgage payment | Mortgage payment | typed | typed |
+| Name | Type | January 2030 actual (£) |
+| --- | --- | ---: |
+| Council tax | Bill | typed |
+| Home insurance | Bill | typed |
+| Broadband | Bill | typed |
+| Other household bills | Bill | typed |
+| Phone | Bill | typed |
+| Estate charge | Estate charge | typed |
+| Groceries | Everyday costs | typed |
+| Local travel | Everyday costs | typed |
+| Meals out | Can cut | typed |
+| Gym | Can cut | typed |
+| Mortgage payment | Mortgage payment | typed |
+| Gifts | Set-aside | typed |
+| Holiday | Goal | typed |
+| New laptop | Goal | typed |
+| Savings pot | Pocket | typed |
+| Emergency cash top-up | Cash saving | typed |
+| Invested top-up | Invested saving | typed |
 
-| Name | Type | March 2030 balance (£) | March 2030 paid in (£) |
+Pocket, Set-aside, and Goal lines also have this month's balance and paid in. Paid in is
+this month's amount put into that Pocket, Set-aside, or Goal.
+
+| Name | Type | January 2030 balance (£) | January 2030 paid in (£) |
 | --- | --- | ---: | ---: |
+| Gifts | Set-aside | typed | typed |
 | Holiday | Goal | typed | typed |
+| New laptop | Goal | typed | typed |
 | Savings pot | Pocket | typed | typed |
 
 ## More
 
-More can stay empty. Until it is filled, those values stay in the household file.
-Remortgage fields apply when the household has a mortgage. Headers carry the unit.
+More can stay empty. Until it is filled, those values stay in the household file. Headers
+carry the unit. Household settings, remortgage settings, and each person's job settings
+stay in separate tables.
+
+Household settings:
 
 | Field | Unit | Example |
 | --- | --- | --- |
@@ -304,10 +342,23 @@ Remortgage fields apply when the household has a mortgage. Headers carry the uni
 | Later target | £ | 25000 |
 | Later target from | Calendar month | January 2035 |
 | Warn when cash falls below | £ | 3000 |
+
+Remortgage settings apply when the household has a mortgage. They are loan settings, not
+job settings:
+
+| Field | Unit | Example |
+| --- | --- | --- |
 | Remortgage this home | On or off | On |
 | Monthly saving toward the remortgage paydown | Monthly (£) | 400 |
+| Current fixed rate ends | Calendar month | January 2032 |
+| Target loan-to-value | % of home value | 80.00 |
+| Later fixed rates last | months | 36 |
+| Lump-sum paydown | | Use the remortgage savings only if the amount needed is within a limit |
+| Paydown limit | £ | 8000 |
 
-Partner's current job also keeps these settings, using the same app wording:
+Repeat the job rows for each person who has a current job. This example has a current job
+only for Partner. Primary earner has no current job, so More has no job rows for that
+person. Partner's current job:
 
 | Field | Unit | Example |
 | --- | --- | --- |
@@ -322,11 +373,6 @@ Partner's current job also keeps these settings, using the same app wording:
 | Time before first vesting | months | 12 |
 | Pay rules | | Flat salary (no growth or RSUs) |
 | Bonus kept after tax | % of bonus | 60.00 |
-| Current fixed rate ends | Calendar month | January 2032 |
-| Target loan-to-value | % of home value | 80.00 |
-| Later fixed rates last | months | 36 |
-| Lump-sum paydown | | Use the remortgage savings only if the amount needed is within a limit |
-| Paydown limit | £ | 8000 |
 
 ## Snapshot export
 
@@ -342,8 +388,8 @@ layout.
 
 | File | Headers | Contents |
 | --- | --- | --- |
-| `today.csv` | `Field`, `Value` | Country, as-of month, balances, and, for a mortgage, the home and loan fields. Monthly payment is the resolved Budget payment. |
-| `people.csv` | `Name`, `Id`, `Pension (£)` | Each person's display name, optional id, and pension. |
+| `today.csv` | `Field`, `Value` | Country, as-of month, balances, each pension typed once, and, for a mortgage, the home and loan fields. Monthly payment is the resolved Budget payment. |
+| `people.csv` | `Name`, `Id`, `Pension (£)` | Each person's display name and optional id. Pension is copied from the Today field for that person. |
 | `income.csv` | `Person`, `Id`, `Yearly salary before tax (£)`, `Pension from pay (%)`, `Employer pension (%)`, `Bonus (%)`, `Bonus amount (£)`, `Bonus paid in` | One row per current job. |
 | `budget_lines.csv` | `Name`, `Type`, `Monthly (£)`, `Id`, `Target (£)`, `Due month` | Every Budget use of pay, with the resolved household monthly amount. Personal lines publish the household total. |
 | `more.csv` | `Field`, `Person`, `Value` | More fields, when filled. Person is blank for a household setting. |
