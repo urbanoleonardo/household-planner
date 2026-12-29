@@ -469,6 +469,9 @@ class Form:
     def _check(self, control: _Control, value: Any) -> None:
         """Flag a value outside its limits."""
         definition = control.definition
+        if not self._applies(control.path):
+            self._flag(control, None)
+            return
         if control.hint is not None and self._event_start is not None and value is not None:
             month = self._calendar.month_at(self._event_start + value)
             control.hint.set_text(f"Falls in {month_label(month)}")

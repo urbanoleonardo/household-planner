@@ -741,12 +741,13 @@ def _toggle_remortgage(shell: Any, on: bool) -> None:
     state = shell.state
     assert state.config is not None and state.baseline is not None
     mortgage = state.config.household.household.mortgage
-    if on == (mortgage.remortgage is not None):
+    if mortgage is None or on == (mortgage.remortgage is not None):
         return
     if on:
         remortgage = _REMORTGAGE.pop(shell, None)
         if remortgage is None:
-            loaded = state.baseline.household.household.mortgage.remortgage
+            loaded_home = state.baseline.household.household.mortgage
+            loaded = None if loaded_home is None else loaded_home.remortgage
             remortgage = loaded if loaded is not None else _example_remortgage()
     else:
         if mortgage.remortgage is not None:
@@ -765,6 +766,8 @@ def _toggle_paydown(shell: Any, form: Any, on: bool) -> None:
     state = shell.state
     assert state.config is not None
     mortgage = state.config.household.household.mortgage
+    if mortgage is None:
+        return
     remortgage = mortgage.remortgage
     if remortgage is None or on == paydown_on(remortgage):
         return
@@ -811,6 +814,8 @@ def attach_home(shell: Any, form: Any) -> None:
     if body is None:
         return
     mortgage = form.value.mortgage
+    if mortgage is None:
+        return
     remortgage = mortgage.remortgage
     form._paydown_off = remortgage is not None and not paydown_on(remortgage)
     none = form._controls.get(("mortgage", "remortgage"))

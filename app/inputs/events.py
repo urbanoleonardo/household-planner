@@ -951,12 +951,18 @@ def _open_home(shell: Shell) -> None:
 
     shell.state.selected = None
     show_shared_tab(shell, SETUP)
-    shell.state.open_sections["household.Current home and mortgage"] = True
+    household = None if shell.state.config is None else shell.state.config.household.household
+    section = (
+        "Rent"
+        if household is not None and household.rent is not None
+        else ("Current home and mortgage")
+    )
+    shell.state.open_sections[f"household.{section}"] = True
     editor.open_event(shell, None)
     shell.root.client.run_javascript(
         "setTimeout(() => {"
-        " const home = [...document.querySelectorAll('summary')]"
-        ".find((item) => item.textContent.includes('Current home and mortgage'));"
+        f" const home = [...document.querySelectorAll('summary')]"
+        f".find((item) => item.textContent.includes({section!r}));"
         " const details = home?.closest('details');"
         " if (!details) return;"
         " const top = details.getBoundingClientRect().top + window.scrollY - 120;"
@@ -1026,10 +1032,15 @@ def _home_actions(shell: Shell, form: EditableForm) -> None:
             else ""
         )
         with mortgage[0], box("hp-home-note"):
-            text(
-                f"The new mortgage follows the same remortgaging rules as the current home.{extra} "
-            )
-            link = text("See current home", tag="button")
+            if home is None:
+                text("This household rents, so there is no current mortgage. ")
+                link = text("See rent", tag="button")
+            else:
+                text(
+                    "The new mortgage follows the same remortgaging rules as the current home."
+                    f"{extra} "
+                )
+                link = text("See current home", tag="button")
             link.on("click", partial(_open_home, shell)).mark("see-home")
     holder = next((c for c in shell.inputs if "hp-editor" in c.classes), None)
     if holder is not None:
