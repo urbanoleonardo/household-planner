@@ -91,14 +91,20 @@ def template_job(household: Any, member_id: str) -> CurrentJob:
     """Return a current job copied from another job or the synthetic example."""
     for member in household.members:
         if member.current_job is not None:
-            return CurrentJob(replace(member.current_job.config, member=member_id), None)
+            return CurrentJob(
+                replace(member.current_job.config, member=member_id, sign_on_bonus_gbp=None),
+                None,
+            )
     example = _example()
     for member in example.household.members:
         if member.current_job is not None:
-            return CurrentJob(replace(member.current_job.config, member=member_id), None)
+            return CurrentJob(
+                replace(member.current_job.config, member=member_id, sign_on_bonus_gbp=None),
+                None,
+            )
     for event in (*example.shared_events, *(e for s in example.scenarios for e in s.events)):
         if event.type == "job" and isinstance(event.config, JobConfig):
-            return CurrentJob(replace(event.config, member=member_id), None)
+            return CurrentJob(replace(event.config, member=member_id, sign_on_bonus_gbp=None), None)
     raise ConfigError("No job is available to copy.")
 
 
@@ -275,7 +281,23 @@ def _open_market(shell: Shell) -> None:
         shell.root.client.run_javascript(_FOCUS % target.id)
 
 
-def decorate(shell: Shell, form: EditableForm, job: JobConfig, note: str, conflict: str) -> None:
+SIGN_ON_NOTE = (
+    "Paid once in this job's first month, before tax. It is taxed like the annual bonus, "
+    "or paid into the pension while an income cap applies. The monthly pension limit still "
+    "applies, so the part of a capped bonus above that limit is paid as cash."
+)
+"""How a New job's sign-on bonus is paid."""
+
+
+def decorate(
+    shell: Shell,
+    form: EditableForm,
+    job: JobConfig,
+    note: str,
+    conflict: str,
+    *,
+    sign_on: bool = False,
+) -> None:
     """Add the job notes, warnings, and market link around a job form."""
     ui.add_css(CSS)
     holder = form._group_elements["Job"][0]
@@ -296,6 +318,8 @@ def decorate(shell: Shell, form: EditableForm, job: JobConfig, note: str, confli
     banner.move(parent, list(parent).index(holder))
     with banner:
         text(note, "hp-job-note").mark("job-note")
+        if sign_on:
+            text(SIGN_ON_NOTE, "hp-job-note").mark("job-sign-on")
         if pension_empty(job):
             with box("hp-job-warn").props("role=alert").mark("job-pension"):
                 text("No pension contributions. This job adds nothing to the pension. ")
@@ -322,7 +346,10 @@ class CurrentJobForm(EditableForm):
     """The edit form of one current job."""
 
     def _applies(self, path: Path) -> bool:
-        return path != ("config", "member") and super()._applies(path)
+        return path not in {
+            ("config", "member"),
+            ("config", "sign_on_bonus_gbp"),
+        } and super()._applies(path)
 
     def _settle(self, path: Path, value: Any) -> Any:
         owner = type(value_at(self.value, path[:-1]))
@@ -529,4 +556,5 @@ def decorate_event(shell: Shell, form: EditableForm, event: EventConfig[Any]) ->
             calendar=calendar,
         ),
         cap_conflict(state.config.household, state.selected, event.config, start, end),
+        sign_on=True,
     )

@@ -159,7 +159,10 @@ def summary(
     c = event.config
     match event.type:
         case "job":
-            return f"{members.get(c.member, c.member)} · {_money(c.base_salary_gbp)} a year"
+            line = f"{members.get(c.member, c.member)} · {_money(c.base_salary_gbp)} a year"
+            if c.sign_on_bonus_gbp:
+                line += f" · {_money(c.sign_on_bonus_gbp)} sign-on"
+            return line
         case "child":
             early, late = (
                 _money(c.childcare_early_monthly_gbp),

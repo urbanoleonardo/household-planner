@@ -40,7 +40,7 @@ from household_planner.events.job import (
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.uk import UKJurisdiction
-from household_planner.ledger import Ledger, channel_total
+from household_planner.ledger import Ledger, channel_total, entries_total
 
 HORIZON = 120
 N_PATHS = 4
@@ -520,6 +520,178 @@ def test_invalid_current_jobs_are_located_on_the_member() -> None:
 
     with pytest.raises(ConfigError, match=f"{CURRENT}.member"):
         _with_current(CurrentJob(FLAT))
+
+
+NOTE_JOB = JobConfig(
+    member="primary",
+    base_salary_gbp=60_000.0,
+    salary_growth_mean=0.0,
+    salary_growth_std=0.0,
+    bonus_target_pct=None,
+    bonus_std=None,
+    bonus_max_pct=None,
+    bonus_month_of_year=None,
+    employee_pension_pct=0.10,
+    employer_pension_pct=0.10,
+    salary_sacrifice=True,
+    paid_parental_leave_weeks=0,
+    rsu_total_usd=None,
+    rsu_vest_years=None,
+    rsu_cliff_months=None,
+    pay_rules="full",
+    bonus_net_share=0.6,
+)
+
+
+def _cash(ledger: Ledger, member: str = "primary") -> np.ndarray:
+    """Return a member's cash income, counting pension spillover as cash."""
+    return _income(ledger, member) + entries_total(ledger.pension_spillover)
+
+
+def _pension(ledger: Ledger, member: str = "primary") -> np.ndarray:
+    """Return a member's pension contribution in one month."""
+    return channel_total(ledger.pension_contribution, member)
+
+
+def test_example_jobs_leave_the_sign_on_bonus_empty() -> None:
+    """Check that the example and a current job leave the sign-on bonus null."""
+    for member in EXAMPLE.household.members:
+        if member.current_job is not None:
+            assert member.current_job.config.sign_on_bonus_gbp is None
+    for scenario in EXAMPLE.scenarios:
+        for event in scenario.events:
+            if isinstance(event.config, JobConfig):
+                assert event.config.sign_on_bonus_gbp is None
+    loaded = load_value(JobConfig, dataclasses.asdict(OFFER_A), "config", "household", "Example")
+    assert loaded.sign_on_bonus_gbp is None
+
+
+def test_sign_on_bonus_cash_example() -> None:
+    """Check that a cash sign-on bonus is paid only in the start month."""
+    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=10_000.0)
+    start = _run(_job("offer", job), months=8)
+    later = _run(_job("offer", job, 6), months=8)
+    plain = _run(_job("offer", NOTE_JOB), months=8)
+    later_plain = _run(_job("offer", NOTE_JOB, 6), months=8)
+
+    np.testing.assert_allclose(_cash(start[0]) - _cash(plain[0]), 5_800.0)
+    np.testing.assert_allclose(_cash(start[1]) - _cash(plain[1]), 0.0)
+    np.testing.assert_allclose(_cash(later[6]) - _cash(later_plain[6]), 5_800.0)
+    np.testing.assert_allclose(_cash(later[5]) - _cash(later_plain[5]), 0.0)
+
+
+def test_sign_on_bonus_income_cap_example() -> None:
+    """Check that an active income cap pays the sign-on bonus into the pension."""
+    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=2_000.0)
+    cap = _capped(IncomeCap("primary", 48_000.0, 0, None))
+    ledgers = _run(_job("offer", job), cap, months=2)
+    plain = _run(_job("offer", NOTE_JOB), cap, months=2)
+
+    np.testing.assert_allclose(_pension(plain[0]), 1_500.0)
+    np.testing.assert_allclose(_pension(ledgers[0]), 3_500.0)
+    np.testing.assert_allclose(_cash(ledgers[0]), _cash(plain[0]))
+
+
+def test_sign_on_bonus_above_the_pension_limit_example() -> None:
+    """Check that a capped sign-on bonus above the monthly pension limit is paid as cash."""
+    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=10_000.0)
+    cap = _capped(IncomeCap("primary", 48_000.0, 0, None))
+    ledgers = _run(_job("offer", job), cap, months=1)
+    plain = _run(_job("offer", NOTE_JOB), cap, months=1)
+
+    np.testing.assert_allclose(_pension(ledgers[0]), 5_000.0)
+    np.testing.assert_allclose(_cash(ledgers[0]) - _cash(plain[0]), 3_770.0)
+    np.testing.assert_allclose(entries_total(ledgers[0].pension_spillover), 3_770.0)
+
+
+def test_sign_on_bonus_with_salary_below_the_cap_example() -> None:
+    """Check that an active cap still sends the sign-on bonus to the pension below the cap."""
+    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=2_000.0)
+    cap = _capped(IncomeCap("primary", 100_000.0, 0, None))
+    ledgers = _run(_job("offer", job), cap, months=1)
+    plain = _run(_job("offer", NOTE_JOB), cap, months=1)
+
+    np.testing.assert_allclose(_pension(plain[0]), 1_000.0)
+    np.testing.assert_allclose(_pension(ledgers[0]), 3_000.0)
+    np.testing.assert_allclose(_cash(ledgers[0]), _cash(plain[0]))
+
+
+def test_sign_on_bonus_after_the_cap_ends_example() -> None:
+    """Check that a sign-on bonus is paid as cash in the month the income cap ends."""
+    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=10_000.0)
+    cap = _capped(IncomeCap("primary", 48_000.0, 0, 6))
+    ledgers = _run(_job("offer", job, 6), cap, months=7)
+    plain = _run(_job("offer", NOTE_JOB, 6), cap, months=7)
+
+    np.testing.assert_allclose(_cash(ledgers[6]) - _cash(plain[6]), 5_800.0)
+
+
+def test_sign_on_bonus_with_an_annual_bonus_example() -> None:
+    """Check that a sign-on bonus shares the monthly pension limit with an annual bonus."""
+    job = dataclasses.replace(
+        NOTE_JOB,
+        bonus_target_pct=0.05,
+        bonus_std=0.0,
+        bonus_max_pct=0.05,
+        bonus_month_of_year=0,
+        bonus_variation=False,
+        sign_on_bonus_gbp=2_000.0,
+    )
+    without = dataclasses.replace(job, sign_on_bonus_gbp=None)
+    cap = _capped(IncomeCap("primary", 48_000.0, 0, None))
+    ledgers = _run(_job("offer", job), cap, months=1)
+    plain = _run(_job("offer", without), cap, months=1)
+
+    np.testing.assert_allclose(_pension(plain[0]), 4_500.0)
+    np.testing.assert_allclose(_pension(ledgers[0]) - _pension(plain[0]), 500.0)
+    np.testing.assert_allclose(_cash(ledgers[0]) - _cash(plain[0]), 870.0)
+
+
+def test_sign_on_bonus_flat_salary_example() -> None:
+    """Check that a flat-salary job pays the sign-on bonus at its bonus net share."""
+    job = dataclasses.replace(
+        NOTE_JOB, pay_rules="flat_salary", bonus_net_share=0.6, sign_on_bonus_gbp=10_000.0
+    )
+    ledgers = _run(_job("offer", job), months=2)
+    plain = _run(_job("offer", dataclasses.replace(job, sign_on_bonus_gbp=None)), months=2)
+
+    np.testing.assert_allclose(_cash(ledgers[0]) - _cash(plain[0]), 6_000.0)
+    np.testing.assert_allclose(_cash(ledgers[1]) - _cash(plain[1]), 0.0)
+
+
+def test_sign_on_bonus_parental_leave_example() -> None:
+    """Check that a sign-on bonus is paid in full during paid and unpaid parental leave."""
+    unpaid = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=10_000.0)
+    paid = dataclasses.replace(unpaid, paid_parental_leave_weeks=12)
+    flat = dataclasses.replace(unpaid, pay_rules="flat_salary", bonus_net_share=0.6)
+    unpaid_ledgers = _run(_job("offer", unpaid, 12), months=13, leave_from=12)
+    paid_ledgers = _run(_job("offer", paid, 12), months=13, leave_from=12)
+    paid_plain = _run(
+        _job("offer", dataclasses.replace(paid, sign_on_bonus_gbp=None), 12),
+        months=13,
+        leave_from=12,
+    )
+    flat_ledgers = _run(_job("offer", flat, 12), months=13, leave_from=12)
+
+    np.testing.assert_allclose(_cash(unpaid_ledgers[12]), 6_550.0)
+    np.testing.assert_allclose(_cash(flat_ledgers[12]), 6_750.0)
+    np.testing.assert_allclose(_cash(paid_ledgers[12]) - _cash(paid_plain[12]), 5_800.0)
+
+
+def test_current_job_rejects_a_sign_on_bonus() -> None:
+    """Check that a current job cannot set a sign-on bonus, including zero."""
+    for amount in (0.0, 10_000.0):
+        with pytest.raises(ConfigError) as caught:
+            _with_current(CurrentJob(dataclasses.replace(STEADY, sign_on_bonus_gbp=amount))).view(
+                HORIZON
+            )
+        assert caught.value.key == f"{CURRENT}.sign_on_bonus_gbp"
+
+
+def test_a_negative_sign_on_bonus_is_rejected() -> None:
+    """Check that a New job's sign-on bonus cannot be negative."""
+    with pytest.raises(ConfigError, match="config.sign_on_bonus_gbp"):
+        _run(_job("offer", dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=-1.0)), months=1)
 
 
 def test_income_cap_applies_to_a_current_job() -> None:

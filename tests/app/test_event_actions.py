@@ -79,6 +79,7 @@ def test_new_events_start_from_existing_ones() -> None:
     assert events.new_event(HOUSEHOLD, FIRST, "child", frozenset({"child_2"})).id == "child_3"
     job = events.new_event(HOUSEHOLD, FIRST, "job")
     assert job.config.member == "partner" and job.timing.start == 0
+    assert job.config.sign_on_bonus_gbp is None
     taken = events.add_event(HOUSEHOLD, FIRST, job)
     later = events.new_event(taken, FIRST, "job")
     assert later.config.member == "primary" and later.timing.start == 1
