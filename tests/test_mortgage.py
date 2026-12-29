@@ -4,7 +4,12 @@ import numpy as np
 import pytest
 
 from household_planner.jurisdictions.uk import UKJurisdiction
-from household_planner.tax_and_mortgage import ltv_rate_spread, monthly_pmt, solve_max_house
+from household_planner.tax_and_mortgage import (
+    ltv_rate_spread,
+    monthly_pmt,
+    mortgage_cash_payment,
+    solve_max_house,
+)
 
 
 class FlatTaxJurisdiction(UKJurisdiction):
@@ -23,6 +28,17 @@ def test_monthly_pmt() -> None:
     payment = monthly_pmt(principal, annual_rate, rem_months)
 
     np.testing.assert_allclose(payment, [1_288.602803, 828.697968, 4_442.439434])
+
+
+def test_mortgage_cash_payment_caps_at_the_amount_still_owed() -> None:
+    """Check that a payoff month charges only what is still owed, including interest."""
+    balance = np.array([1_000.0, 0.0, 320_000.0])
+    annual_rate = np.array([0.045, 0.045, 0.045])
+    payment = np.array([1_778.66, 1_778.66, 1_778.66])
+
+    charged = mortgage_cash_payment(balance, annual_rate, payment)
+
+    np.testing.assert_allclose(charged, [1_003.75, 0.0, 1_778.66])
 
 
 @pytest.mark.parametrize(

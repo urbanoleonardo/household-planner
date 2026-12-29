@@ -279,13 +279,14 @@ different configs.
 
 ### `src/household_planner/tax_and_mortgage.py`
 
-Mortgage payment, the loan a payment repays, LTV spreads, and house budget. Payments and loans
-handle a 0% rate.
+Mortgage payment, the cash charged in a month, the loan a payment repays, LTV spreads, and
+house budget. Payments and loans handle a 0% rate. The cash charged in a month is capped at
+the amount still owed, so a paid-off loan charges nothing.
 
 - **Inputs:** loan principal, rate, and remaining term; LTV; maximum loan, available deposit,
   fees, and a `Jurisdiction`.
-- **Outputs:** monthly mortgage payment, loan for a payment, rate spread for an LTV, and maximum
-  house price.
+- **Outputs:** monthly mortgage payment, cash charged this month, loan for a payment, rate
+  spread for an LTV, and maximum house price.
 
 ## Results
 

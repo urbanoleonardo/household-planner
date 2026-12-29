@@ -32,11 +32,11 @@ household that pays an estate charge still pays it under the existing charge rul
 
 ### Mortgage start
 
-A mortgage start keeps today's loan behavior. The home value starts from the purchase price.
-Each month the engine charges the mortgage payment, splits it into interest and principal, and
-reduces the balance. The payment continues after the balance reaches zero. The home may
-remortgage when the starting setup turns that on. The synthetic example is a mortgage start and
-is unchanged by this rule.
+A mortgage start keeps today's loan behavior until the loan is paid off. The home value starts
+from the purchase price. Each month the engine charges the mortgage payment, splits it into
+interest and principal, and reduces the balance. The payment stops when the loan is paid off,
+as [Mortgage payoff](mortgage-payoff.md) describes. The home may remortgage when the starting
+setup turns that on. The synthetic example is a mortgage start and is unchanged by this rule.
 
 ### New home while renting
 
@@ -183,7 +183,8 @@ example config becomes a rent household.
   prices rise.
 - The rule does not model a deposit paid to a landlord, rent paid in advance, or a break
   clause.
-- The mortgage payment still continues after the balance reaches zero, as it does today.
+- The mortgage payment stops when the loan is paid off, as [Mortgage payoff](mortgage-payoff.md)
+  describes.
 - The estate charge stays off unless the run turns it on.
 
 ## Reproducing

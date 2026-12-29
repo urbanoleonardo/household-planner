@@ -247,14 +247,16 @@ def test_mortgage_paydown_is_recorded() -> None:
 
 @pytest.mark.parametrize("payment", [0.0, 1e6])
 def test_mortgage_floors_are_recorded(payment: float) -> None:
-    """Check that unpaid interest and payments beyond the loan are recorded."""
+    """Check that unpaid interest is recorded and a payoff month charges only what is owed."""
     mortgage = replace(SCENARIO.household.mortgage, monthly_payment_gbp=payment)
     trace = _traced(_household(mortgage=mortgage), months=1)[0]
     interest = mortgage.current_balance_gbp * mortgage.initial_rate / 12.0
+    owed = mortgage.current_balance_gbp + interest
+    charged = min(payment, owed)
 
     np.testing.assert_allclose(trace.returns[MORTGAGE], interest)
-    np.testing.assert_allclose(trace.repayments[MORTGAGE], payment)
-    expected = -interest if payment == 0.0 else payment - interest - mortgage.current_balance_gbp
+    np.testing.assert_allclose(trace.repayments[MORTGAGE], charged)
+    expected = -interest if payment == 0.0 else 0.0
     np.testing.assert_allclose(trace.dropped[MORTGAGE], expected)
     _assert_reconciles(trace)
 
