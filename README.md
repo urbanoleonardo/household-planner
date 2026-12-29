@@ -5,14 +5,18 @@
 Household Planner is a general household wealth simulator for running and comparing scenarios
 built from life events. The starting setup describes the household today: its country, each
 person's current job, the current home and mortgage, named spending items, and savings pots.
-A scenario adds life events that change that setup, such as a new job, a child with its income
-caps, or the budget for a new home. Each kind of event is reusable and has its own config. The
-simulator runs thousands of possible futures and shows the range of outcomes that could follow.
+A scenario adds life events that change that setup. A New job replaces one person's job. A
+Child event covers birth, childcare, and income caps. A New home checks the budget for a
+planned move. A Spending change adds, changes, or stops a named spending item. Each kind of
+event is reusable and has its own config. Amounts for a later New job or Spending change are
+entered in today's money and carried forward with inflation. The simulator runs thousands of
+possible futures and shows the range of outcomes that could follow.
 
 The current examples cover a UK household and its UK taxes. In the local web app you can:
 
-- Edit the shared household setup and create, rename, duplicate, or delete scenarios.
-- Add and edit life events on a timeline, for one scenario or for all of them.
+- Edit the starting setup and create, rename, duplicate, or delete scenarios.
+- Add and edit New job, Child, New home, and Spending change events on a timeline, for one
+  scenario or for all of them.
 - Choose which scenarios to run and simulate 10,000 or 50,000 futures for each.
 - Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
 - Follow wealth and other measures month by month, with a shaded range of outcomes.
@@ -21,13 +25,13 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Use the same features on desktop and on mobile.
 
 <p>
-  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. The left panel lists four example scenarios and their life events. The right side compares the scenarios' wealth ranges and shows total wealth month by month.">
-  <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Results view compares the wealth ranges of the example scenarios, with Inputs, Results, Models, and Run buttons along the bottom.">
+  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side compares the example scenarios' wealth ranges and shows total wealth month by month.">
+  <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Inputs view shows Partner's current job form, with salary, yearly growth, and annual bonus, and Inputs, Results, Models, and Run buttons along the bottom.">
 </p>
 
-*Desktop and mobile views of the synthetic example household. Four scenarios and their life
-events are on the left, and their wealth ranges and month-by-month total wealth are on the
-right. On mobile, the Inputs, Results, Models, and Run buttons sit along the bottom.*
+*Desktop and mobile views of the synthetic example household. Starting setup describes the
+household today, including each current job. The desktop view also compares the scenarios'
+wealth ranges. On mobile, the Inputs, Results, Models, and Run buttons sit along the bottom.*
 
 > Household Planner is an experimental simulation tool. Its results are not financial advice.
 
@@ -177,8 +181,14 @@ Fitting economic models and simulating households are separate stages. The `*_mo
 fit economic drivers to historical data and save each fit as a JSON file of parameter draws.
 `engine.py` then runs a vectorized NumPy Monte Carlo simulation with a deterministic seed, using
 those saved fits or the fixed market assumptions. Each month it advances the market, applies
-life events, and settles the household's balances. The web app in `app/` runs this engine
-locally.
+the starting setup and the scenario's life events, and settles the household's balances.
+
+`config.py` loads the starting setup. `events/job.py` applies a current job and a New job,
+including an optional sign-on bonus. `events/child.py` applies a Child and its income caps.
+`events/housing.py` remortgages the current home and reports the New home budget.
+`events/spending_change.py` adds, changes, or stops a named spending item. `spending.py` applies
+the named spending items and savings pots. The web app in `app/` runs this engine locally.
+The [module map](docs/modules.md) names every module.
 
 ## Limits
 

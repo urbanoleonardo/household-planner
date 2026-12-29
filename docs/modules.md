@@ -19,8 +19,16 @@ produces. Add a module here when you add it to `src/household_planner/`.
   spending items, and savings pots. `config.py` loads them.
 
 A scenario starts from that setup and adds configured life events. Each event has a type, a
-timing, and its own config. New job, Child, and New home describe changes. Income caps belong
-to the Child event.
+timing, and its own config. New job, Child, New home, and Spending change describe changes.
+Income caps belong to the Child event.
+
+| Part | Owner |
+| --- | --- |
+| Starting setup, including country, current jobs, the current home and mortgage, spending items, and savings pots | `config.py` loads it. `events/job.py` applies each current job. `events/housing.py` remortgages the current home. `spending.py` applies spending items and savings pots. |
+| New job | `events/job.py` |
+| Child and its income caps | `events/child.py` |
+| New home budget | `events/housing.py` |
+| Spending change | `events/spending_change.py` |
 
 `configs/` holds only synthetic examples. Personal data is loaded from a folder outside the
 repository. See [Private data](../README.md#private-data).
@@ -235,7 +243,7 @@ different configs.
 | `src/household_planner/events/timing.py` | Resolution of event timing and milestones |
 | `src/household_planner/events/timeline.py` | Scenario validation and the monthly `Timeline` |
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
-| `src/household_planner/events/job.py` | Pay, bonuses, RSUs, and pensions for a current job or a New job |
+| `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job |
 | `src/household_planner/events/child.py` | Parental leave, childcare, income caps, and child savings |
 | `src/household_planner/events/housing.py` | Current-home remortgaging and the New home budget |
 | `src/household_planner/events/spending_change.py` | Adding, changing, or stopping a named spending item |
@@ -421,8 +429,28 @@ and mobile. It holds no simulation logic.
 
 ### `app/inputs/`
 
-The inputs column. It edits the shared household and market setup, the simulation period, the
-scenarios, and their life events, and shows validation problems where they can be fixed.
+The inputs column. Shared setup holds Starting setup and Shared events. Starting setup edits
+the country, current jobs, the current home and mortgage, spending items, and savings pots.
+A scenario's timeline adds New job, Child, New home, and Spending change events. A current job
+and a New job use the same job form. Validation problems appear where they can be fixed.
+
+| Module | Purpose |
+| --- | --- |
+| `app/inputs/__init__.py` | The inputs column and the Starting setup and Shared events tabs |
+| `app/inputs/household.py` | Starting setup and market assumptions |
+| `app/inputs/job.py` | The shared form for a current job and a New job |
+| `app/inputs/entries.py` | Spending items and savings pots in Starting setup |
+| `app/inputs/editor.py` | The editor of one life event |
+| `app/inputs/events.py` | Adding and removing life events |
+| `app/inputs/timeline.py` | The life-event timeline |
+| `app/inputs/amounts.py` | Today's-money tags for later New job and Spending change amounts |
+| `app/inputs/fields.py` | Labels, units, groups, and visibility of input fields |
+| `app/inputs/form.py` | Form controls driven by the config dataclasses |
+| `app/inputs/growth.py` | Growth and personal variation controls |
+| `app/inputs/mixes.py` | Investment mixes and the house price series a home follows |
+| `app/inputs/period.py` | The simulation period |
+| `app/inputs/scenarios.py` | Creating, renaming, duplicating, and deleting scenarios |
+| `app/inputs/validation.py` | Checks before a run |
 
 ### `app/results/`
 

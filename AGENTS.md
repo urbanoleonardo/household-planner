@@ -5,9 +5,10 @@ coding agents. For setup and the pull request process, see [CONTRIBUTING.md](CON
 
 ## Goal
 
-Household Planner simulates household wealth under specified scenarios and compares them. A
-scenario is a household's starting situation plus a series of life events, and the simulator
-shows the range of outcomes that could follow.
+Household Planner simulates household wealth under specified scenarios and compares them. The
+starting setup describes the household today: its country, each person's current job, the
+current home and mortgage, named spending items, and savings pots. A scenario adds life events
+that change that setup, and the simulator shows the range of outcomes that could follow.
 
 The current examples cover a UK household and its UK taxes. Other households, countries, and life
 events fit in by reconfiguring life-event primitives or adding new ones. Keep the tool generic to
@@ -49,12 +50,13 @@ The web app in `app/` runs locally with NiceGUI. It loads configs and runs the e
 The [module map](docs/modules.md) has the full list of modules. In `src/household_planner/` they
 fall into these groups:
 
-- **Config and time:** frozen config dataclasses, YAML loading and export, and the simulation
-  calendar.
-- **Simulation core:** the monthly loop, random draws, market processes, growth, spending, the
-  ledger, and settlement.
+- **Config and time:** frozen config dataclasses for the starting setup, YAML loading, export,
+  conversion of earlier configs, and the simulation calendar.
+- **Simulation core:** the monthly loop, random draws, market processes, growth, spending items
+  and savings pots, the ledger, and settlement.
 - **Life events:** the primitives in `events/`, with their registry, timing, timeline, and
-  scenario resolution.
+  scenario resolution. Current jobs use the job primitive. New job, Child, New home, and
+  Spending change describe later changes.
 - **Country rules and mortgages:** the `Jurisdiction` protocol and country rules in
   `jurisdictions/`, and mortgage and house-budget calculations.
 - **Results:** the typed result, month-by-month summaries, and per-path comparisons.
@@ -62,15 +64,18 @@ fall into these groups:
   drivers.
 
 `app/` holds the app shell and session state, engine access and run controls, saved sets and
-exports, the `inputs/` editors, and the `results/` views.
+exports, the `inputs/` editors for Starting setup and life events, the `results/` views, and
+the `models/` area.
 
 ## Design rules
 
 - Keep the simulation core general and independent of the app.
 - Put country rules behind the `Jurisdiction` interface.
+- Put what is true today in the starting setup, and use life events only for changes. A current
+  job and a New job share one job config.
 - Model each kind of life event as a reusable primitive with its own config. Build scenarios by
-  combining configured events; for example, two job scenarios use the same job primitive with
-  different configs.
+  combining configured events; for example, two job scenarios use the same New job primitive
+  with different configs.
 - Keep household and market inputs in YAML and load them into frozen dataclasses. Keep model
   parameters out of `engine.py`.
 - Request every random draw from `DrawSource` with a stable source name.
