@@ -185,7 +185,8 @@ described in the [linked growth note](modeling/linked-growth.md).
 ### `src/household_planner/spending.py`
 
 Baseline spending: fixed bills, the estate charge, living costs, discretionary spending,
-named spending items, savings pots, and one-off shocks.
+named spending items, savings pots, and one-off shocks. A Spending change can take over a
+named item from its start month.
 
 - **Inputs:** spending and estate charge settings, savings pots, inflation, and the draw source.
 - **Outputs:** monthly spending amounts for each path, and each pot's saving.
@@ -234,6 +235,7 @@ different configs.
 | `src/household_planner/events/job.py` | Pay, bonuses, RSUs, and pensions for a current job or a New job |
 | `src/household_planner/events/child.py` | Parental leave, childcare, income caps, and child savings |
 | `src/household_planner/events/housing.py` | Current-home remortgaging and the New home budget |
+| `src/household_planner/events/spending_change.py` | Adding, changing, or stopping a named spending item |
 
 ## Country rules and mortgages
 

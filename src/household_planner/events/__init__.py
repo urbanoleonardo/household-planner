@@ -9,6 +9,7 @@ from household_planner.events.base import Primitive
 from household_planner.events.child import ChildPrimitive
 from household_planner.events.housing import NewHomePrimitive
 from household_planner.events.job import JobPrimitive
+from household_planner.events.spending_change import SpendingChangePrimitive
 
 
 class PrimitiveRegistry:
@@ -53,6 +54,7 @@ REGISTRY = PrimitiveRegistry(
         ChildPrimitive(),
         NewHomePrimitive(),
         JobPrimitive(),
+        SpendingChangePrimitive(),
     ]
 )
 """The primitives available to scenarios."""

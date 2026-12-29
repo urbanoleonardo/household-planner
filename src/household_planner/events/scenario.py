@@ -79,7 +79,14 @@ class ResolvedScenario:
         starting = frozenset(event.id for event in current)
         try:
             return resolve_scenario(
-                (*current, *self.events), horizon, self.name, self.members, registry, starting
+                (*current, *self.events),
+                horizon,
+                self.name,
+                self.members,
+                registry,
+                starting,
+                self.household.spending.items,
+                self.household.savings_pots,
             )
         except ConfigError as error:
             match = _EVENT_ERROR.match(str(error))
