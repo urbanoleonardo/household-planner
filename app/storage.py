@@ -231,6 +231,7 @@ def results_csv(results: Iterable[ScenarioResult]) -> str:
             "basis",
             "value",
             "unit",
+            "share_of_wealth_pct",
         ]
     )
     for run in runs:
@@ -243,7 +244,19 @@ def results_csv(results: Iterable[ScenarioResult]) -> str:
             heading, note = group_heading(output)
             group = f"{heading} ({note})"
             basis = BASIS_HEADINGS[output.basis]
+            share = "" if output.share_of_wealth is None else f"{output.share_of_wealth:.2f}"
             writer.writerow(
-                [run.name, start, end, output.key, group, output.label, basis, value, unit]
+                [
+                    run.name,
+                    start,
+                    end,
+                    output.key,
+                    group,
+                    output.label,
+                    basis,
+                    value,
+                    unit,
+                    share,
+                ]
             )
     return out.getvalue()

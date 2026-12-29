@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.outputs import month_label
-from app.results import charts, monthly, table
+from app.results import charts, inspect, monthly, table
 from app.style import box, text
 
 if TYPE_CHECKING:
@@ -66,6 +66,9 @@ def render(shell: Shell) -> None:
     def draw() -> None:
         sections.clear()
         with sections:
+            if inspect.current(shell) is not None:
+                inspect.render(shell)
+                return
             for section in SECTIONS:
                 section(shell)
 
