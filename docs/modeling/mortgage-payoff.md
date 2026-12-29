@@ -1,6 +1,6 @@
 # Mortgage payoff
 
-Status: accepted.
+Status: proposed.
 
 ## Rule
 
