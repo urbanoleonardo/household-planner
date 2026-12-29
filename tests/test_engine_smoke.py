@@ -52,6 +52,9 @@ def test_engine_returns_all_outputs(index: int) -> None:
     assert values.pop("monthly") is None
     assert values.pop("per_path") is None
     assert values.pop("market_paths") is None
+    members = values.pop("members")
+    savings = values.pop("savings")
+    assert members and savings is not None
     assert set(values) == OUTPUTS
     for key, value in values.items():
         assert math.isfinite(value), key

@@ -97,7 +97,7 @@ def test_section_follows_the_wealth_chart() -> None:
 def test_all_fourteen_metrics_are_labeled(runs: tuple[ScenarioResult, ...]) -> None:
     """Check the labels, groups, and order of every metric."""
     returned = runs[0].result.monthly or {}
-    assert set(returned) == set(monthly.METRICS)
+    assert set(monthly.METRICS) <= set(returned)
     reversed_run = replace(
         runs[0], result=replace(runs[0].result, monthly=dict(reversed(returned.items())))
     )

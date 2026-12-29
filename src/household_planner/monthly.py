@@ -16,7 +16,13 @@ from household_planner.ledger import (
     channel_total,
     entries_total,
 )
-from household_planner.result import MonthlyMetric, MonthlyRange, MonthlyShare, OutputBasis
+from household_planner.result import (
+    MonthlyMetric,
+    MonthlyRange,
+    MonthlyShare,
+    OutputBasis,
+    member_pension_metric,
+)
 
 WEALTH = "wealth"
 EACH_MONTH = "each_month"
@@ -72,7 +78,10 @@ def _home(state: HouseholdState, ledger: Ledger) -> dict[str, Amount]:
 
 
 class MonthlyRecorder:
-    """Keeps one summary of each metric per month and no per-path values."""
+    """Keeps one summary of each metric per month and no per-path values.
+
+    Besides the household metrics, each record adds one pension metric per member.
+    """
 
     def __init__(self) -> None:
         self._ranges: dict[str, list[tuple[float, float, float]]] = {
@@ -93,10 +102,12 @@ class MonthlyRecorder:
             **_flows(ledger, cpi_cum),
             **_home(state, ledger),
         }
+        for member, balance in state.pensions.items():
+            metrics[member_pension_metric(member)] = balance / cpi_cum
         for name, values in metrics.items():
             digits = 2 if name == LOAN_TO_VALUE else None
             p10, p50, p90 = (round(float(p), digits) for p in np.percentile(values, PERCENTILES))
-            self._ranges[name].append((p10, p50, p90))
+            self._ranges.setdefault(name, []).append((p10, p50, p90))
         self._low_cash.append(round(float(np.mean(state.cash_stress) * 100.0), 2))
 
     def metrics(self) -> Mapping[str, MonthlyMetric]:
@@ -104,7 +115,7 @@ class MonthlyRecorder:
         metrics: dict[str, MonthlyMetric] = {}
         for name, rows in self._ranges.items():
             p10, p50, p90 = zip(*rows, strict=True)
-            group, basis = _RANGE_LABELS[name]
+            group, basis = _RANGE_LABELS.get(name, (WEALTH, OutputBasis.TODAYS_MONEY))
             metrics[name] = MonthlyRange(group, basis, p10, p50, p90)
         metrics[LOW_CASH] = MonthlyShare(RISKS, OutputBasis.SHARE_OF_FUTURES, tuple(self._low_cash))
         return metrics

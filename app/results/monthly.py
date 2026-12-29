@@ -214,7 +214,8 @@ def metrics_of(results: Sequence[ScenarioResult]) -> list[Metric]:
     found: dict[str, MonthlyMetric] = {}
     for run in results:
         for key, values in (run.result.monthly or {}).items():
-            found.setdefault(key, values)
+            if key in METRICS:
+                found.setdefault(key, values)
     order = list(METRICS)
 
     def rank(metric: Metric) -> tuple[int, int]:
