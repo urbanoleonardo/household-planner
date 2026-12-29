@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, ClassVar, Protocol
 
-from household_planner.config import ConfigError, SpendingItem
+from household_planner.config import ConfigError, SavingsPot, SpendingItem
 
 
 @dataclass(frozen=True)
@@ -166,6 +166,7 @@ class ScenarioView:
         events: Resolved events in their configured order.
         income_caps: The income caps the events hold, which may fall outside their events.
         spending_items: Named spending items after the scenario's overrides.
+        savings_pots: Savings pots after the scenario's overrides.
     """
 
     name: str
@@ -175,6 +176,7 @@ class ScenarioView:
     _resolve_month: Callable[[Month, str, str], int] = field(repr=False, compare=False)
     income_caps: tuple[ResolvedIncomeCap, ...] = ()
     spending_items: tuple[SpendingItem, ...] = ()
+    savings_pots: tuple[SavingsPot, ...] = ()
 
     def resolve_month(self, value: Month, event_id: str, key: str) -> int:
         """Resolve a month stored in an event's config, such as an income cap end."""

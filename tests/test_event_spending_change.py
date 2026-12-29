@@ -260,6 +260,25 @@ def test_unknown_item_and_override_removal() -> None:
         resolved.view(HORIZON)
 
 
+def test_add_rejects_a_savings_pot_id() -> None:
+    """Check that an add cannot reuse a savings pot id after the scenario's overrides."""
+    first = HOUSEHOLD.scenarios[0]
+    scenario = dataclasses.replace(
+        first,
+        events=(_add("pot", "savings_pot", 12, 200.0, CPI),),
+    )
+    resolved = resolve_scenarios(dataclasses.replace(HOUSEHOLD, scenarios=(scenario,)))[0]
+    with pytest.raises(ConfigError, match="already used by a savings pot"):
+        resolved.view(HORIZON)
+
+    removed = dataclasses.replace(
+        first,
+        overrides=(*first.overrides, Override("savings_pots.savings_pot", None)),
+        events=(_add("pot", "savings_pot", 12, 200.0, CPI),),
+    )
+    resolve_scenarios(dataclasses.replace(HOUSEHOLD, scenarios=(removed,)))[0].view(HORIZON)
+
+
 def test_rejected_changes() -> None:
     """Check the note's other validation rules."""
     item = _item("gifts", 100.0)

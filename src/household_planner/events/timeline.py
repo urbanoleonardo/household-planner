@@ -75,6 +75,7 @@ def resolve_scenario(
     registry: PrimitiveRegistry,
     starting: frozenset[str] = frozenset(),
     spending_items: Sequence[Any] = (),
+    savings_pots: Sequence[Any] = (),
 ) -> ScenarioView:
     """Resolve and validate the events of one scenario.
 
@@ -86,6 +87,7 @@ def resolve_scenario(
         registry: The primitives the events may use.
         starting: Ids of the events that stand for the household's starting situation.
         spending_items: Named spending items after the scenario's overrides.
+        savings_pots: Savings pots after the scenario's overrides.
 
     Returns:
         The resolved scenario.
@@ -121,7 +123,12 @@ def resolve_scenario(
         held = getattr(primitive, "income_caps", None)
         if held is not None:
             caps += held(done, scenario)
-    scenario = replace(scenario, income_caps=tuple(caps), spending_items=tuple(spending_items))
+    scenario = replace(
+        scenario,
+        income_caps=tuple(caps),
+        spending_items=tuple(spending_items),
+        savings_pots=tuple(savings_pots),
+    )
     for done, primitive in zip(done_events, primitives, strict=True):
         primitive.validate(done, scenario)
         _member_position(scenario, done)

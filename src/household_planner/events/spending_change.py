@@ -210,12 +210,15 @@ class SpendingChangePrimitive:
         """Check that the named item exists, or that an add's id is free."""
         config = event.config
         starting = {item.id for item in scenario.spending_items}
+        pots = {pot.id for pot in scenario.savings_pots}
         added = _added_start(scenario, config.item, event.id)
         if config.action == "add":
             if config.item in starting or added is not None:
                 raise scenario.error(
                     event.id, "config.item", "is already used by another spending item."
                 )
+            if config.item in pots:
+                raise scenario.error(event.id, "config.item", "is already used by a savings pot.")
             return
         if config.item not in starting and added is None:
             raise scenario.error(event.id, "config.item", f"unknown spending item '{config.item}'.")

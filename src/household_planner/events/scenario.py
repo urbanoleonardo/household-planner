@@ -86,6 +86,7 @@ class ResolvedScenario:
                 registry,
                 starting,
                 self.household.spending.items,
+                self.household.savings_pots,
             )
         except ConfigError as error:
             match = _EVENT_ERROR.match(str(error))
