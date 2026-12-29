@@ -1,0 +1,18 @@
+Name,Type,Monthly (£),Id,Target (£),Due month
+Council tax,Bill,180,,,
+Home insurance,Bill,20,,,
+Broadband,Bill,40,,,
+Other household bills,Bill,625,,,
+Phone,Bill,35,,,
+Estate charge,Estate charge,150,,,
+Groceries,Everyday costs,1104,,,
+Local travel,Everyday costs,96,,,
+Meals out,Can cut,240,,,
+Gym,Can cut,60,,,
+Mortgage payment,Mortgage payment,1778.66,,,
+Gifts,Set-aside,80,gifts,,
+Holiday,Goal,150,holiday,1800,2031-01
+New laptop,Goal,100,laptop,,
+Savings pot,Pocket,500,savings_pot,4000,
+Emergency cash top-up,Cash saving,400,,,
+Invested top-up,Invested saving,100,,,

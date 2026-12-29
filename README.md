@@ -232,6 +232,9 @@ own. Separate review agents check each pull request before it merges.
 - [Modeling notes](docs/modeling/): the rules, sources, and limits of the modeling assumptions.
 - [Data sources](data/README.md): historical series, their provenance, and their licences.
 - [Module map](docs/modules.md): module boundaries, inputs, and outputs.
+- [Household sheet](docs/household-sheet.md): how to fill the private workbook and export a
+  snapshot of today. Keep the filled sheet, the export, and the converted config outside this
+  repository.
 - [SECURITY.md](SECURITY.md): how to report a security problem.
 - [CHANGELOG.md](CHANGELOG.md): release notes for each version.
 
