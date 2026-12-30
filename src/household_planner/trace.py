@@ -82,6 +82,9 @@ class MonthTrace:
             `mortgage` outflow from cash.
         dropped: Signed change a floor or cap made to each balance. A floor that absorbs a
             shortfall is positive, and a cap that removes an excess is negative.
+        purchase_cash: Signed cash change from a home purchase. Sale proceeds raise cash.
+            The deposit, fees, tax, and any sale shortfall lower it.
+        purchase_loan: Signed change in the mortgage balance when a purchase replaces the loan.
     """
 
     month: int
@@ -95,6 +98,8 @@ class MonthTrace:
     returns: Amounts
     repayments: Amounts
     dropped: Amounts
+    purchase_cash: np.ndarray
+    purchase_loan: np.ndarray
 
     def expected_closing(self) -> dict[str, np.ndarray]:
         """Return each closing balance as rebuilt from its opening and the month's flows."""
@@ -114,6 +119,8 @@ class MonthTrace:
                 expected[name] += amount
         for name, amount in self.repayments.items():
             expected[name] -= amount
+        expected[CASH] += self.purchase_cash
+        expected[MORTGAGE] += self.purchase_loan
         return expected
 
 
@@ -179,10 +186,35 @@ class Tracer:
         self._transfers: list[Transfer] = []
         self._funded_saving: dict[str, Amount] = {}
         self._repayment = self._paths(0.0)
+        self._purchase_cash = self._paths(0.0)
+        self._purchase_loan = self._paths(0.0)
+        self._before_purchase = None
 
     def home_grown(self) -> None:
         """Record the month's change in home value."""
         self._returns[HOME_VALUE] += self._state.home_value - self._opening[HOME_VALUE]
+
+    def before_plans(self) -> None:
+        """Remember balances before a possible home purchase."""
+        self._before_purchase = self._balances()
+
+    def purchase(self) -> None:
+        """Record a home purchase that changed cash, savings, the loan, and the home."""
+        before = getattr(self, "_before_purchase", None)
+        if before is None:
+            return
+        after = self._balances()
+        drawn = np.zeros(self._state.n_paths)
+        for name in self._state.accounts:
+            key = account_key(name)
+            taken = before[key] - after[key]
+            if np.any(taken):
+                self._transfer(key, CASH, taken)
+                drawn = drawn + taken
+        self._purchase_cash = after[CASH] - before[CASH] - drawn
+        self._purchase_loan = after[MORTGAGE] - before[MORTGAGE]
+        self._returns[HOME_VALUE] += after[HOME_VALUE] - before[HOME_VALUE]
+        self._before_purchase = None
 
     def _observed_pay_down(self, amount: np.ndarray, pot: str) -> None:
         """Pay down the mortgage and record the movements."""
@@ -295,5 +327,7 @@ class Tracer:
             returns=_frozen_map(self._returns),
             repayments=_frozen_map({MORTGAGE: self._repayment}),
             dropped=_frozen_map(self._dropped),
+            purchase_cash=_frozen(self._paths(self._purchase_cash)),
+            purchase_loan=_frozen(self._paths(self._purchase_loan)),
         )
         self._callback(trace)

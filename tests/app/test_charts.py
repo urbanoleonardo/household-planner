@@ -18,7 +18,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.outputs import BUDGET_NOTE, Basis
+from app.outputs import BUDGET_NOTE
 from app.results import charts
 from app.results.charts import Series
 from app.state import AppState
@@ -92,7 +92,7 @@ def _texts(figure: Figure) -> list[str]:
 
 def test_house_budgets_use_calendar_months(runs: tuple[ScenarioResult, ...]) -> None:
     """Check that a check 72 months after January 2030 falls in January 2036."""
-    budget = next(o for o in runs[0].outputs if o.basis is Basis.MIXED)
+    budget = next(o for o in runs[0].outputs if o.key == "home_budget_1")
 
     assert budget.check_month == 72
     assert budget.check_date == "Jan 2036"
@@ -147,7 +147,7 @@ def test_house_chart_shows_months_and_target(
     assert [to_hex(line.get_color()) for line in axes.lines] == [row.color for row in rows]
     band = next(p for p in axes.patches if p.get_gid() == "target")
     assert band.get_y() == 700_000 and band.get_height() == 100_000
-    assert "mixed basis" in axes.get_ylabel()
+    assert "check month" in axes.get_ylabel()
     assert axes.get_legend() is None
 
 

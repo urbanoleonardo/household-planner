@@ -21,6 +21,7 @@ HOUSING = (
     "home_budget_1",
     "home_budget_2",
     "home_budget_3",
+    "could_not_buy_pct",
 )
 
 

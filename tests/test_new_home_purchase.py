@@ -1,0 +1,357 @@
+"""Tests for buying a new home and for the New home amount basis."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+import yaml
+
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    ConfigError,
+    EmergencyFundConfig,
+    EventSchema,
+    load_event_household,
+    load_market_priors,
+)
+from household_planner.config_io import event_household_to_mapping
+from household_planner.engine import run_simulation
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, MonthContext, Phase, RunContext, Timing
+from household_planner.events.housing import (
+    NewHomeConfig,
+    NewHomeInstance,
+    purchase_loan,
+    scaled_amount,
+)
+from household_planner.events.scenario import load_scenarios
+from household_planner.events.timeline import resolve_scenario
+from household_planner.growth import carry_forward_factor
+from household_planner.jurisdictions.uk import UKJurisdiction
+from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage
+from household_planner.macro import Inflation
+from household_planner.tax_and_mortgage import monthly_pmt
+
+N_PATHS = 1
+PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+UK = UKJurisdiction()
+SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+GOAL = NewHomeConfig(
+    price_gbp=335_551.0,
+    contingency_gbp=15_000.0,
+    max_monthly_mortgage_gbp=2_500.0,
+    mortgage_term_months=300,
+    move_fees_gbp=8_000.0,
+    earlier_checks=(72,),
+    amount_basis="today",
+)
+
+
+def _inflation(month: int, yearly: float = 0.03) -> Inflation:
+    """Return constant yearly inflation for `month`."""
+    annual = np.full(N_PATHS, yearly)
+    monthly = (1.0 + annual) ** (1.0 / 12.0) - 1.0
+    return Inflation(annual, monthly, (1.0 + annual) ** ((month + 1) / 12.0))
+
+
+def _example_raw() -> dict[str, Any]:
+    """Return the example household file as a plain mapping."""
+    path = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_scaled_new_home_amounts_follow_the_note() -> None:
+    """Check the scaled New home amounts at months 108 and 72."""
+    month_108 = _inflation(108)
+    month_72 = _inflation(72)
+
+    assert carry_forward_factor(month_108)[0] == pytest.approx(1.03**9)
+    assert scaled_amount(335_551.0, "today", month_108)[0] == pytest.approx(437_817.95, abs=0.01)
+    assert scaled_amount(2_500.0, "today", month_108)[0] == pytest.approx(3_261.93, abs=0.01)
+    assert scaled_amount(8_000.0, "today", month_108)[0] == pytest.approx(10_438.19, abs=0.01)
+    assert scaled_amount(15_000.0, "today", month_108)[0] == pytest.approx(19_571.60, abs=0.01)
+    assert scaled_amount(25_000.0, "today", month_108)[0] == pytest.approx(32_619.33, abs=0.01)
+    assert scaled_amount(335_551.0, "today", month_72)[0] == pytest.approx(400_665.44, abs=0.01)
+    assert scaled_amount(335_551.0, "start_month", month_108)[0] == pytest.approx(335_551.0)
+
+
+def test_future_amounts_new_home_examples() -> None:
+    """Check the New home worked examples in the future-amounts note."""
+    month_60 = _inflation(60)
+    month_48 = _inflation(48)
+
+    assert scaled_amount(400_000.0, "today", month_60)[0] == pytest.approx(463_709.63, abs=0.01)
+    assert scaled_amount(2_500.0, "today", month_60)[0] == pytest.approx(2_898.19, abs=0.01)
+    assert scaled_amount(8_000.0, "today", month_60)[0] == pytest.approx(9_274.19, abs=0.01)
+    assert scaled_amount(15_000.0, "today", month_60)[0] == pytest.approx(17_389.11, abs=0.01)
+    assert scaled_amount(400_000.0, "today", month_48)[0] == pytest.approx(450_203.52, abs=0.01)
+
+
+def _write(path: Path, raw: dict[str, Any]) -> Path:
+    """Write a household mapping and return its path."""
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return path
+
+
+def test_missing_price_is_rejected(tmp_path: Path) -> None:
+    """Check that a New home with no price is rejected before the run."""
+    raw = _example_raw()
+    home = next(event for event in raw["shared_events"] if event["type"] == "new_home")
+    del home["config"]["price_gbp"]
+
+    with pytest.raises(ConfigError, match="event 'home', config.price_gbp: missing required key"):
+        load_event_household(_write(tmp_path / "household.yaml", raw), SCHEMA)
+
+
+def test_missing_amount_basis_is_start_month(tmp_path: Path) -> None:
+    """Check that a New home without amount_basis keeps start-month amounts."""
+    raw = _example_raw()
+    home = next(event for event in raw["shared_events"] if event["type"] == "new_home")
+    home["config"].pop("amount_basis")
+    loaded = load_event_household(_write(tmp_path / "household.yaml", raw), SCHEMA)
+    event = next(item for item in loaded.shared_events if item.type == "new_home")
+
+    assert event.config.amount_basis == "start_month"
+    written = event_household_to_mapping(loaded)
+    exported = next(item for item in written["shared_events"] if item["type"] == "new_home")
+    assert exported["config"]["amount_basis"] == "start_month"
+
+
+def test_example_price_is_the_published_mover_average() -> None:
+    """Check that the synthetic example uses the published mover price in today's money."""
+    home = next(
+        event
+        for event in load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0].events
+        if event.type == "new_home"
+    )
+
+    assert home.config.price_gbp == 335_551.0
+    assert home.config.amount_basis == "today"
+
+
+def _owner_state() -> HouseholdState:
+    """Return the owner-purchase household after the sale has been valued."""
+    mortgage = Mortgage(
+        balance=np.full(N_PATHS, 280_000.0),
+        rate=np.full(N_PATHS, 0.04),
+        remaining_months=np.full(N_PATHS, 200.0),
+        payment=np.full(N_PATHS, 1_500.0),
+    )
+    state = HouseholdState(N_PATHS, 4_000.0, {"primary": 0.0}, mortgage, 520_000.0)
+    state.declare_account(ISA, Growth.ISA, liquid=True, balance=15_000.0)
+    state.declare_account("savings_pot", Growth.NONE, liquid=True, balance=6_000.0)
+    state.declare_account("ltv_pot", Growth.CASH_ISA, liquid=True, balance=8_000.0, before=ISA)
+    return state
+
+
+def _rent_state(cash: float, pot: float, isa: float) -> HouseholdState:
+    """Return a rent household with the given accessible savings."""
+    state = HouseholdState(
+        N_PATHS, cash, {"primary": 0.0}, Mortgage.absent(N_PATHS), 0.0, owns_home=False
+    )
+    state.declare_account("savings_pot", Growth.NONE, liquid=True, balance=pot)
+    state.declare_account(ISA, Growth.ISA, liquid=True, balance=isa)
+    return state
+
+
+class _Supplied:
+    """A supplied mortgage-rate path used by the worked examples."""
+
+    def __init__(self, rate: float, n_paths: int) -> None:
+        self._rate = rate
+        self._n_paths = n_paths
+
+    def __contains__(self, key: object) -> bool:
+        return key == "mortgage_rate"
+
+    def now(self, name: str) -> np.ndarray:
+        return np.full(self._n_paths, self._rate)
+
+    def require(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+def _run_for(state: HouseholdState, rate: float = 0.048) -> SimpleNamespace:
+    """Return a run whose market mortgage rate is `rate` and that has no saved fits."""
+    priors = SimpleNamespace(mortgage_rate_bounds=(-1.0, 1.0))
+    macro = SimpleNamespace(
+        supplied_paths=_Supplied(rate, state.n_paths),
+        interest_rates=None,
+        market_paths=None,
+        processes={},
+    )
+    return SimpleNamespace(
+        household=state,
+        draws=SimpleNamespace(),
+        priors=priors,
+        macro=macro,
+        jurisdiction=UK,
+        emergency=EmergencyFundConfig(25_000.0, 25_000.0, 0, 3_000.0),
+        reports={},
+    )
+
+
+def _buy(state: HouseholdState, config: NewHomeConfig, rate: float = 0.048) -> NewHomeInstance:
+    """Bind a New home that starts in month 0 and buy it."""
+    event = EventConfig("home", "new_home", "Home", Timing(0, None), config)
+    view = resolve_scenario((event,), 12, "Example", ("primary",), REGISTRY)
+    run = _run_for(state, rate)
+    instance = NewHomeInstance(
+        view.events[0],
+        RunContext(view, state.n_paths, run),
+    )
+    inflation = Inflation(np.zeros(state.n_paths), np.zeros(state.n_paths), np.ones(state.n_paths))
+    instance.step(
+        Phase.PLANS, MonthContext(0, SimpleNamespace(ledger=Ledger(), inflation=inflation))
+    )
+    return instance
+
+
+def test_owner_purchase_worked_example() -> None:
+    """Check the owner purchase, band boundary, sale, and remortgage pot."""
+    state = _owner_state()
+    config = NewHomeConfig(
+        price_gbp=650_000.0,
+        contingency_gbp=18_000.0,
+        max_monthly_mortgage_gbp=3_200.0,
+        mortgage_term_months=300,
+        move_fees_gbp=9_000.0,
+        earlier_checks=(),
+        selling_cost_rate=0.10,
+        amount_basis="start_month",
+    )
+    run = _run_for(state)
+    loan, rate = purchase_loan(np.full(N_PATHS, 650_000.0), np.full(N_PATHS, 3_200.0), 300, run)
+
+    assert loan[0] == pytest.approx(552_500.0, abs=0.01)
+    assert rate[0] == pytest.approx(0.048, abs=1e-9)
+    assert monthly_pmt(loan, rate, np.full(N_PATHS, 300.0))[0] == pytest.approx(3_165.81, abs=0.01)
+
+    _buy(state, config)
+
+    assert state.cash[0] == pytest.approx(63_000.0, abs=0.05)
+    assert state.account("savings_pot").balance[0] == pytest.approx(6_000.0)
+    assert state.account(ISA).balance[0] == pytest.approx(15_000.0)
+    assert state.account("ltv_pot").balance[0] == pytest.approx(8_000.0)
+    assert state.home_value[0] == pytest.approx(650_000.0)
+    assert state.mortgage.balance[0] == pytest.approx(552_500.0, abs=0.01)
+    assert state.home_equity()[0] == pytest.approx(97_500.0, abs=0.01)
+    equity_before = 520_000.0 - 280_000.0
+    wealth_before = 4_000.0 + 6_000.0 + 15_000.0 + 8_000.0 + equity_before
+    wealth_after = (
+        state.cash[0]
+        + state.account("savings_pot").balance[0]
+        + state.account(ISA).balance[0]
+        + state.account("ltv_pot").balance[0]
+        + state.home_equity()[0]
+    )
+    assert wealth_before - wealth_after == pytest.approx(83_500.0, abs=0.05)
+
+
+def test_rent_purchase_worked_example() -> None:
+    """Check the rent purchase, deposit funding, and stopped rent."""
+    state = _rent_state(80_000.0, 20_000.0, 50_000.0)
+    config = NewHomeConfig(
+        price_gbp=500_000.0,
+        contingency_gbp=15_000.0,
+        max_monthly_mortgage_gbp=2_500.0,
+        mortgage_term_months=300,
+        move_fees_gbp=8_000.0,
+        earlier_checks=(),
+        amount_basis="start_month",
+    )
+    run = _run_for(state)
+    loan, rate = purchase_loan(np.full(N_PATHS, 500_000.0), np.full(N_PATHS, 2_500.0), 300, run)
+
+    assert loan[0] == pytest.approx(429_789.12, abs=0.02)
+    assert rate[0] == pytest.approx(0.0495, abs=1e-9)
+
+    _buy(state, config)
+
+    assert state.owns_home[0]
+    assert state.cash[0] == pytest.approx(0.0, abs=0.05)
+    assert state.account("savings_pot").balance[0] == pytest.approx(6_789.12, abs=0.05)
+    assert state.account(ISA).balance[0] == pytest.approx(50_000.0)
+    assert state.home_equity()[0] == pytest.approx(70_210.88, abs=0.05)
+    wealth_before = 80_000.0 + 20_000.0 + 50_000.0
+    wealth_after = (
+        state.cash[0]
+        + state.account("savings_pot").balance[0]
+        + state.account(ISA).balance[0]
+        + state.home_equity()[0]
+    )
+    assert wealth_before - wealth_after == pytest.approx(23_000.0, abs=0.05)
+
+
+def test_cannot_afford_stays_in_the_rented_home() -> None:
+    """Check that a path that cannot keep the reserve stays in the rented home."""
+    state = _rent_state(20_000.0, 4_000.0, 10_000.0)
+    config = NewHomeConfig(
+        price_gbp=500_000.0,
+        contingency_gbp=15_000.0,
+        max_monthly_mortgage_gbp=2_500.0,
+        mortgage_term_months=300,
+        move_fees_gbp=8_000.0,
+        earlier_checks=(),
+        amount_basis="start_month",
+    )
+
+    instance = _buy(state, config)
+
+    assert not state.owns_home[0]
+    assert state.cash[0] == pytest.approx(20_000.0)
+    assert instance._could_not_buy == pytest.approx(100.0)
+
+
+def test_sale_shortfall_stays_put() -> None:
+    """Check that a sale shortfall the household cannot pay leaves the current home."""
+    mortgage = Mortgage(
+        balance=np.full(N_PATHS, 295_000.0),
+        rate=np.full(N_PATHS, 0.04),
+        remaining_months=np.full(N_PATHS, 200.0),
+        payment=np.full(N_PATHS, 1_500.0),
+    )
+    state = HouseholdState(N_PATHS, 4_000.0, {"primary": 0.0}, mortgage, 300_000.0)
+    state.declare_account("savings_pot", Growth.NONE, liquid=True, balance=3_000.0)
+    state.declare_account(ISA, Growth.ISA, liquid=True, balance=3_000.0)
+    config = NewHomeConfig(
+        price_gbp=400_000.0,
+        contingency_gbp=0.0,
+        max_monthly_mortgage_gbp=2_500.0,
+        mortgage_term_months=300,
+        move_fees_gbp=0.0,
+        earlier_checks=(),
+        amount_basis="start_month",
+    )
+
+    _buy(state, config)
+
+    assert state.owns_home[0]
+    assert state.home_value[0] == pytest.approx(300_000.0)
+    assert state.mortgage.balance[0] == pytest.approx(295_000.0)
+    assert state.cash[0] == pytest.approx(4_000.0)
+
+
+def test_whole_price_loan_uses_the_top_spread() -> None:
+    """Check that a loan for the whole price uses the spread above 90%."""
+    state = _rent_state(50_000.0, 0.0, 0.0)
+    run = _run_for(state)
+    loan, rate = purchase_loan(np.full(N_PATHS, 400_000.0), np.full(N_PATHS, 2_500.0), 300, run)
+
+    assert loan[0] == pytest.approx(400_000.0)
+    assert rate[0] == pytest.approx(0.0515, abs=1e-9)
+    assert monthly_pmt(loan, rate, np.full(N_PATHS, 300.0))[0] == pytest.approx(2_373.45, abs=0.01)
+
+
+def test_start_after_the_horizon_does_not_count_as_unable_to_buy() -> None:
+    """Check that a New home after the simulation is left out of the purchase share."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    result = run_simulation(scenario, market, n_paths=8, months=24)
+
+    assert result.could_not_buy_pct is None
+    assert result.home_budget_3 is None

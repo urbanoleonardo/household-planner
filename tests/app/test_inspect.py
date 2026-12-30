@@ -23,7 +23,6 @@ from app.outputs import (
     SAVINGS_ISA,
     SAVINGS_OTHER,
     WEALTH_PERSON_NOTE,
-    Basis,
     Group,
     member_output_key,
 )
@@ -73,7 +72,7 @@ def _shown_keys(run: ScenarioResult) -> tuple[str, ...]:
     return tuple(
         output.key
         for output in run.outputs
-        if output.basis is not Basis.MIXED or output.value is not None or output.after_end
+        if not output.key.startswith("home_budget_") or output.value is not None or output.after_end
     )
 
 

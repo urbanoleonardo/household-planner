@@ -34,7 +34,11 @@ SCENARIO = SCENARIOS[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 ISA_KEY = account_key(ISA)
 POT_KEY = account_key(LTV_POT)
-MAPS = [f.name for f in fields(MonthTrace) if f.name not in ("month", "cpi_cum", "transfers")]
+MAPS = [
+    f.name
+    for f in fields(MonthTrace)
+    if f.name not in ("month", "cpi_cum", "transfers", "purchase_cash", "purchase_loan")
+]
 
 
 def _run(scenario: ResolvedScenario = SCENARIO, **settings: Any) -> SimulationResult:
@@ -115,6 +119,33 @@ def test_every_month_reconciles_on_every_path(scenario: ResolvedScenario) -> Non
         _assert_reconciles(trace)
         for field in MAPS:
             assert all(values.shape == (20,) for values in getattr(trace, field).values())
+        assert trace.purchase_cash.shape == (20,)
+        assert trace.purchase_loan.shape == (20,)
+
+
+def test_purchase_month_keeps_the_cash_mortgage_payment() -> None:
+    """Check that a purchase month records only that month's cash mortgage payment."""
+    months = _traced(months=120)
+    purchase = months[108]
+
+    np.testing.assert_allclose(purchase.repayments[MORTGAGE], purchase.outflows[Outflow.MORTGAGE])
+    assert np.all(purchase.outflows[Outflow.MORTGAGE] >= 0.0)
+    assert np.all(purchase.repayments[MORTGAGE] >= 0.0)
+    _assert_reconciles(purchase)
+
+
+def test_purchase_month_keeps_spillover_and_dropped_mortgage() -> None:
+    """Check that a purchase records cash and the new loan outside spillover and dropped amounts."""
+    months = _traced(months=120)
+    purchase = months[108]
+
+    np.testing.assert_array_equal(purchase.income[SPILLOVER], np.zeros(20))
+    np.testing.assert_array_equal(purchase.dropped[MORTGAGE], np.zeros(20))
+    assert np.any(purchase.purchase_cash != 0.0)
+    assert np.any(purchase.purchase_loan != 0.0)
+    np.testing.assert_array_equal(months[107].purchase_cash, np.zeros(20))
+    np.testing.assert_array_equal(months[107].purchase_loan, np.zeros(20))
+    _assert_reconciles(purchase)
 
 
 def test_trace_is_optional_and_deterministic() -> None:

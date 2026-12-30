@@ -17,7 +17,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.outputs import AFTER_END, Basis, describe_outputs
+from app.outputs import AFTER_END, describe_outputs
 from app.results import charts
 from app.state import AppState
 from app.storage import results_csv
@@ -249,7 +249,7 @@ def test_remortgage_without_a_new_home(config: ConfigSet) -> None:
     exported = {row["output"]: row for row in csv.DictReader(io.StringIO(results_csv((run,))))}
     assert "home_budget_1" not in exported
     for output in run.outputs:
-        if output.basis is Basis.MIXED and output.value is None and not output.after_end:
+        if output.key.startswith("home_budget_") and output.value is None and not output.after_end:
             continue
         row = exported[output.key]
         assert row["label"] == output.label
@@ -271,7 +271,9 @@ def test_budget_checks_are_dated(
     moved = replace(config, household=replace(household, shared_events=events))
     names = [s.name for s in moved.household.scenarios[:2]]
     two = tuple(run_scenarios(moved, names, n_paths=5))
-    budgets = [o for o in two[0].outputs if o.basis is Basis.MIXED and o.value is not None]
+    budgets = [
+        o for o in two[0].outputs if o.key.startswith("home_budget_") and o.value is not None
+    ]
     assert [o.check_date for o in budgets] == ["Jan 2036", "Jan 2039"]
 
     async def check(user: User, shell: Shell) -> None:
@@ -294,7 +296,7 @@ def test_card_dates_budget_checks_without_a_new_home(config: ConfigSet) -> None:
     bare = replace(second, remove_events=("home",))
     mixed = replace(config, household=replace(household, scenarios=(first, bare)))
     runs = tuple(run_scenarios(mixed, (first.name, bare.name), n_paths=5))
-    dated = [o.label for o in runs[0].outputs if o.basis is Basis.MIXED and o.check_date]
+    dated = [o.label for o in runs[0].outputs if o.key.startswith("home_budget_") and o.check_date]
 
     async def check(user: User, shell: Shell) -> None:
         user.find(marker=f"more:{bare.name}").click()

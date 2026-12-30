@@ -21,7 +21,7 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nicegui import ui
 
 from app.adapter import ScenarioResult
-from app.outputs import BUDGET_NOTE, Basis, Output, month_label
+from app.outputs import BUDGET_NOTE, Output, is_budget, month_label
 from app.results import compare
 from app.style import box, button, dot, text
 
@@ -105,7 +105,7 @@ class Series:
     @property
     def budgets(self) -> list[Output]:
         """The house budgets present in check order."""
-        return [o for o in self.outputs.values() if o.basis is Basis.MIXED and o.value is not None]
+        return [o for o in self.outputs.values() if is_budget(o.key) and o.value is not None]
 
     @property
     def has_remortgage(self) -> bool:
@@ -119,9 +119,7 @@ class Series:
     def has_new_home(self) -> bool:
         """Whether the scenario has a New home event, even if its checks fall after the end."""
         return any(
-            o.value is not None or o.after_end
-            for o in self.outputs.values()
-            if o.basis is Basis.MIXED
+            o.value is not None or o.after_end for o in self.outputs.values() if is_budget(o.key)
         )
 
     @property
@@ -538,7 +536,7 @@ def house_chart(rows: Sequence[Series], target: tuple[float, float], width: floa
     axes.set_axisbelow(True)
     _money_axis(axes.yaxis, 4)
     axes.set_xlabel("Check date (month and year)")
-    axes.set_ylabel("Typical next-home budget\n(£, mixed basis)")
+    axes.set_ylabel("Typical next-home budget\n(£, check month)")
     _label_months(axes, dates)
     return figure
 
@@ -620,9 +618,7 @@ def _late_budgets(rows: Sequence[Series]) -> str | None:
     late: dict[str, list[str]] = {}
     for row in rows:
         dates = [
-            o.check_date or ""
-            for o in row.outputs.values()
-            if o.basis is Basis.MIXED and o.after_end
+            o.check_date or "" for o in row.outputs.values() if is_budget(o.key) and o.after_end
         ]
         if dates:
             late.setdefault(", ".join(dates), []).append(row.name)

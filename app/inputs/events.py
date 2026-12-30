@@ -60,7 +60,10 @@ CAP_NOTE = (
     "An income cap holds a person's income at the cap by paying extra into their pension. "
     "It applies to whichever job that person holds, so it carries on through a job change."
 )
-HOME_NOTE = "For now, this event reports the budget for a new home."
+HOME_NOTE = (
+    "This event buys a new home in its start month. The budget is checked then and at each "
+    "earlier check."
+)
 CHECK_NOTE = (
     "The budget is always checked in the move month. Earlier checks must fall before the move."
 )
@@ -226,6 +229,8 @@ def new_event(
             free = [m for m in members if m not in busy]
             if free and (settings.member in busy or not busy):
                 settings = replace(settings, member=free[0])
+    if kind == "new_home" and isinstance(settings, NewHomeConfig):
+        settings = replace(settings, amount_basis="today")
     if isinstance(settings, ChildConfig):
         leaves: dict[str, ParentalLeave] = {}
         for leave in settings.parental_leave:

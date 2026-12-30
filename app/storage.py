@@ -216,7 +216,7 @@ def results_csv(results: Iterable[ScenarioResult]) -> str:
         output.key
         for run in runs
         for output in run.outputs
-        if output.basis is not Basis.MIXED or output.value is not None or output.after_end
+        if not output.key.startswith("home_budget_") or output.value is not None or output.after_end
     }
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")

@@ -31,6 +31,7 @@ OUTPUTS = {
     "ltv_within_threshold_pct",
     "remortgage_payment_p50",
     "low_cash_pct",
+    "could_not_buy_pct",
 }
 
 

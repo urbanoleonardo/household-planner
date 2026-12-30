@@ -47,11 +47,13 @@ REMORTGAGE = RemortgageConfig(
     lump_trigger_gbp=8_000.0,
 )
 NEW_HOME = NewHomeConfig(
+    price_gbp=335_551.0,
     contingency_gbp=15_000.0,
     max_monthly_mortgage_gbp=2_500.0,
     mortgage_term_months=300,
     move_fees_gbp=8_000.0,
     earlier_checks=(72, 84),
+    amount_basis="today",
 )
 
 
@@ -102,7 +104,7 @@ def test_remortgage_schedule_example() -> None:
         mortgage=dataclasses.replace(example.mortgage, remortgage=REMORTGAGE),
         savings_pots=(),
     )
-    view = _resolve(_home())
+    view = _resolve(_home(config=dataclasses.replace(NEW_HOME, price_gbp=10_000_000.0)))
     timeline = Timeline(RunContext(view, N_PATHS, run), REGISTRY, household)
 
     refinanced, saved, reports = [], [], {}
@@ -111,10 +113,13 @@ def test_remortgage_schedule_example() -> None:
         ledger = Ledger()
         context = MonthContext(
             month,
-            SimpleNamespace(ledger=ledger, inflation=SimpleNamespace(cumulative=np.ones(N_PATHS))),
+            SimpleNamespace(
+                ledger=ledger,
+                inflation=SimpleNamespace(cumulative=np.ones(N_PATHS), monthly=np.zeros(N_PATHS)),
+            ),
         )
         before = mortgage.rate
-        for phase in (Phase.HOME_VALUE, Phase.FINANCING, Phase.SAVING, Phase.REPORT):
+        for phase in (Phase.HOME_VALUE, Phase.FINANCING, Phase.PLANS, Phase.SAVING, Phase.REPORT):
             timeline.step(phase, context)
         if mortgage.rate is not before:
             refinanced.append(month)
@@ -124,7 +129,12 @@ def test_remortgage_schedule_example() -> None:
 
     assert refinanced == [24, 60, 96]
     assert saved == [(month, [400.0]) for month in range(24)]
-    assert set(reports) == {"ltv_within_threshold_pct", "remortgage_payment_p50", *HOUSE_REPORTS}
+    assert set(reports) == {
+        "ltv_within_threshold_pct",
+        "remortgage_payment_p50",
+        "could_not_buy_pct",
+        *HOUSE_REPORTS,
+    }
     assert list(state.accounts) == [LTV_POT, ISA]
 
 
@@ -179,6 +189,18 @@ def test_budget_checks_run_before_the_new_home_starts() -> None:
         (
             _home(config=dataclasses.replace(NEW_HOME, mortgage_term_months=0)),
             "mortgage_term_months",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, price_gbp=0.0)),
+            "price_gbp",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, selling_cost_rate=1.5)),
+            "selling_cost_rate",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, amount_basis="later")),
+            "amount_basis",
         ),
     ],
 )

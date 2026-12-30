@@ -1,6 +1,7 @@
 """Tests for converting earlier household configs."""
 
 import copy
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -95,6 +96,7 @@ def _earlier() -> dict[str, Any]:
                 "lump_trigger_gbp": remortgage["lump_trigger_gbp"],
             },
             "goal": {
+                "price_gbp": planned["config"]["price_gbp"],
                 "contingency_gbp": planned["config"]["contingency_gbp"],
                 "max_monthly_mortgage_gbp": planned["config"]["max_monthly_mortgage_gbp"],
                 "mortgage_term_months": planned["config"]["mortgage_term_months"],
@@ -190,6 +192,18 @@ def test_earlier_example_converts_to_the_current_example() -> None:
     assert raw == before
     expected = event_household_from_mapping(_example(), SCHEMA)
     loaded = event_household_from_mapping(migrated, SCHEMA)
+    home = next(event for event in loaded.shared_events if event.type == "new_home")
+    assert home.config.amount_basis == "start_month"
+    expected_home = next(event for event in expected.shared_events if event.type == "new_home")
+    expected = replace(
+        expected,
+        shared_events=tuple(
+            replace(event, config=replace(event.config, amount_basis="start_month"))
+            if event.id == expected_home.id
+            else event
+            for event in expected.shared_events
+        ),
+    )
     assert loaded == expected
     assert event_household_to_mapping(loaded) == migrated
 
@@ -753,7 +767,17 @@ def test_command_converts_the_earlier_example(tmp_path: Any) -> None:
     loaded = event_household_from_mapping(
         yaml.safe_load(household_path.read_text(encoding="utf-8")), SCHEMA
     )
-    assert loaded == event_household_from_mapping(_example(), SCHEMA)
+    expected = event_household_from_mapping(_example(), SCHEMA)
+    expected = replace(
+        expected,
+        shared_events=tuple(
+            replace(event, config=replace(event.config, amount_basis="start_month"))
+            if event.type == "new_home"
+            else event
+            for event in expected.shared_events
+        ),
+    )
+    assert loaded == expected
     assert market_priors_from_mapping(yaml.safe_load(market_path.read_text(encoding="utf-8"))) == (
         MARKET
     )

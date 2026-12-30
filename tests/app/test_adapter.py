@@ -191,16 +191,13 @@ def test_outputs_have_labels_and_bases(config: ConfigSet) -> None:
     for key, output in household.items():
         assert output.label and key not in output.label
         assert output.basis in BASIS_HEADINGS
-        if key in BUDGETS:
-            assert output.basis is Basis.MIXED
-        else:
-            assert output.basis.value == OUTPUT_BASIS[key].value
+        assert output.basis.value == OUTPUT_BASIS[key].value
     for key, output in outputs.items():
         if key in OUTPUT_BASIS:
             continue
         assert output.label and key not in output.label
         assert output.basis is Basis.TODAYS_MONEY
-    assert "Mixed basis" in BASIS_HEADINGS[Basis.MIXED]
+    assert "future pounds" in BASIS_HEADINGS[Basis.NOMINAL]
 
 
 def test_ltv_label_uses_report_threshold(config: ConfigSet) -> None:

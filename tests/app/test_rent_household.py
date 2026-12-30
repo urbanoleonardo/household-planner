@@ -173,12 +173,17 @@ def test_rent_run_shows_results_without_mortgage_housing(
         await user.should_see("Total wealth")
         await user.should_see("Next-home budget")
         page_text = " ".join(_texts(shell.results))
-        for label in HOUSING_RESULTS:
+        for label in (
+            "Monthly mortgage payment after the current home's first remortgage",
+            "Chance loan-to-value",
+            "First remortgage",
+        ):
             assert label not in page_text
         monthly_keys = {metric.key for metric in monthly.metrics_of(state.results)}
-        assert monthly_keys.isdisjoint(
-            {"mortgage_balance", "mortgage_payment", "home_value", "loan_to_value"}
-        )
+        if rent_runs[0].result.could_not_buy_pct == 100.0:
+            assert monthly_keys.isdisjoint(
+                {"mortgage_balance", "mortgage_payment", "home_value", "loan_to_value"}
+            )
         outputs = {output.key: output.value for output in rent_runs[0].outputs}
         assert outputs["remortgage_payment_p50"] is None
         assert outputs["ltv_within_threshold_pct"] is None
@@ -249,6 +254,19 @@ def test_rent_inspect_and_expanded_card_hide_remortgage_rows(
     _visit(mortgage_state, mortgage_page)
 
 
+def test_rent_purchase_month_by_month_covers_every_month(rent: ConfigSet) -> None:
+    """Check that Month by month can show home value after a rent start buys."""
+    runs = tuple(run_scenarios(rent, n_paths=40))
+    state = AppState(rent, "Rent example", results=runs, n_paths=40, ran_with=rent)
+    metric = next(item for item in monthly.metrics_of(runs) if item.key == "home_value")
+
+    view = monthly.build_view(state, metric, runs[0].name)
+
+    assert runs[0].result.could_not_buy_pct is not None
+    assert runs[0].result.could_not_buy_pct < 100.0
+    assert all(len(line.typical) == runs[0].period.months for line in view.lines)
+
+
 def test_rent_household_runs_from_the_app(rent: ConfigSet) -> None:
     """Check that Run simulates a rent household and shows results."""
     state = AppState(rent, "Rent example", n_paths=5)
@@ -260,6 +278,7 @@ def test_rent_household_runs_from_the_app(rent: ConfigSet) -> None:
         assert state.error is None
         page_text = " ".join(_texts(shell.results))
         assert "First remortgage" not in page_text
-        assert "Mortgage balance" not in page_text
+        if state.results[0].result.could_not_buy_pct == 100.0:
+            assert "Mortgage balance" not in page_text
 
     _visit(state, page)
