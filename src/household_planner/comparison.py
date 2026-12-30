@@ -112,6 +112,7 @@ def member_results(
                 end_pension=end_pension,
                 pension_added=end_pension - round(start_pensions[member]),
                 savings_share=_median_pounds(share),
+                equity_share=_median_pounds(equity_share),
                 end_wealth=end_wealth,
                 wealth_added=end_wealth - round(start_wealth),
             )

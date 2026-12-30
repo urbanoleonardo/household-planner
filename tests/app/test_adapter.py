@@ -50,6 +50,7 @@ def _reported_value(result: SimulationResult, key: str) -> int | float | None:
             member_output_key(member.member, "pension_added"): member.pension_added,
             member_output_key(member.member, "wealth"): member.end_wealth,
             member_output_key(member.member, "savings_share"): member.savings_share,
+            member_output_key(member.member, "equity_share"): member.equity_share,
             member_output_key(member.member, "wealth_added"): member.wealth_added,
         }
         if key in figures:

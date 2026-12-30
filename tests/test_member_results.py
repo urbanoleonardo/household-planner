@@ -76,6 +76,7 @@ def test_one_adult_keeps_that_pension_and_all_savings() -> None:
     assert member.member == scenario.members[0]
     assert member.end_pension == result.end_pension
     assert member.savings_share == result.end_liquid
+    assert member.equity_share == result.end_home_equity
     assert member.end_wealth == result.end_wealth_p50
     assert member.pension_added == member.end_pension - round(start)
     assert result.monthly is not None
@@ -125,6 +126,9 @@ def test_adults_split_home_equity_equally() -> None:
     )
 
     assert [member.end_wealth for member in positive] == [140_000, 80_000]
+    assert [member.equity_share for member in positive] == [40_000, 40_000]
     assert [member.end_wealth for member in negative] == [90_000, 30_000]
+    assert [member.equity_share for member in negative] == [-10_000, -10_000]
     assert [member.end_wealth for member in rent] == [100_000, 40_000]
+    assert [member.equity_share for member in rent] == [0, 0]
     assert [member.wealth_added for member in positive] == [0, 0]

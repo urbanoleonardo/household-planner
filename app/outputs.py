@@ -354,6 +354,16 @@ def _reporting_outputs(
         )
         outputs.append(
             Output(
+                member_output_key(member.member, "equity_share"),
+                f"{name}: share of home equity",
+                Basis.TODAYS_MONEY,
+                member.equity_share,
+                period=period,
+                in_group=Group.WEALTH_PERSON,
+            )
+        )
+        outputs.append(
+            Output(
                 member_output_key(member.member, "wealth_added"),
                 f"{name}: wealth added",
                 Basis.TODAYS_MONEY,

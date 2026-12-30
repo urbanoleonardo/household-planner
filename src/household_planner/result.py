@@ -66,6 +66,7 @@ class MemberResult:
     end_pension: int
     pension_added: int
     savings_share: int
+    equity_share: int
     end_wealth: int
     wealth_added: int
 
