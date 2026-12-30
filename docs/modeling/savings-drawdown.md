@@ -1,6 +1,10 @@
 # Savings drawdown
 
-Status: proposed.
+Status: accepted.
+
+Accepted on 30 December 2026. The accepted rule spends savings pots first, then the ISA, when
+cash cannot cover the month. A savings pot fills only from money left after expenses. Cash is
+spending money, separate from pots, the ISA, and pensions.
 
 ## Rule
 
