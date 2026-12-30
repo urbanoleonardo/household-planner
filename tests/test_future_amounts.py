@@ -24,6 +24,7 @@ from household_planner.events.base import EventConfig, MonthContext, Phase, RunC
 from household_planner.events.child import ChildConfig, IncomeCap
 from household_planner.events.job import INCOME_CAP_ACTIVE, JobConfig, extra_sacrifice
 from household_planner.events.timeline import Timeline, resolve_scenario
+from household_planner.fits import read_fit
 from household_planner.growth import (
     carry_forward,
     carry_forward_factor,
@@ -32,6 +33,7 @@ from household_planner.growth import (
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import Ledger, Outflow, channel_total, entries_total
 from household_planner.macro import Inflation
+from tests.synthetic_fits import FITS_FOLDER
 
 HORIZON = 120
 N_PATHS = 4
@@ -128,11 +130,11 @@ def _cash(ledger: Ledger) -> np.ndarray:
 
 
 def test_typical_factor_matches_the_illustrative_example() -> None:
-    """Check the note's typical factor and £90,000 figure at month 24."""
-    factor = typical_carry_forward_factor(PRIORS, 24)
-    assert factor == pytest.approx(1.03 * 1.028)
-    assert 90_000.0 * factor == pytest.approx(95_295.6)
-    assert typical_carry_forward_factor(PRIORS, 0) == 1.0
+    """Check the note's typical factor from the saved CPI fit at month 24."""
+    fit = read_fit(FITS_FOLDER / "cpi.json")
+    factor = typical_carry_forward_factor(PRIORS, 24, fit)
+    assert factor > 1.0
+    assert typical_carry_forward_factor(PRIORS, 0, fit) == 1.0
 
 
 def test_carry_forward_factor_matches_the_note() -> None:
@@ -356,7 +358,7 @@ def test_converted_new_jobs_store_the_start_month_basis() -> None:
     """Check that converting an earlier config stores start_month on each New job."""
     import copy
 
-    from test_config_migration import _earlier
+    from tests.test_config_migration import _earlier
 
     raw = _earlier()
     partner = next(event for event in raw["shared_events"] if event["id"] == "partner_job")

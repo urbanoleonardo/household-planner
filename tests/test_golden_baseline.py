@@ -10,6 +10,7 @@ import pytest
 from household_planner.config import load_market_priors
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
+from tests.synthetic_fits import SYNTHETIC_VERSION, fit_set_identity, synthetic_fits
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE_PATH = ROOT / "tests" / "golden_baseline.json"
@@ -27,6 +28,7 @@ GOLDEN_FIELDS = (
     "remortgage_payment_p50",
     "low_cash_pct",
 )
+BASELINE_KEYS = {"n_paths", "months", "seed", "numpy_version", "fit_set", "scenarios"}
 
 
 def _load_baseline() -> dict[str, Any]:
@@ -45,6 +47,24 @@ def _check_numpy_version(recorded: str, installed: str) -> None:
         )
 
 
+def test_golden_fit_set_is_labeled_synthetic() -> None:
+    """Check that the golden fit set is complete, labeled synthetic, and recorded."""
+    baseline = _load_baseline()
+    identity = fit_set_identity()
+    fits = synthetic_fits()
+
+    assert set(baseline) == BASELINE_KEYS
+    assert baseline["fit_set"] == identity
+    assert identity["label"] == "synthetic"
+    assert identity["version"] == SYNTHETIC_VERSION
+    assert set(fits) == {entry["driver"] for entry in identity["files"]}
+    for fit in fits.values():
+        assert fit.seed == baseline["seed"]
+        for source in fit.data:
+            assert source.source.startswith("Synthetic")
+            assert source.version == SYNTHETIC_VERSION
+
+
 def test_golden_baseline_matches_exactly() -> None:
     """Check that every example scenario reproduces its recorded outputs exactly."""
     baseline = _load_baseline()
@@ -52,6 +72,7 @@ def test_golden_baseline_matches_exactly() -> None:
 
     scenarios = load_scenarios(ROOT / "configs" / "example_household.yaml")
     market = load_market_priors(ROOT / "configs" / "example_market.yaml")
+    fits = synthetic_fits()
     expected_rows = baseline["scenarios"]
     assert [row["name"] for row in expected_rows] == [scenario.name for scenario in scenarios]
 
@@ -65,6 +86,7 @@ def test_golden_baseline_matches_exactly() -> None:
             n_paths=baseline["n_paths"],
             months=baseline["months"],
             seed=baseline["seed"],
+            fits=fits,
         )
         for field in GOLDEN_FIELDS:
             value = getattr(result, field)

@@ -524,17 +524,7 @@ class SuppliedPaths:
                 self._paths[first] = self._paths[second]
 
     def _supply_inflation(self, macro: Macro) -> None:
-        process: InflationProcess | None = macro.processes.get(InflationProcess.name)
-        if process is None:
-            if CPI in self._paths:
-                fixed = macro._fixed_cpi
-
-                def fixed_cpi(month: int) -> np.ndarray:
-                    fixed(month)
-                    return self._paths[CPI][month]
-
-                macro._fixed_cpi = fixed_cpi
-            return
+        process: InflationProcess = macro.processes[InflationProcess.name]
         if not {CPI, RPI, RPI_TRAILING} & self._paths.keys():
             return
         step = process.step

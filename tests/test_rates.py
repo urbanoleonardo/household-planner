@@ -20,7 +20,6 @@ from household_planner.fits import DataSource, FitError, SavedFit
 from household_planner.house_prices import (
     DEFAULT_AREA,
     DEFAULT_PROPERTY_TYPE,
-    HOUSE_PRICES,
     driver_id,
 )
 from household_planner.macro import Macro
@@ -32,6 +31,7 @@ from household_planner.rates import (
     InterestRatesProcess,
 )
 from household_planner.tax_and_mortgage import loan_for_payment, monthly_pmt
+from tests.synthetic_fits import filled
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
@@ -80,7 +80,7 @@ def _fits(*replaced: SavedFit) -> dict[str, SavedFit]:
             bank_rate_response=0.25,
         ),
     }
-    return fits | {fit.driver: fit for fit in replaced}
+    return filled(fits | {fit.driver: fit for fit in replaced})
 
 
 def _process(
@@ -193,7 +193,8 @@ def test_each_driver_uses_its_own_named_streams() -> None:
     process, draws = _process(fits, 50)
     _step(process, draws, 0, 0.02)
     reference = DrawSource(7, 50)
-    for driver, fit in fits.items():
+    for driver in process.drivers:
+        fit = fits[driver]
         index = (reference.random(f"macro.{driver}.parameters") * fit.draw_count).astype(int)
         shock = reference.normal(f"macro.{driver}.shock", 0.0, 1.0)
         np.testing.assert_allclose(
@@ -284,10 +285,8 @@ def test_engine_uses_fitted_mortgage_and_savings_rates(monkeypatch: pytest.Monke
     np.testing.assert_array_equal(seen[59]["loan"], seen[24]["loan"])
 
     seen.clear()
-    fixed = run_simulation(SCENARIO, PRIORS, n_paths=20, months=61)
-    assert all(row["rates"] is None for row in seen)
-    assert all(row["cash"] == macro.cash_isa_monthly_rate(PRIORS) for row in seen)
-    assert fitted != fixed
+    other = run_simulation(SCENARIO, PRIORS, n_paths=20, months=61, fits=_fits(_bank(mean=0.05)))
+    assert fitted != other
 
 
 def test_engine_runs_house_prices_and_interest_rates_together(
@@ -299,7 +298,7 @@ def test_engine_runs_house_prices_and_interest_rates_together(
     seen = _record_engine(monkeypatch)
     run_simulation(SCENARIO, PRIORS, n_paths=20, months=25, fits=_fits(prices))
 
-    assert set(seen[0]["macro"].processes) == {HOUSE_PRICES, InterestRatesProcess.name}
+    assert set(seen[0]["macro"].processes) == {process.name for process in macro.FITTED_PROCESSES}
     start = SCENARIO.household.mortgage.purchase_price_gbp
     for month in (0, 24):
         row = seen[month]

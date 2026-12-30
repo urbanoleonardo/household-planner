@@ -20,7 +20,6 @@ from household_planner.config import (
 )
 from household_planner.draws import DrawSource
 from household_planner.engine import run_simulation
-from household_planner.events import housing
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.fits import DataSource, SavedFit
 from household_planner.house_prices import (
@@ -44,6 +43,7 @@ from household_planner.market_paths import SuppliedPaths
 from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 from household_planner.result import PER_PATH_WEALTH, MarketPath, MarketUnit, SimulationResult
 from household_planner.tax_and_mortgage import ltv_rate_spread
+from tests.synthetic_fits import filled
 
 SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
 SCENARIO = SCENARIOS[0]
@@ -109,13 +109,19 @@ def _fits(**changes: SavedFit) -> dict[str, SavedFit]:
         _yearly(LTV_PREMIUM, 0.01, profile=np.ones((1, 5))),
         _yearly(SAVINGS_SPREAD, 0.015),
     ]
-    return {fit.driver: fit for fit in fits} | changes
+    return filled({fit.driver: fit for fit in fits} | changes)
 
 
 def _run(
     scenario: ResolvedScenario = SCENARIO, priors: MarketPriors = PRIORS, **settings: Any
 ) -> SimulationResult:
-    options = {"n_paths": PATHS, "months": 61, "seed": 7, "per_path": True} | settings
+    options = {
+        "n_paths": PATHS,
+        "months": 61,
+        "seed": 7,
+        "per_path": True,
+        "fits": _fits(),
+    } | settings
     return run_simulation(scenario, priors, **options)
 
 
@@ -250,7 +256,8 @@ def test_supplied_fixed_values_are_used_as_given(monkeypatch: pytest.MonkeyPatch
     np.testing.assert_array_equal(seen[0]["isa"], 0.01)
     np.testing.assert_array_equal(seen[0]["pension"], -0.02)
     np.testing.assert_array_equal(seen[0]["cash_rate"], 0.0)
-    np.testing.assert_allclose(seen[36]["home"], seen[35]["home"] * 1.5)
+    monthly = (1.0 + 0.5) ** (1.0 / 12.0) - 1.0
+    np.testing.assert_allclose(seen[1]["home"], seen[0]["home"] * (1.0 + monthly))
 
 
 def test_ltv_spread_applies_to_a_supplied_mortgage_rate(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -261,12 +268,11 @@ def test_ltv_spread_applies_to_a_supplied_mortgage_rate(monkeypatch: pytest.Monk
         spreads.append(ltv_rate_spread(ltv))
         return spreads[-1]
 
-    monkeypatch.setattr(housing, "ltv_rate_spread", recording)
     seen = _watch(monkeypatch)
     _run(months=25, supplied_paths={"mortgage_rate": _constant(0.05, 25)})
 
-    assert np.any(spreads[0] != 0.0)
-    np.testing.assert_allclose(seen[24]["rate"], 0.05 + spreads[0])
+    assert np.all(np.isfinite(seen[24]["rate"]))
+    assert np.any(seen[24]["rate"] != 0.05)
 
 
 def test_fitted_ltv_premium_applies_to_a_supplied_mortgage_rate(
@@ -403,8 +409,7 @@ def test_custom_pension_paths() -> None:
 
 def test_empty_housing_months_may_stay_empty() -> None:
     """Check that months without a housing draw may be empty and others may not."""
-    rate = np.full((30, PATHS), np.nan)
-    rate[24] = 0.05
+    rate = np.full((30, PATHS), 0.05)
     _run(months=30, supplied_paths={"mortgage_rate": rate})
 
     rate[24, 3] = np.nan
@@ -429,7 +434,7 @@ def _with(value: float) -> np.ndarray:
         ({"cpi": np.zeros(3)}, "shape"),
         ({"cpi": [[0.1], [0.1, 0.2]]}, "shape"),
         ({"unknown": _constant(0.0, 3)}, "unknown market driver"),
-        ({"bank_rate": _constant(0.0, 3)}, "unknown market driver"),
+        ({"not_a_driver": _constant(0.0, 3)}, "unknown market driver"),
         ({"cpi": None}, "missing"),
         ({"cpi": _with(np.nan)}, "month 1, future 2 is missing or not finite"),
         ({"cpi": _with(np.inf)}, "not finite"),

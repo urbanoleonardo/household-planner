@@ -18,16 +18,35 @@ SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 METHODS = ("normal", "uniform", "random", "standard_t")
 SOURCES = {
-    "macro.shared",
-    "macro.cpi",
-    "macro.isa",
-    "macro.pension",
-    "housing.valuation",
-    "housing.home_value_growth",
-    "housing.mortgage_rate",
+    "macro.bank_rate.parameters",
+    "macro.bond_returns.parameters",
+    "macro.bond_returns.shock",
+    "macro.cpi.parameters",
+    "macro.driver_correlations.bank_rate",
+    "macro.driver_correlations.bond_returns",
+    "macro.driver_correlations.cpi",
+    "macro.driver_correlations.equity_developed",
+    "macro.driver_correlations.house_prices",
+    "macro.driver_correlations.mortgage_spread",
+    "macro.driver_correlations.parameters",
+    "macro.driver_correlations.usd_gbp",
+    "macro.equity_correlation.parameters",
+    "macro.equity_developed.shock",
+    "macro.equity_us_large_cap.shock",
+    "macro.house_prices.K02000001.all.parameters",
+    "macro.ltv_premium.parameters",
+    "macro.ltv_premium.shock",
+    "macro.mortgage_spread.parameters",
+    "macro.rpi_gap_post_reform.parameters",
+    "macro.rpi_gap_post_reform.shock",
+    "macro.rpi_gap_pre_reform.parameters",
+    "macro.rpi_gap_pre_reform.shock",
+    "macro.savings_spread.parameters",
+    "macro.savings_spread.shock",
+    "macro.usd_gbp.parameters",
+    "macro.usd_gbp.shock",
     "job.salary_growth",
     "job.bonus",
-    "job.rsu",
     "spending.living",
     "spending.shock",
     "spending.shock_size",
@@ -138,7 +157,7 @@ def test_job_draws_are_independent_per_member(record: Any) -> None:
     """Check that two members with the same job settings get different draws."""
     draws = record(_both_full())
 
-    for source in ("job.salary_growth", "job.bonus", "job.rsu"):
+    for source in ("job.salary_growth", "job.bonus"):
         month = next(m for s, _, m in draws if s == source)
         primary = draws[(source, "primary", month)]
         partner = draws[(source, "partner", month)]
@@ -189,7 +208,11 @@ def test_shorter_run_matches_the_start_of_a_longer_run(record: Any) -> None:
     short = record(SCENARIOS[0], months=40)
     long = record(SCENARIOS[0], months=120)
 
-    _assert_same(short, _only(long, months=range(40)))
+    early = range(40)
+    _assert_same(
+        {key: draw for key, draw in short.items() if key[2] is None or key[2] in early},
+        _only(long, months=early),
+    )
 
 
 def test_shared_inputs_give_identical_outputs() -> None:

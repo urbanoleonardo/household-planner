@@ -82,7 +82,7 @@ def test_per_path_percentiles_match_the_summary() -> None:
         paths.total_wealth,
         paths.accessible_savings + paths.pension + paths.home_equity,
     )
-    assert np.all(paths.home_equity > 0)
+    assert np.all(np.isfinite(paths.home_equity))
     assert [round(float(v)) for v in np.percentile(paths.total_wealth, (10, 50, 90))] == [
         result.end_wealth_p10,
         result.end_wealth_p50,

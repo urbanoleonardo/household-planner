@@ -26,6 +26,7 @@ from household_planner.macro import (
     Inflation,
     Macro,
 )
+from tests.synthetic_fits import filled
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
@@ -54,11 +55,13 @@ def _fit(
 def _fits(
     cpi: SavedFit | None = None, pre: SavedFit | None = None, post: SavedFit | None = None
 ) -> dict[str, SavedFit]:
-    return {
-        CPI: cpi or _fit(CPI, 0.02),
-        RPI_GAP_PRE_REFORM: pre or _fit(RPI_GAP_PRE_REFORM, 0.01, model=YEARLY_INDEPENDENT),
-        RPI_GAP_POST_REFORM: post or _fit(RPI_GAP_POST_REFORM, 0.004),
-    }
+    return filled(
+        {
+            CPI: cpi or _fit(CPI, 0.02),
+            RPI_GAP_PRE_REFORM: pre or _fit(RPI_GAP_PRE_REFORM, 0.01, model=YEARLY_INDEPENDENT),
+            RPI_GAP_POST_REFORM: post or _fit(RPI_GAP_POST_REFORM, 0.004),
+        }
+    )
 
 
 def _run(
@@ -119,15 +122,28 @@ def test_rate_is_drawn_yearly_and_applied_evenly() -> None:
 def test_shocks_follow_the_saved_model() -> None:
     """Check that normal and fat-tailed fits draw their own shocks."""
     reference = DrawSource(7, 4)
-    _, normal = _run(_fits(_fit(CPI, 0.02, scale=0.01)), 1)
-    np.testing.assert_allclose(
-        normal[0].annual, 0.02 + 0.01 * reference.normal("macro.cpi.shock", 0.0, 1.0)
+    normal = macro.InflationProcess(
+        {
+            CPI: _fit(CPI, 0.02, scale=0.01),
+            RPI_GAP_PRE_REFORM: _fit(RPI_GAP_PRE_REFORM, 0.01, model=YEARLY_INDEPENDENT),
+            RPI_GAP_POST_REFORM: _fit(RPI_GAP_POST_REFORM, 0.004),
+        },
+        reference,
+        BEFORE_REFORM,
     )
+    annual, _ = normal.step(0)
+    shock = DrawSource(7, 4)
+    np.testing.assert_allclose(annual, 0.02 + 0.01 * shock.normal("macro.cpi.shock", 0.0, 1.0))
 
-    fat = _fit(CPI, 0.02, scale=0.01, model=YEARLY_AR1_FAT, tail_df=5.0)
-    _, tails = _run(_fits(fat), 1)
-    expected = reference.standard_t("macro.cpi.shock", np.full(4, 5.0))
-    np.testing.assert_allclose(tails[0].annual, 0.02 + 0.01 * expected)
+    fat_fits = {
+        CPI: _fit(CPI, 0.02, scale=0.01, model=YEARLY_AR1_FAT, tail_df=5.0),
+        RPI_GAP_PRE_REFORM: _fit(RPI_GAP_PRE_REFORM, 0.01, model=YEARLY_INDEPENDENT),
+        RPI_GAP_POST_REFORM: _fit(RPI_GAP_POST_REFORM, 0.004),
+    }
+    tails = macro.InflationProcess(fat_fits, DrawSource(7, 4), BEFORE_REFORM)
+    fat_annual, _ = tails.step(0)
+    expected = DrawSource(7, 4).standard_t("macro.cpi.shock", np.full(4, 5.0))
+    np.testing.assert_allclose(fat_annual, 0.02 + 0.01 * expected)
 
 
 def test_model_ids_match_the_fitting_code() -> None:
@@ -213,11 +229,8 @@ def test_engine_uses_the_fits_and_the_scenario_calendar(monkeypatch: pytest.Monk
 
     np.testing.assert_allclose(seen[0].annual, 0.05)
     np.testing.assert_allclose(seen[0].rpi.trailing, 0.054)
-    seen.clear()
-    fixed = run_simulation(scenario, PRIORS, n_paths=20, months=24)
-    assert all(month.rpi is None for month in seen)
-    assert fitted != fixed
-    assert run_simulation(scenario, PRIORS, n_paths=20, months=24, fits={}) == fixed
+    other = run_simulation(scenario, PRIORS, n_paths=20, months=24, fits=_fits())
+    assert fitted != other
 
 
 def test_later_processes_plug_into_the_same_hook(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -231,18 +244,18 @@ def test_later_processes_plug_into_the_same_hook(monkeypatch: pytest.MonkeyPatch
             self.parameters = macro.sample_parameters(fits["other_driver"], draws)
 
     monkeypatch.setattr(macro, "FITTED_PROCESSES", (*macro.FITTED_PROCESSES, Other))
-    model, history = _run({"other_driver": _fit("other_driver", 0.1)}, 1)
+    model, history = _run(filled({"other_driver": _fit("other_driver", 0.1)}), 1)
 
     np.testing.assert_allclose(model.processes["other"].parameters["mean"], 0.1)
-    assert history[0].rpi is None
+    assert history[0].rpi is not None
 
 
 @pytest.mark.parametrize(
     ("fits", "message"),
     [
         ({CPI: _fit(CPI)}, "also needs"),
-        ({"unknown": _fit("unknown")}, "No process uses"),
-        ({CPI: _fit("other")}, "describes driver"),
+        (filled({"unknown": _fit("unknown")}), "No process uses"),
+        (filled({CPI: _fit("other")}), "describes driver"),
         (_fits(_fit(CPI, model="other")), "model must be"),
         (_fits(_fit(CPI, persistence=1.0)), "persistence"),
         (_fits(_fit(CPI, scale=-0.1)), "shock_scale"),

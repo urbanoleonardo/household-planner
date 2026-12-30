@@ -3,65 +3,324 @@
   "months": 120,
   "seed": 2026,
   "numpy_version": "2.5.5",
+  "fit_set": {
+    "label": "synthetic",
+    "folder": "app/models/example/fits",
+    "version": "synthetic-1",
+    "files": [
+      {
+        "file": "bank_rate.json",
+        "driver": "bank_rate",
+        "model": "yearly_ar1_inflation_linked",
+        "seed": 2026,
+        "sha256": "5bf09cd613271e487e9a2f16bcd74c00e343ea94620c03bba9e44e7ee558546f",
+        "data": [
+          {
+            "source": "Synthetic Bank Rate",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          },
+          {
+            "source": "Synthetic CPI index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "bond_returns.json",
+        "driver": "bond_returns",
+        "model": "mean_reverting_yield",
+        "seed": 2026,
+        "sha256": "59d090d46de3ac72cc7c1ce10535f7497ebc6e32db7d5473e65b87d2b95fc9d3",
+        "data": [
+          {
+            "source": "Synthetic gilt yield",
+            "version": "synthetic-1",
+            "start": "2010-01",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "cpi.json",
+        "driver": "cpi",
+        "model": "yearly_ar1_normal",
+        "seed": 2026,
+        "sha256": "97158444409d8af3869ed189c600e36f95ecde019cece61dfb9d1075250176b2",
+        "data": [
+          {
+            "source": "Synthetic CPI index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "driver_correlations.json",
+        "driver": "driver_correlations",
+        "model": "normal_inverse_wishart_shocks",
+        "seed": 2026,
+        "sha256": "ffeaf45b95250433c06a9a46db4a5419303105d69b8d607d5f60ebd0fb48b4c2",
+        "data": [
+          {
+            "source": "Synthetic CPI index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "equity_correlation.json",
+        "driver": "equity_correlation",
+        "model": "normal_inverse_wishart",
+        "seed": 2026,
+        "sha256": "a16b23bba6eb649484391618281196e4c9bc04feacd4691ae9eb9f5805f84e0d",
+        "data": [
+          {
+            "source": "Synthetic US large-cap index",
+            "version": "synthetic-1",
+            "start": "2010-01",
+            "end": "2029-12"
+          },
+          {
+            "source": "Synthetic developed-market index",
+            "version": "synthetic-1",
+            "start": "2010-01",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "equity_developed.json",
+        "driver": "equity_developed",
+        "model": "monthly_log_normal",
+        "seed": 2026,
+        "sha256": "341640d1e5771d78e305dfe93a7d48bd03bbaf24cbf7b67584dbf81225b12b25",
+        "data": [
+          {
+            "source": "Synthetic developed-market index",
+            "version": "synthetic-1",
+            "start": "2010-01",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "equity_us_large_cap.json",
+        "driver": "equity_us_large_cap",
+        "model": "monthly_log_normal",
+        "seed": 2026,
+        "sha256": "bb0d893c2810ef7f1a208edc383a6ca86d316d30c2cdda601d8b41beadad5514",
+        "data": [
+          {
+            "source": "Synthetic US large-cap index",
+            "version": "synthetic-1",
+            "start": "2010-01",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "house_prices.K02000001.all.json",
+        "driver": "house_prices.K02000001.all",
+        "model": "yearly_ar1_normal",
+        "seed": 2026,
+        "sha256": "36a7f54b77102d7e64a9b09e65650f06c119d6083ed56779af9cf5b98eee125c",
+        "data": [
+          {
+            "source": "Synthetic house price growth after inflation",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          },
+          {
+            "source": "Synthetic CPI index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "ltv_premium.json",
+        "driver": "ltv_premium",
+        "model": "yearly_ar1_normal",
+        "seed": 2026,
+        "sha256": "dcda460874846331f9e491755afdf5230cf50b6be6942ab34033a6af38257148",
+        "data": [
+          {
+            "source": "Synthetic mortgage rate at 75.00% loan-to-value",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "mortgage_spread.json",
+        "driver": "mortgage_spread",
+        "model": "yearly_ar1_normal",
+        "seed": 2026,
+        "sha256": "54a8ac49b98afc7510324c9884d6178ec770fd646cc1e2affc37cf8cc0e035ae",
+        "data": [
+          {
+            "source": "Synthetic mortgage rate at 75.00% loan-to-value",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          },
+          {
+            "source": "Synthetic Bank Rate",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "rpi_gap_post_reform.json",
+        "driver": "rpi_gap_post_reform",
+        "model": "yearly_ar1_normal",
+        "seed": 2026,
+        "sha256": "70b36ba472c19b0b7ab04e0d32ee87cec57e0c0e554bd6874d85bc644c7b83be",
+        "data": [
+          {
+            "source": "Synthetic CPIH index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          },
+          {
+            "source": "Synthetic CPI index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "rpi_gap_pre_reform.json",
+        "driver": "rpi_gap_pre_reform",
+        "model": "yearly_independent_normal",
+        "seed": 2026,
+        "sha256": "a4db193e556eef991432ebb937b293e3f320f4e747f0c52e17be24a68a10f6db",
+        "data": [
+          {
+            "source": "Synthetic RPI index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          },
+          {
+            "source": "Synthetic CPI index",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "savings_spread.json",
+        "driver": "savings_spread",
+        "model": "yearly_ar1_bank_rate_linked",
+        "seed": 2026,
+        "sha256": "a62890e840f98b808a3fa327f7a6b8bef3fb2ed8c2a4d569c26b7bc8edaa4e39",
+        "data": [
+          {
+            "source": "Synthetic cash savings rate",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          },
+          {
+            "source": "Synthetic Bank Rate",
+            "version": "synthetic-1",
+            "start": "2010-12",
+            "end": "2029-12"
+          }
+        ]
+      },
+      {
+        "file": "usd_gbp.json",
+        "driver": "usd_gbp",
+        "model": "random_walk_no_trend",
+        "seed": 2026,
+        "sha256": "f3acba1d0e4a6bb3510c9d8c9a9f0ed42d9fff8d41db3c8ffa8a550686f80eca",
+        "data": [
+          {
+            "source": "Synthetic USD/GBP rate",
+            "version": "synthetic-1",
+            "start": "2010-01",
+            "end": "2029-12"
+          }
+        ]
+      }
+    ]
+  },
   "scenarios": [
     {
       "name": "Offer A with income cap",
-      "end_liquid": 426965,
-      "end_pension": 435660,
-      "end_child_savings": 11266,
-      "end_wealth_p10": 776533,
-      "end_wealth_p50": 1064797,
-      "end_wealth_p90": 1566198,
-      "home_budget_1": 708640,
-      "home_budget_2": 769375,
-      "home_budget_3": 897112,
-      "ltv_within_threshold_pct": 97.9,
-      "remortgage_payment_p50": 1835,
+      "end_liquid": 465071,
+      "end_pension": 472607,
+      "end_child_savings": 12045,
+      "end_wealth_p10": 876478,
+      "end_wealth_p50": 1227595,
+      "end_wealth_p90": 1709171,
+      "home_budget_1": 791844,
+      "home_budget_2": 867452,
+      "home_budget_3": 1019465,
+      "ltv_within_threshold_pct": 94.8,
+      "remortgage_payment_p50": 1762,
       "low_cash_pct": 0.0
     },
     {
       "name": "Offer A without income cap",
-      "end_liquid": 527281,
-      "end_pension": 246661,
-      "end_child_savings": 11266,
-      "end_wealth_p10": 663832,
-      "end_wealth_p50": 962910,
-      "end_wealth_p90": 1584395,
-      "home_budget_1": 792104,
-      "home_budget_2": 855940,
-      "home_budget_3": 986852,
-      "ltv_within_threshold_pct": 97.9,
-      "remortgage_payment_p50": 1835,
+      "end_liquid": 576310,
+      "end_pension": 267672,
+      "end_child_savings": 12045,
+      "end_wealth_p10": 798202,
+      "end_wealth_p50": 1134688,
+      "end_wealth_p90": 1599489,
+      "home_budget_1": 878414,
+      "home_budget_2": 956517,
+      "home_budget_3": 1115396,
+      "ltv_within_threshold_pct": 94.8,
+      "remortgage_payment_p50": 1762,
       "low_cash_pct": 0.0
     },
     {
       "name": "Offer B with income cap",
-      "end_liquid": 423403,
-      "end_pension": 358648,
-      "end_child_savings": 11266,
-      "end_wealth_p10": 705545,
-      "end_wealth_p50": 978427,
-      "end_wealth_p90": 1485303,
-      "home_budget_1": 720668,
-      "home_budget_2": 777173,
-      "home_budget_3": 897153,
-      "ltv_within_threshold_pct": 97.9,
-      "remortgage_payment_p50": 1835,
+      "end_liquid": 457868,
+      "end_pension": 388503,
+      "end_child_savings": 12045,
+      "end_wealth_p10": 805615,
+      "end_wealth_p50": 1136806,
+      "end_wealth_p90": 1587379,
+      "home_budget_1": 800445,
+      "home_budget_2": 872079,
+      "home_budget_3": 1016304,
+      "ltv_within_threshold_pct": 94.8,
+      "remortgage_payment_p50": 1762,
       "low_cash_pct": 0.0
     },
     {
       "name": "Offer B without income cap",
-      "end_liquid": 469756,
-      "end_pension": 269102,
-      "end_child_savings": 11266,
-      "end_wealth_p10": 650032,
-      "end_wealth_p50": 928579,
-      "end_wealth_p90": 1491852,
-      "home_budget_1": 759041,
-      "home_budget_2": 817103,
-      "home_budget_3": 939160,
-      "ltv_within_threshold_pct": 97.9,
-      "remortgage_payment_p50": 1835,
+      "end_liquid": 508713,
+      "end_pension": 291523,
+      "end_child_savings": 12045,
+      "end_wealth_p10": 767465,
+      "end_wealth_p50": 1091730,
+      "end_wealth_p90": 1534219,
+      "home_budget_1": 840334,
+      "home_budget_2": 913718,
+      "home_budget_3": 1060431,
+      "ltv_within_threshold_pct": 94.8,
+      "remortgage_payment_p50": 1762,
       "low_cash_pct": 0.0
     }
   ]

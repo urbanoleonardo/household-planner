@@ -121,8 +121,7 @@ def _all(link: SavedFit | None = None) -> dict[str, SavedFit]:
     ):
         fits[driver] = _yearly(driver, mean)
     fits[LTV_PREMIUM] = _yearly(LTV_PREMIUM, 0.0, 0.0, profile=np.zeros((1, 5)))
-    if link is not None:
-        fits[c.DRIVER] = link
+    fits[c.DRIVER] = _link() if link is None else link
     return fits
 
 
@@ -409,11 +408,9 @@ def test_shared_shock_is_dropped_only_with_the_fit() -> None:
     model = Macro(PRIORS, DrawSource(9, 10), 10, _all(_link()), CALENDAR)
     np.testing.assert_array_equal(model.shared_shock, np.zeros(10))
     plain = Macro(PRIORS, DrawSource(9, 10), 10, _all(), CALENDAR)
-    assert plain.correlations is None
-    np.testing.assert_array_equal(
-        plain.shared_shock, DrawSource(9, 10).normal("macro.shared", 0.0, 1.0)
-    )
-    assert plain.investments.order == list(InvestmentProcess.drivers[:2])
+    assert plain.correlations is not None
+    np.testing.assert_array_equal(plain.shared_shock, np.zeros(10))
+    assert set(plain.investments.order) == set(InvestmentProcess.drivers[:2])
 
 
 def test_engine_runs_with_correlations() -> None:
