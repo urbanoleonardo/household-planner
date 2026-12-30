@@ -153,18 +153,18 @@ Configs without a Spending change are unchanged. Adding an item or raising an am
 wealth by the extra spending and the returns it would have earned. Lowering an amount or
 stopping an item raises wealth.
 
-On the synthetic example configs, with 50,000 paths, 120 months, seed 2026, and the estate
-charge off, each of these changes on its own moves `end_wealth_p50`, the median wealth at the
-end of the simulation in today's money, by:
+On the synthetic example configs, with the synthetic fit set, 50,000 paths, 120 months, seed
+2026, and the estate charge off, each of these changes on its own moves `end_wealth_p50`, the
+median wealth at the end of the simulation in today's money, by:
 
 | Scenario | Baseline `end_wealth_p50` | Add £200 from month 36 | Change Gifts to £150 from month 24 | Stop Gifts from month 24 |
 | --- | --- | --- | --- | --- |
-| Offer A with income cap | £891,102 | -£18,907 | -£7,460 | +£7,419 |
-| Offer A without income cap | £789,834 | -£19,329 | -£7,651 | +£7,797 |
-| Offer B with income cap | £805,284 | -£18,876 | -£7,483 | +£7,660 |
-| Offer B without income cap | £755,178 | -£19,277 | -£7,735 | +£7,871 |
+| Offer A with income cap | £680,320 | -£20,072 | -£14,031 | +£2,118 |
+| Offer A without income cap | £655,848 | -£20,185 | -£14,100 | +£2,158 |
+| Offer B with income cap | £691,179 | -£20,310 | -£14,218 | +£2,245 |
+| Offer B without income cap | £670,501 | -£20,150 | -£14,179 | +£2,143 |
 
-The added item follows CPI with no margin. Gifts spends £80 a month with no growth in the
+The added item follows CPI with no margin. Gifts spends £21.23 a month with no growth in the
 example, and its change uses fixed 0% growth. Both amounts use `amount_basis: today`.
 
 ## Limits
@@ -180,6 +180,6 @@ example, and its change uses fixed 0% growth. Both amounts use `amount_basis: to
 ## Reproducing
 
 The expected effect runs `run_simulation` on `configs/example_household.yaml` and
-`configs/example_market.yaml` with 50,000 paths, 120 months, seed 2026, the estate charge off,
-and NumPy 2.5.5, and reports `end_wealth_p50`. Each column applies one Spending change to every
-scenario. No historical data is used.
+`configs/example_market.yaml` with the synthetic fit set, 50,000 paths, 120 months, seed 2026,
+the estate charge off, and NumPy 2.5.5, and reports `end_wealth_p50`. Each column applies one
+Spending change to every scenario. No historical data is used.

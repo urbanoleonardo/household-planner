@@ -144,18 +144,18 @@ def test_synthetic_mortgage_snapshot_writes_a_loadable_household(tmp_path: Path)
     assert household.starting_balances.isa_gbp == float(today["Invested savings (£)"])
     assert household.members[0].id == "primary"
     assert household.members[0].name == "Primary earner"
-    assert household.members[0].pension_gbp == 40000
+    assert household.members[0].pension_gbp == 19700
     assert partner.id == "partner"
-    assert partner.pension_gbp == 20000
+    assert partner.pension_gbp == 19700
     assert job is not None
     assert job.config.base_salary_gbp == float(income["Yearly salary before tax (£)"])
     assert job.config.employee_pension_pct == 0.03
     assert job.config.employer_pension_pct == 0.05
     assert job.config.bonus_target_pct == 0.08
     assert job.config.bonus_month_of_year == 3
-    assert household.spending.living_monthly_gbp == 1200
-    assert household.spending.fixed_bills_monthly_gbp == 900
-    assert household.spending.discretionary_monthly_gbp == 300
+    assert household.spending.living_monthly_gbp == 1080.30
+    assert household.spending.fixed_bills_monthly_gbp == 533.87
+    assert household.spending.discretionary_monthly_gbp == pytest.approx(655.63)
     items = {item.id: item for item in household.spending.items}
     assert items["holiday"].monthly_gbp == float(lines["Holiday"]["Monthly (£)"])
     assert items["holiday"].end == 12
@@ -170,11 +170,11 @@ def test_synthetic_mortgage_snapshot_writes_a_loadable_household(tmp_path: Path)
     assert household.rent is None
     assert household.mortgage is not None
     assert example.household.mortgage is not None
-    assert household.mortgage.purchase_price_gbp == 400000
-    assert household.mortgage.current_balance_gbp == 320000
-    assert household.mortgage.initial_rate == 0.045
+    assert household.mortgage.purchase_price_gbp == 272566
+    assert household.mortgage.current_balance_gbp == 175655
+    assert household.mortgage.initial_rate == 0.0404
     assert household.mortgage.remaining_months == 300
-    assert household.mortgage.monthly_payment_gbp == 1778.66
+    assert household.mortgage.monthly_payment_gbp == 931.06
     assert loaded.shared_events == example.shared_events
     assert loaded.scenarios == example.scenarios
     assert loaded.simulation_months == example.simulation_months
@@ -236,7 +236,7 @@ def test_type_is_not_inferred_from_the_name(tmp_path: Path) -> None:
 
     loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
 
-    assert loaded.household.spending.fixed_bills_monthly_gbp == 900
+    assert loaded.household.spending.fixed_bills_monthly_gbp == 533.87
     assert [pot.id for pot in loaded.household.savings_pots] == ["savings_pot"]
 
 
@@ -544,8 +544,8 @@ def test_mortgage_snapshot_replaces_rent_on_the_base_household(tmp_path: Path) -
 
     assert loaded.household.rent is None
     assert loaded.household.mortgage is not None
-    assert loaded.household.mortgage.monthly_payment_gbp == 1778.66
-    assert loaded.household.mortgage.current_balance_gbp == 320000
+    assert loaded.household.mortgage.monthly_payment_gbp == 931.06
+    assert loaded.household.mortgage.current_balance_gbp == 175655
 
 
 def test_example_household_file_is_unchanged_by_a_merge(tmp_path: Path) -> None:

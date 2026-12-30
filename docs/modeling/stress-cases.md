@@ -191,9 +191,9 @@ the historical 0.50%.
 
 ### 2008-style house price
 
-The synthetic example starts with a home bought for £400,000.00. From September 2007 to March
+The synthetic example starts with a home bought for £272,566.00. From September 2007 to March
 2009 the UK average price fell from £175,052.00 to £142,278.00. The stressed home value at
-that point is £400,000.00 × 142,278.00 / 175,052.00 = £325,110.25, before the loan-to-value
+that point is £272,566.00 × 142,278.00 / 175,052.00 = £221,535.00, before the loan-to-value
 and equity accounting of the run. CPI rose from 81.90 to 85.80 over the same span, so the
 real fall is 22.42%.
 
@@ -223,7 +223,7 @@ rise in the home can still lower wealth in today's money.
 ### Bank of England house prices and Bank Rate
 
 The published house-price index falls from 100 at end-2024 to 72 at the trough. A home worth
-£400,000.00 at the start of the case is worth £400,000.00 × 72 / 100 = £288,000.00 at that
+£272,566.00 at the start of the case is worth £272,566.00 × 72 / 100 = £196,247.52 at that
 trough, before recovery later in the published path.
 
 Bank Rate rises from 4.85% to 8.00%, a rise of 3.15 points. A run that starts at 4.00% has a
@@ -238,7 +238,7 @@ exchange rate stays at the run's starting value.
 ### Job loss on the synthetic example
 
 The synthetic example has one current job, held by the partner, with a base salary of
-£55,000.00. Job loss removes that current job. From the first month the job pays no salary,
+£40,911.00. Job loss removes that current job. From the first month the job pays no salary,
 no bonus, and no pension contribution. No benefit replaces that pay. The primary member has
 no current job. Offer A is a New job in the scenario, so it still starts at month 0. A
 household whose only pay is a current job loses that pay for the rest of the run.

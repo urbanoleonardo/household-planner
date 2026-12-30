@@ -115,20 +115,20 @@ The rent stays £1,400.00, so over 12 months housing spending is £16,800.00.
 
 ### Mortgage month
 
-The synthetic example starts with a home bought for £400,000.00, a balance of £320,000.00, a
-rate of 4.50%, 300 months left, and a payment of £1,778.66. That payment is the repayment
+The synthetic example starts with a home bought for £272,566.00, a balance of £175,655.00, a
+rate of 4.04%, 300 months left, and a payment of £931.06. That payment is the repayment
 payment for this balance, rate, and term.
 
 In month 0, before any remortgage:
 
-- Interest is £320,000.00 × 4.50% / 12 = £1,200.00.
-- Principal is £1,778.66 − £1,200.00 = £578.66.
-- The balance after the month is £319,421.34.
-- Without a saved house-price fit, the home value is still £400,000.00, because the fixed
+- Interest is £175,655.00 × 4.04% / 12 = £591.37.
+- Principal is £931.06 − £591.37 = £339.69.
+- The balance after the month is £175,315.31.
+- Without a saved house-price fit, the home value is still £272,566.00, because the fixed
   valuation applies at the first remortgage.
-- Home equity is £400,000.00 − £319,421.34 = £80,578.66. Reported total wealth leaves that
+- Home equity is £272,566.00 − £175,315.31 = £97,250.69. Reported total wealth leaves that
   equity out.
-- Cash leaves by the full payment of £1,778.66.
+- Cash leaves by the full payment of £931.06.
 
 A mortgage start after this rule matches that path.
 
@@ -140,16 +140,17 @@ mortgage household with a different payment.
 
 ### New home check on a rent household
 
-The synthetic New home event allows a payment of £2,500.00 over 300 months. On a rent start,
+The synthetic New home event allows a payment of £1,013.00 over 300 months. On a rent start,
 equity and the current mortgage balance are zero.
 
-At a market mortgage rate of 4.80%, the loan that payment repays is £436,302.49. At 4.50%, the
-loan would be £449,775.80. The rent check uses the market rate, so it uses £436,302.49 when
+At a market mortgage rate of 4.80%, the loan that payment repays is £176,789.77. At 4.50%, the
+loan would be £182,249.16. The rent check uses the market rate, so it uses £176,789.77 when
 that rate is 4.80%.
 
-The check does not add the synthetic example's starting equity of £80,000.00. A check that
+The check does not add the synthetic example's starting equity of £96,911.00. A check that
 treated the rent household as still owning that home would count equity the household does not
-have.
+have. Opening equity is £272,566.00 − £175,655.00 = £96,911.00. The £97,250.69 figure is
+month-0 equity after the first payment.
 
 The rest of the budget keeps today's method: the median loan and the median usable savings,
 moving fees, and property transaction tax. A mortgage household keeps its current loan rate
@@ -190,11 +191,11 @@ example config becomes a rent household.
 ## Reproducing
 
 The mortgage month follows from the synthetic example's balance, rate, and payment, with the
-monthly interest share of the annual rate. The repayment payment of £1,778.66 matches that
+monthly interest share of the annual rate. The repayment payment of £931.06 matches that
 balance, rate, and 300-month term. No historical data is used.
 
-The loan for a £2,500.00 payment over 300 months is the usual repayment loan formula at the
-stated annual rate. At 4.80% it is £436,302.49. At 4.50% it is £449,775.80.
+The loan for a £1,013.00 payment over 300 months is the usual repayment loan formula at the
+stated annual rate. At 4.80% it is £176,789.77. At 4.50% it is £182,249.16.
 
 This note does not change the engine. After the rule is built, a mortgage run of
 `configs/example_household.yaml` and `configs/example_market.yaml` with 50,000 paths, 120

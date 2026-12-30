@@ -61,7 +61,7 @@ def test_people_show_current_jobs_and_empty_state() -> None:
         await user.should_see("No current job. A New job event can start one.")
         await user.should_see(marker="add-job:primary")
         await user.should_see(marker="edit-job:partner")
-        await user.should_see("£55,000 a year")
+        await user.should_see("£40,911 a year")
         user.find(marker="add-job:primary").click()
         await user.should_see("Primary earner's current job")
         job = _member(state, "primary").current_job
@@ -375,7 +375,7 @@ def test_template_job_copies_an_existing_job() -> None:
     """Check that a new current job starts from an existing job."""
     job = template_job(CONFIG.household.household, "primary")
     assert job.config.member == "primary"
-    assert job.config.base_salary_gbp == 55000.0
+    assert job.config.base_salary_gbp == 40911.0
     assert job.end is None
     assert job.config.sign_on_bonus_gbp is None
 

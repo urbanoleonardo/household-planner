@@ -28,7 +28,7 @@ def _stressed() -> ResolvedScenario:
     """Return the example scenario with living costs high enough to exhaust savings."""
     household = SCENARIO.household
     spending = dataclasses.replace(
-        household.spending, living_monthly_gbp=3_500.0, living_floor_monthly_gbp=3_000.0
+        household.spending, living_monthly_gbp=2_400.0, living_floor_monthly_gbp=1_900.0
     )
     return dataclasses.replace(
         SCENARIO, household=dataclasses.replace(household, spending=spending)

@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -218,7 +219,7 @@ def test_snapshot_matches_the_synthetic_household() -> None:
     )
     assert everyday == spending["living_monthly_gbp"]
     assert bills == spending["fixed_bills_monthly_gbp"]
-    assert can_cut == spending["discretionary_monthly_gbp"]
+    assert can_cut == pytest.approx(spending["discretionary_monthly_gbp"])
 
     assert float(more[("Lowest living costs", "")]) == spending["living_floor_monthly_gbp"]
     assert (
@@ -258,7 +259,7 @@ def test_plan_lines_that_stay_off_the_starting_setup_are_still_exported() -> Non
         for row in _table("budget_lines.csv")
         if row["Type"] in SPENT_TYPES
     )
-    assert spent == 4658.66
+    assert spent == pytest.approx(3631.22)
 
 
 def test_snapshot_uses_the_synthetic_household_names() -> None:
@@ -286,7 +287,7 @@ def test_layout_keeps_the_household_fill_rules() -> None:
     assert "They are not the balances on Today" in text
     assert "Emergency cash and Invested savings are what the household holds now" in text
     assert "Cost divided by 12" in text
-    assert "Gifts | Set-aside | formula, 80 | 960 |" in layout
+    assert "Gifts | Set-aside | formula, 21.23 | 254.76 |" in layout
     assert "A Goal can be filled with a typed Monthly alone" in text
     assert "Each pension is typed once" in text
     assert "Id is left blank unless it is already filled, or derived from the display name" in text

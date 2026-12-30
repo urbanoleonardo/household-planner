@@ -171,15 +171,15 @@ rise against the pound, which cushions unhedged equity in pounds. The mortgage s
 widen when Bank Rate falls, which narrows the mortgage rate range. The linked bond yield gives
 bond returns close to those of the unlinked yield.
 
-On the first synthetic example scenario with the saved fits, 20,000 paths, 120 months, and seed
-2026:
+On the first synthetic example scenario with the synthetic fit set, 20,000 paths, 120 months,
+and seed 2026, a run now needs that complete set, including `driver_correlations`:
 
-| Output | Without correlations | With correlations |
-| --- | --- | --- |
-| Year-10 wealth, p10 / p50 / p90 | £637k / £976k / £1,535k | £681k / £981k / £1,402k |
-| 10-year ISA return a year | 0.59% / 8.20% / 16.46% | 2.62% / 8.28% / 14.29% |
-| 10-year bond return a year | 4.10% / 5.30% / 6.50% | 4.12% / 5.33% / 6.54% |
-| 75% LTV mortgage rate in year 10 | 1.23% / 4.18% / 7.63% | 1.65% / 4.15% / 7.11% |
+| Output | With correlations |
+| --- | --- |
+| Year-10 wealth, p10 / p50 / p90 | £471,814 / £682,412 / £961,330 |
+| 10-year ISA return a year | 1.75% / 7.66% / 13.84% |
+| 10-year bond return a year | 3.21% / 4.38% / 5.54% |
+| 75% LTV mortgage rate in year 10 | 2.14% / 4.53% / 7.05% |
 
 Since 1997, the yearly volatility of developed-market equity was 18.06% in dollars and 14.17% in
 pounds. Treating the two shocks as independent would imply 19.96%.

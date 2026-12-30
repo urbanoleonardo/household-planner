@@ -104,7 +104,7 @@ def test_rates_are_entered_as_percentages() -> None:
 
     def check(user: Any, form: Any) -> None:
         widget = _widget(user, "initial_rate")
-        assert widget.value == "4.50"
+        assert widget.value == "4.04"
         widget.set_value("5.126")
         assert form.value.initial_rate == 0.0513
         assert changes[-1] is form.value

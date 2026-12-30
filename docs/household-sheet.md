@@ -2,11 +2,11 @@
 
 This page describes a private workbook a household can fill by hand, then export as a
 snapshot of today. Today, Income, the mortgage, pensions, balances, named spending, the
-savings pot, the estate charge, and More use the invented values from
-[`configs/example_household.yaml`](../configs/example_household.yaml). Budget take-home pay
-and the monthly saving plan are invented example figures for the sheet. Everyday costs, Bill
-lines, and Can cut lines add up to that household's living costs, fixed bills, and
-discretionary spending. The filled sheet, the CSV export, and any converted household file
+savings pot, the estate charge, and More use the values from
+[`configs/example_household.yaml`](../configs/example_household.yaml), which follow
+published UK averages. Budget take-home pay and the monthly saving plan are invented
+example figures for the sheet. Everyday costs, Bill lines, and Can cut lines add up to
+that household's living costs, fixed bills, and discretionary spending. The filled sheet, the CSV export, and any converted household file
 stay outside this repository.
 
 The sheet is a monthly plan and, when the household wants one, the current starting setup.
@@ -132,19 +132,19 @@ usual type: the household chooses Rent or Mortgage payment.
 ### Bills
 
 Shared lines use one household amount. Personal lines use one pair of amount columns per
-adult. In this example, Everyday costs add to living costs of 1200, Bill lines add to fixed
-bills of 900, and Can cut lines add to discretionary spending of 300.
+adult. In this example, Everyday costs add to living costs of 1080.30, Bill lines add to
+fixed bills of 533.87, and Can cut lines add to discretionary spending of 655.63.
 
 | Name | Type | Monthly (£) | Yearly (£) | Note |
 | --- | --- | ---: | ---: | --- |
-| Council tax | Bill | 180 | | |
-| Home insurance | Bill | formula, 20 | 240 | |
-| Broadband | Bill | 40 | | |
-| Other household bills | Bill | 625 | | |
+| Council tax | Bill | 139.97 | | |
+| Home insurance | Bill | formula, 16.47 | 197.64 | |
+| Broadband | Bill | 48.54 | | |
+| Other household bills | Bill | 280.36 | | |
 
 | Name | Type | Primary earner Monthly (£) | Partner Monthly (£) | Primary earner Yearly (£) | Partner Yearly (£) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Phone | Bill | 20 | 15 | | |
+| Phone | Bill | 24.27 | 24.26 | | |
 
 The estate charge is listed only if the household pays it. The household is not asked
 whether a run turns the charge on.
@@ -157,13 +157,13 @@ whether a run turns the charge on.
 
 | Name | Type | Monthly (£) | Unit cost (£) | People | Times per week | Weeks |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Groceries | Everyday costs | 1104 | | | | |
-| Local travel | Everyday costs | formula, 96 | 3 | 2 | 4 | 4 |
-| Meals out | Can cut | 240 | | | | |
+| Groceries | Everyday costs | 319.37 | | | | |
+| Local travel | Everyday costs | 760.93 | | | | |
+| Meals out | Can cut | 213.20 | | | | |
 
 | Name | Type | Primary earner Monthly (£) | Partner Monthly (£) |
 | --- | --- | ---: | ---: |
-| Gym | Can cut | 30 | 30 |
+| Gym | Can cut | 221.22 | 221.21 |
 
 ### Housing
 
@@ -173,7 +173,7 @@ available only with Mortgage payment.
 
 | Name | Type | Monthly (£) |
 | --- | --- | ---: |
-| Mortgage payment | Mortgage payment | 1778.66 |
+| Mortgage payment | Mortgage payment | 931.06 |
 
 A renting household uses the same columns, with type Rent and the name they use for the
 rent. When the type is Rent, Today does not ask for purchase price, mortgage balance, rate,
@@ -193,11 +193,11 @@ Set-aside, or Goal. A bank or app name never selects the type.
 
 | Name | Type | Monthly (£) | Cost (£) | Target (£) | Due month | Months left |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| Gifts | Set-aside | formula, 80 | 960 | | | |
-| Holiday | Goal | formula, 150 | | 1800 | January 2031 | formula, 12 |
-| New laptop | Goal | 100 | | | | |
+| Gifts | Set-aside | formula, 21.23 | 254.76 | | | |
+| Holiday | Goal | formula, 252.63 | | 3031.56 | January 2031 | formula, 12 |
+| New laptop | Goal | 6.50 | | | | |
 
-Gifts shows Cost filled and Monthly left to the sheet: 960 divided by 12 is 80. Holiday
+Gifts shows Cost filled and Monthly left to the sheet: 254.76 divided by 12 is 21.23. Holiday
 uses the as-of month of January 2030, so Months left is 12. New laptop is a Goal filled
 with a typed Monthly alone. Target and Due month stay blank. A typed Monthly would win on
 Holiday if the household filled it.
@@ -227,8 +227,8 @@ mortgage overpayment = left unallocated**
 Spent and committed lines are Everyday costs, Bill, Can cut, Rent, Mortgage payment, Estate
 charge, Set-aside, and Goal.
 
-In this example, take-home pay is 6000, spent and committed lines are 4658.66, kept money
-and the saving plan are 1000, and 341.34 is left unallocated. If planned uses are above
+In this example, take-home pay is 6000, spent and committed lines are 3631.22, kept money
+and the saving plan are 1000, and 1368.78 is left unallocated. If planned uses are above
 take-home pay, the summary says the plan is over. Unallocated is not shown as a negative
 leftover. The summary is the household's own check.
 
@@ -242,13 +242,13 @@ month is a calendar month. The mortgage rate is typed as a percent.
 | --- | --- |
 | Country | United Kingdom |
 | As of | January 2030 |
-| Emergency cash (£) | 8000 |
-| Invested savings (£) | 5000 |
-| Pension, Primary earner (£) | 40000 |
-| Pension, Partner (£) | 20000 |
-| Purchase price (£) | 400000 |
-| Outstanding balance (£) | 320000 |
-| Interest rate (%) | 4.50 |
+| Emergency cash (£) | 10400 |
+| Invested savings (£) | 0 |
+| Pension, Primary earner (£) | 19700 |
+| Pension, Partner (£) | 19700 |
+| Purchase price (£) | 272566 |
+| Outstanding balance (£) | 175655 |
+| Interest rate (%) | 4.04 |
 | Remaining term (months) | 300 |
 | Monthly payment (£) | formula, from the Mortgage payment line on Budget |
 
@@ -276,7 +276,7 @@ are different figures. Workplace pension taken from pay before take-home stays o
 
 | Person | Yearly salary before tax (£) | Pension from pay (%) | Employer pension (%) | Bonus (%) | Bonus amount (£) | Bonus paid in | Monthly salary before tax (£) |
 | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| Partner | 55000 | 3.00 | 5.00 | 8.00 | | April | formula, 4583.33 |
+| Partner | 40911 | 3.00 | 5.00 | 8.00 | | April | formula, 3409.25 |
 
 Bonus is a percent or an amount, in separate cells. The month the bonus is paid is its own
 cell. The monthly salary column is yearly salary divided by 12. Primary earner has a pension
@@ -338,8 +338,8 @@ Household settings:
 | Yearly chance of an unexpected cost | % | 10.00 |
 | Smallest one-off cost | £ | 1000 |
 | Largest one-off cost | £ | 3000 |
-| Emergency fund target | £ | 20000 |
-| Later target | £ | 25000 |
+| Emergency fund target | £ | 10400 |
+| Later target | £ | 10400 |
 | Later target from | Calendar month | January 2035 |
 | Warn when cash falls below | £ | 3000 |
 
@@ -362,7 +362,7 @@ person. Partner's current job:
 
 | Field | Unit | Example |
 | --- | --- | --- |
-| Salary growth | % per year | 2.50 |
+| Salary growth | % per year | 4.50 |
 | Salary growth variation | % per year | 1.50 |
 | Largest bonus | % of salary | 18.00 |
 | Bonus variation | % of salary | 2.00 |

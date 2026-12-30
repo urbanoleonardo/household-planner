@@ -238,7 +238,7 @@ def test_reset_all_clears_unreadable_entries() -> None:
         user.find(marker="reset-all").click()
         await user.should_not_see("Fix 1 problem before running:")
         cash = next(iter(user.find(marker="starting_balances.cash_gbp").elements))
-        assert cash.value == "8000"
+        assert cash.value == "10400"
 
     _visit(visit)
 

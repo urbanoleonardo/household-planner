@@ -129,13 +129,11 @@ The share of futures marked with cash stress falls where cash dropped below the 
 while savings pots or the ISA still held money. It stays marked where those allowed savings
 are also gone.
 
-On the synthetic example, the share of futures marked with cash stress falls from 0.02% to
-0.00% on the two income-cap scenarios, because those futures still held savings pots or the
-ISA. Offer B without the income cap draws no savings pot and no ISA, and no path on that
-scenario hits cash zero. Its median wealth still falls from £755,178 to £755,161, because a
-savings pot is filled only from surplus and cash no longer funds that saving. Unrounded
-median wealth moves from 755178.28 to 755161.23. Every other recorded golden field stays
-unchanged.
+On the synthetic example, with the synthetic fit set, 50,000 paths, 120 months, seed 2026, and
+the estate charge off, the share of futures marked with cash stress is 0.17% for Offer A with
+income cap, 0.11% for Offer A without income cap, 0.16% for Offer B with income cap, and 0.14%
+for Offer B without income cap. Those shares are `low_cash_pct` in `tests/golden_baseline.json`.
+Median ending wealth is £680,320, £655,848, £691,179, and £670,501 on those four scenarios.
 
 ## Limits
 

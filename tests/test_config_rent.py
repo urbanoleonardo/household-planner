@@ -49,8 +49,8 @@ def test_example_stays_a_mortgage_household() -> None:
 
     assert household.rent is None
     assert household.mortgage is not None
-    assert household.mortgage.purchase_price_gbp == 400_000.0
-    assert household.mortgage.monthly_payment_gbp == 1778.66
+    assert household.mortgage.purchase_price_gbp == 272_566.0
+    assert household.mortgage.monthly_payment_gbp == 931.06
 
 
 def test_rent_household_loads_without_mortgage_fields(tmp_path: Path) -> None:
@@ -155,4 +155,4 @@ def test_earlier_mortgage_file_still_converts_as_a_mortgage() -> None:
 
     assert loaded.household.rent is None
     assert loaded.household.mortgage is not None
-    assert loaded.household.mortgage.purchase_price_gbp == 400_000.0
+    assert loaded.household.mortgage.purchase_price_gbp == 272_566.0

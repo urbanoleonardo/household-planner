@@ -57,14 +57,14 @@ already holds.
 ## Worked examples
 
 Figures are invented except where they follow the synthetic example in
-`configs/example_household.yaml`. That example starts with a balance of £320,000.00, a
-rate of 4.50%, 300 months left, and a payment of £1,778.66.
+`configs/example_household.yaml`. That example starts with a balance of £175,655.00, a
+rate of 4.04%, 300 months left, and a payment of £931.06.
 
 ### Ordinary month
 
-A loan with a balance of £320,000.00, a rate of 4.50%, and a payment of £1,778.66 charges
-£1,778.66. Interest is £1,200.00. Principal is £578.66. The balance after the month is
-£319,421.34.
+A loan with a balance of £175,655.00, a rate of 4.04%, and a payment of £931.06 charges
+£931.06. Interest is £591.37. Principal is £339.69. The balance after the month is
+£175,315.31.
 
 ### Shortfall month
 
