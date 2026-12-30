@@ -135,6 +135,10 @@ def test_edits_mark_results_stale_and_feed_the_next_run(config: ConfigSet) -> No
     async def check(user: User, shell: Shell) -> None:
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         assert not state.stale
 
         _enter(user, "starting_balances.cash_gbp", "50000")

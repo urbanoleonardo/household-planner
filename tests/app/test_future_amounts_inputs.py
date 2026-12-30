@@ -203,6 +203,10 @@ def test_amount_basis_edit_marks_results_out_of_date_and_saves(tmp_path: Path) -
     async def check(user: User, state: AppState) -> None:
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         user.find(marker="event:primary_job").click()
         _set(user, "config.amount_basis", "today")
         user.find(marker="close-editor").click()

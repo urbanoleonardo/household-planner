@@ -97,7 +97,12 @@ def test_runs_return_monthly_metrics(runs: tuple[ScenarioResult, ...]) -> None:
 
 def test_section_follows_the_wealth_chart() -> None:
     """Check that Month by month sits between the wealth chart and the table."""
-    assert results.SECTIONS[:3] == [charts.render_wealth, monthly.render, table.render]
+    assert results.SECTIONS[:4] == [
+        charts.render_wealth,
+        charts.render_stress_cases,
+        monthly.render,
+        table.render,
+    ]
 
 
 def _names(config: ConfigSet) -> dict[str, str]:

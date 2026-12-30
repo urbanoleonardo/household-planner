@@ -20,7 +20,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nicegui import ui
 
-from app.adapter import ScenarioResult
+from app.adapter import ScenarioResult, StressOutcome
 from app.fits import LoadedFits
 from app.outputs import (
     ASSUMPTIONS_TOPIC,
@@ -28,6 +28,12 @@ from app.outputs import (
     DRIVERS_NOTE,
     PESSIMISTIC_NOTE,
     START_MONTH_NOTE,
+    STRESS_BADGE,
+    STRESS_CASES,
+    STRESS_FAILED,
+    STRESS_PENDING,
+    STRESS_TITLE,
+    STRESS_TOPIC,
     TODAYS_MONEY_NOTE,
     Output,
     assumption_lead,
@@ -35,6 +41,10 @@ from app.outputs import (
     is_budget,
     is_price,
     month_label,
+    stress_about,
+    stress_label,
+    stress_money,
+    stress_note,
 )
 from app.results import compare
 from app.style import box, button, dot, text
@@ -121,6 +131,42 @@ CSS = """
 }
 @media (max-width: 860px) {
   .hp-trust { grid-template-columns: minmax(0, 1fr); }
+}
+.hp-stress { min-width: 0; background: #f7f1e8; border-color: #e2d3bf; }
+.hp-stress h3 { overflow-wrap: anywhere; }
+.hp-stress-badge {
+  display: inline-flex; align-items: center; width: fit-content; font-size: 11px;
+  font-weight: 650; padding: 2px 8px; border-radius: 99px; background: #efe2d0; color: #5c4a32;
+}
+.hp-stress-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0;
+}
+.hp-stress-card {
+  background: var(--surface); border: 1px solid #e2d3bf; border-radius: 9px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+}
+.hp-stress-card.hp-stress-error { border-color: #e3b4b0; background: #fdecea; }
+.hp-stress-card h3, .hp-stress-card p { overflow-wrap: anywhere; }
+.hp-case-rows { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hp-case-row {
+  display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-width: 0;
+}
+.hp-case-row > span:first-child {
+  display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere;
+}
+.hp-case-row > span:last-child {
+  font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.hp-stress .hp-btn { align-self: flex-start; }
+@container (max-width: 860px) {
+  .hp-stress-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .hp-stress-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 400px) {
+  .hp-case-row { flex-wrap: wrap; }
+  .hp-case-row > span:last-child { white-space: normal; }
 }
 """
 
@@ -807,6 +853,61 @@ def render_assumptions(shell: Shell) -> None:
                         )
                         link.mark(f"assumptions:{driver_id}")
                         link.props(f'aria-label="How {label.lower()} is modeled"')
+
+
+def _stress_outcome(state: AppState, case: str, scenario: str) -> StressOutcome | None:
+    """Return the stored outcome for one case and scenario, if the run has it."""
+    return next(
+        (item for item in state.stress if item.case == case and item.scenario == scenario),
+        None,
+    )
+
+
+def render_stress_cases(shell: Shell, names: tuple[str, ...] | None = None) -> None:
+    """Draw the four named stress cases beside the wealth range."""
+    state = shell.state
+    rows = [row for row in series_of(state) if names is None or row.name in names]
+    if not rows:
+        return
+    ui.html(CSS, sanitize=False, tag="style")
+    with box("hp-card hp-stress").mark("stress-cases"):
+        text(STRESS_TOPIC, "hp-topic")
+        text(STRESS_BADGE, "hp-stress-badge", "span")
+        text(STRESS_TITLE, tag="h3")
+        text(stress_note(_end(rows)), "hp-muted")
+        with box("hp-stress-grid"):
+            for case, _label, _about in STRESS_CASES:
+                _stress_card(shell, case, rows)
+
+
+def _stress_card(shell: Shell, case: str, rows: Sequence[Series]) -> None:
+    """Draw one named stress case for the scenarios on screen."""
+    outcomes = [_stress_outcome(shell.state, case, row.name) for row in rows]
+    error = next((item.error for item in outcomes if item is not None and item.error), None)
+    classes = "hp-stress-card hp-stress-error" if error else "hp-stress-card"
+    with box(classes).mark(f"stress:{case}"):
+        text(stress_label(case), tag="h3")
+        text(stress_about(case), "hp-muted")
+        with box("hp-case-rows"):
+            for row, outcome in zip(rows, outcomes, strict=True):
+                with box("hp-case-row"):
+                    with box(tag="span"):
+                        dot(row.color)
+                        text(row.name, tag="span")
+                    if outcome is None:
+                        pending = STRESS_PENDING if shell.state.running else "Not run yet."
+                        text(pending, tag="span")
+                    elif outcome.end_wealth_p50 is None:
+                        text("Did not finish", tag="span")
+                    else:
+                        text(stress_money(outcome.end_wealth_p50), tag="span")
+        if error:
+            text(error)
+            text(STRESS_FAILED, "hp-muted")
+            retry = button("Try stress cases again", shell.runner.retry_stress)
+            retry.mark("stress-retry")
+            if shell.state.running:
+                retry.props("disabled")
 
 
 def render_wealth(shell: Shell) -> None:

@@ -203,6 +203,10 @@ def test_item_edits_reset_stale_and_saved_sets(tmp_path: Any) -> None:
     async def visit(user: User, _: AppState) -> None:
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         _set(user, "spending.items.0.monthly_gbp", "175")
         await user.should_see("Results are out of date.")
         assert _household(state).spending.items[0].monthly_gbp == 175.0

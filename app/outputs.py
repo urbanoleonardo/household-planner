@@ -123,6 +123,79 @@ def assumption_line(versions: tuple[str, ...]) -> str:
     return f"{assumption_lead(versions)} {TODAYS_MONEY_NOTE} {PESSIMISTIC_NOTE} {DRIVERS_NOTE}"
 
 
+STRESS_TOPIC = "Stress cases"
+"""The heading of the named cases shown beside the wealth range."""
+
+STRESS_BADGE = "Not the Monte Carlo range"
+"""The label that keeps a stress case separate from Pessimistic."""
+
+STRESS_TITLE = "Four named cases beside the range"
+"""The takeaway title of the stress-case section."""
+
+STRESS_FAILED = (
+    "This stress case did not finish. The wealth range above is unchanged. "
+    "Fix the problem named above, then run again."
+)
+"""What to do when a named stress case cannot quote a figure."""
+
+STRESS_PENDING = "Waiting for this stress case."
+"""Shown while a named case is still running."""
+
+STRESS_CASES: tuple[tuple[str, str, str], ...] = (
+    (
+        "2008-style crash",
+        "2008-style crash",
+        "One named path: investments and house prices fall sharply, then recover slowly.",
+    ),
+    (
+        "2022-style inflation",
+        "2022-style inflation",
+        "One named path: a burst of high inflation with weaker real returns.",
+    ),
+    (
+        "job loss",
+        "Job loss",
+        "A household change: the current jobs end. A later return to work is a separate scenario.",
+    ),
+    (
+        "Bank of England stress path",
+        "Bank of England stress path",
+        "One named path: a published stress path for rates, inflation, and house prices.",
+    ),
+)
+"""Each named stress case, its display name, and the sentence that says what the case is."""
+
+
+def stress_note(end: str) -> str:
+    """Say that each stress figure is typical ending wealth in today's money."""
+    return (
+        f"Each figure is typical ending total wealth in {end}, in today's money. "
+        "These cases are not the 10th percentile, and they do not redraw the Monte Carlo range."
+    )
+
+
+def stress_money(value: int) -> str:
+    """Format ending typical wealth as whole pounds."""
+    sign = "-" if value < 0 else ""
+    return f"{sign}£{abs(value):,.0f}"
+
+
+def stress_label(case: str) -> str:
+    """Return the display name of a named stress case."""
+    for name, label, _about in STRESS_CASES:
+        if name == case:
+            return label
+    return case
+
+
+def stress_about(case: str) -> str:
+    """Return the sentence that says what a named stress case is."""
+    for name, _label, about in STRESS_CASES:
+        if name == case:
+            return about
+    return case
+
+
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
     {
         Group.TYPICAL: (

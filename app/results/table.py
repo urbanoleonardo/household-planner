@@ -13,6 +13,9 @@ from app.adapter import ScenarioResult
 from app.outputs import (
     AFTER_END,
     GROUP_NOTES,
+    STRESS_CASES,
+    STRESS_PENDING,
+    STRESS_TOPIC,
     Basis,
     Group,
     Output,
@@ -22,6 +25,8 @@ from app.outputs import (
     is_budget,
     is_home_check,
     is_price,
+    stress_label,
+    stress_money,
 )
 from app.results import compare
 from app.results.charts import run_fit_versions
@@ -124,6 +129,15 @@ CSS = """
     flex: 1; min-width: 0; overflow-wrap: anywhere;
   }
   .hp-assumption-line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .hp-card-stress { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .hp-card-stress .hp-case-row {
+    display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+    min-width: 0; font-size: 13px;
+  }
+  .hp-card-stress .hp-case-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .hp-card-stress .hp-case-row > span:last-child {
+    font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
   .hp-measures { display: flex; flex-direction: column; gap: 4px; }
   .hp-measures h4 {
     margin: 6px 0 0; font-size: 11px; font-weight: 650; line-height: 1.3; color: var(--muted);
@@ -150,6 +164,8 @@ CSS = """
   .hp-measures dd { text-align: left; white-space: normal; }
   .hp-measures .hp-share { margin-left: 0; max-width: none; }
   .hp-measures .hp-delta { display: inline; margin-left: 6px; }
+  .hp-card-stress .hp-case-row { flex-wrap: wrap; }
+  .hp-card-stress .hp-case-row > span:last-child { white-space: normal; }
 }
 """
 
@@ -359,6 +375,30 @@ def _measures(
                         text(f"vs {base_output.check_date}", "hp-delta")
 
 
+def _card_stress(shell: Shell, run: ScenarioResult) -> None:
+    """Repeat the named stress-case figures on a phone card."""
+    with box("hp-card-stress").mark(f"card-stress:{run.name}"):
+        text(STRESS_TOPIC, "hp-topic")
+        for case, _label, _about in STRESS_CASES:
+            outcome = next(
+                (
+                    item
+                    for item in shell.state.stress
+                    if item.case == case and item.scenario == run.name
+                ),
+                None,
+            )
+            with box("hp-case-row"):
+                text(stress_label(case), tag="span")
+                if outcome is None:
+                    pending = STRESS_PENDING if shell.state.running else "Not run yet."
+                    text(pending, tag="span")
+                elif outcome.end_wealth_p50 is None:
+                    text("Did not finish", tag="span")
+                else:
+                    text(stress_money(outcome.end_wealth_p50), tag="span")
+
+
 def _card(
     shell: Shell, run: ScenarioResult, base: ScenarioResult, expanded: set[str], notes: bool
 ) -> None:
@@ -373,6 +413,7 @@ def _card(
         text(assumption_line(run_fit_versions(shell)), "hp-assumption-line").mark(
             f"card-assumptions:{run.name}"
         )
+        _card_stress(shell, run)
         measures = box("hp-measures")
 
         def toggle() -> None:
