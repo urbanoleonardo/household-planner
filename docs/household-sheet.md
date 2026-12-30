@@ -133,7 +133,7 @@ usual type: the household chooses Rent or Mortgage payment.
 
 Shared lines use one household amount. Personal lines use one pair of amount columns per
 adult. In this example, Everyday costs add to living costs of 1080.30, Bill lines add to
-fixed bills of 533.87, and Can cut lines add to discretionary spending of 673.83.
+fixed bills of 533.87, and Can cut lines add to discretionary spending of 655.63.
 
 | Name | Type | Monthly (£) | Yearly (£) | Note |
 | --- | --- | ---: | ---: | --- |
@@ -163,7 +163,7 @@ whether a run turns the charge on.
 
 | Name | Type | Primary earner Monthly (£) | Partner Monthly (£) |
 | --- | --- | ---: | ---: |
-| Gym | Can cut | 230.32 | 230.31 |
+| Gym | Can cut | 221.22 | 221.21 |
 
 ### Housing
 
@@ -227,8 +227,8 @@ mortgage overpayment = left unallocated**
 Spent and committed lines are Everyday costs, Bill, Can cut, Rent, Mortgage payment, Estate
 charge, Set-aside, and Goal.
 
-In this example, take-home pay is 6000, spent and committed lines are 3649.42, kept money
-and the saving plan are 1000, and 1350.58 is left unallocated. If planned uses are above
+In this example, take-home pay is 6000, spent and committed lines are 3631.22, kept money
+and the saving plan are 1000, and 1368.78 is left unallocated. If planned uses are above
 take-home pay, the summary says the plan is over. Unallocated is not shown as a negative
 leftover. The summary is the household's own check.
 

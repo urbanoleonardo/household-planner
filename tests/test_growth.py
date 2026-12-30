@@ -179,7 +179,7 @@ def test_household_spending_uses_growth_settings() -> None:
 
     np.testing.assert_allclose(spending.living(inflation), 1_080.30 * 1.03)
     np.testing.assert_allclose(spending.fixed_bills(inflation), 533.87 * 1.04)
-    np.testing.assert_allclose(spending.discretionary(inflation), 673.83 * 1.02)
+    np.testing.assert_allclose(spending.discretionary(inflation), 655.63 * 1.02)
     np.testing.assert_allclose(spending.shock(inflation), 0.1 / 12.0 * 2_000.0 * 1.03)
 
 

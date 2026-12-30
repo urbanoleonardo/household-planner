@@ -155,7 +155,7 @@ def test_synthetic_mortgage_snapshot_writes_a_loadable_household(tmp_path: Path)
     assert job.config.bonus_month_of_year == 3
     assert household.spending.living_monthly_gbp == 1080.30
     assert household.spending.fixed_bills_monthly_gbp == 533.87
-    assert household.spending.discretionary_monthly_gbp == pytest.approx(673.83)
+    assert household.spending.discretionary_monthly_gbp == pytest.approx(655.63)
     items = {item.id: item for item in household.spending.items}
     assert items["holiday"].monthly_gbp == float(lines["Holiday"]["Monthly (£)"])
     assert items["holiday"].end == 12

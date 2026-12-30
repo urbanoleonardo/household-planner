@@ -259,7 +259,7 @@ def test_plan_lines_that_stay_off_the_starting_setup_are_still_exported() -> Non
         for row in _table("budget_lines.csv")
         if row["Type"] in SPENT_TYPES
     )
-    assert spent == pytest.approx(3649.42)
+    assert spent == pytest.approx(3631.22)
 
 
 def test_snapshot_uses_the_synthetic_household_names() -> None:

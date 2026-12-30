@@ -118,7 +118,7 @@ spending:
   # Fixed bills, which rise with CPI times fixed_bills_cpi_multiplier in the market file.
   fixed_bills_monthly_gbp: 533.87
   # Discretionary spending, which rises with CPI.
-  discretionary_monthly_gbp: 673.83
+  discretionary_monthly_gbp: 655.63
   # Occasional one-off costs: expected number per year, and the smallest and largest size.
   shock_annual_probability: 0.1
   shock_min_gbp: 1000.0
