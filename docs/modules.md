@@ -126,6 +126,18 @@ repository.
   household file.
 - **Outputs:** a household YAML file that the current loader can read.
 
+### `src/household_planner/uk_averages.py`
+
+Computes synthetic household figures from published UK averages and prints each figure
+with its source, date, and calculation. The command
+`python -m household_planner.uk_averages DATA_FOLDER` downloads published files into a
+folder outside the repository and reads the stored UK House Price Index. See
+[UK averages](uk-averages.md).
+
+- **Inputs:** a download folder outside the repository, published source files, and
+  `data/house_prices/uk_hpi.csv`.
+- **Outputs:** the printed household figures. It does not write configs.
+
 ## Simulation core
 
 ### `src/household_planner/engine.py`
