@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigError, load_market_priors
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    ConfigError,
+    RentConfig,
+    load_market_priors,
+)
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import current_jobs, load_scenarios
 from household_planner.stress_cases import (
@@ -267,6 +273,32 @@ def test_each_case_returns_finite_typical_wealth() -> None:
         assert item.scenario == SCENARIO.name
     assert results[2].end_wealth_p50 < before.end_wealth_p50
     assert results[0].end_wealth_p50 != before.end_wealth_p10
+
+
+def test_rent_household_runs_when_new_home_checks_follow_the_horizon() -> None:
+    """A rent household still runs a historical case when a New home check is past the horizon."""
+    rent = replace(
+        SCENARIO,
+        household=replace(SCENARIO.household, mortgage=None, rent=RentConfig(1_400.0)),
+    )
+    months = 60
+    ordinary = _ordinary(months)
+    for case, builder in (
+        (CRASH, historical_paths),
+        (INFLATION, historical_paths),
+    ):
+        paths = builder(case, _series(), market_starts(FITS), months, PATHS, ordinary)
+        result = run_stress_case(
+            case,
+            rent,
+            PRIORS,
+            FITS,
+            n_paths=PATHS,
+            months=months,
+            seed=SEED,
+            supplied_paths=paths,
+        )
+        assert np.isfinite(result.end_wealth_p50)
 
 
 def test_market_case_without_sources_stops() -> None:
