@@ -82,6 +82,9 @@ class MonthTrace:
             `mortgage` outflow from cash.
         dropped: Signed change a floor or cap made to each balance. A floor that absorbs a
             shortfall is positive, and a cap that removes an excess is negative.
+        purchase_cash: Signed cash change from a home purchase. Sale proceeds raise cash.
+            The deposit, fees, tax, and any sale shortfall lower it.
+        purchase_loan: Signed change in the mortgage balance when a purchase replaces the loan.
     """
 
     month: int
@@ -95,6 +98,8 @@ class MonthTrace:
     returns: Amounts
     repayments: Amounts
     dropped: Amounts
+    purchase_cash: np.ndarray
+    purchase_loan: np.ndarray
 
     def expected_closing(self) -> dict[str, np.ndarray]:
         """Return each closing balance as rebuilt from its opening and the month's flows."""
@@ -114,6 +119,8 @@ class MonthTrace:
                 expected[name] += amount
         for name, amount in self.repayments.items():
             expected[name] -= amount
+        expected[CASH] += self.purchase_cash
+        expected[MORTGAGE] += self.purchase_loan
         return expected
 
 
@@ -180,6 +187,7 @@ class Tracer:
         self._funded_saving: dict[str, Amount] = {}
         self._repayment = self._paths(0.0)
         self._purchase_cash = self._paths(0.0)
+        self._purchase_loan = self._paths(0.0)
         self._before_purchase = None
 
     def home_grown(self) -> None:
@@ -204,7 +212,7 @@ class Tracer:
                 self._transfer(key, CASH, taken)
                 drawn = drawn + taken
         self._purchase_cash = after[CASH] - before[CASH] - drawn
-        self._dropped[MORTGAGE] += after[MORTGAGE] - before[MORTGAGE]
+        self._purchase_loan = after[MORTGAGE] - before[MORTGAGE]
         self._returns[HOME_VALUE] += after[HOME_VALUE] - before[HOME_VALUE]
         self._before_purchase = None
 
@@ -299,9 +307,7 @@ class Tracer:
         for name, amount in savings.items():
             self._transfer(CASH, account_key(name), amount)
         income = {member_key(m): self._paths(channel_total(ledger.net_income, m)) for m in members}
-        income[SPILLOVER] = (
-            self._paths(entries_total(ledger.pension_spillover)) + self._purchase_cash
-        )
+        income[SPILLOVER] = self._paths(entries_total(ledger.pension_spillover))
         trace = MonthTrace(
             month=self._month,
             cpi_cum=_frozen(self._paths(cpi_cum)),
@@ -321,5 +327,7 @@ class Tracer:
             returns=_frozen_map(self._returns),
             repayments=_frozen_map({MORTGAGE: self._repayment}),
             dropped=_frozen_map(self._dropped),
+            purchase_cash=_frozen(self._paths(self._purchase_cash)),
+            purchase_loan=_frozen(self._paths(self._purchase_loan)),
         )
         self._callback(trace)
