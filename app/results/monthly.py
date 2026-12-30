@@ -149,7 +149,12 @@ _SPENDING = (
 _LOW_CASH = "Share of simulated futures in which cash has dropped below {cash} by that month."
 _W, _F, _H, _R = GROUPS
 _ROWS: tuple[tuple[str, str, str, str], ...] = (
-    ("total_wealth", _W, "Total wealth", "Accessible savings plus pension at each month's end."),
+    (
+        "total_wealth",
+        _W,
+        "Total wealth",
+        "Accessible savings, pension, and home equity at each month's end.",
+    ),
     (
         "accessible_savings",
         _W,
@@ -158,6 +163,12 @@ _ROWS: tuple[tuple[str, str, str, str], ...] = (
     ),
     ("emergency_cash", _W, "Emergency cash", "The cash balance at the end of each month."),
     ("pension", _W, "Pension", "Everyone's pensions at the end of each month."),
+    (
+        "home_equity",
+        _W,
+        "Home equity",
+        "The home's value minus the mortgage still owed, in today's money.",
+    ),
     ("child_savings", _W, "Child savings", "Children's savings accounts at each month's end."),
     ("take_home_income", _F, "Take-home income", "Income received during each month."),
     ("spending", _F, "Spending", _SPENDING),

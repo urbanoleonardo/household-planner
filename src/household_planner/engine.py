@@ -271,7 +271,8 @@ def run_simulation(
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
-    tot_real = liq_real + pen_real
+    equity_real = state.home_equity() / cpi_cum
+    tot_real = liq_real + pen_real + equity_real
     return SimulationResult(
         name=scenario.name,
         end_liquid=round(float(np.percentile(liq_real, 50))),

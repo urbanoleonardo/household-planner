@@ -109,6 +109,9 @@ def test_home_values_stay_in_future_pounds() -> None:
     assert values["mortgage_payment"] == 1_500
     assert values["home_value"] == 200_000
     assert values[LOAN_TO_VALUE] == 40.0
+    metrics = MonthlyRecorder()
+    metrics.record(_state(), np.array([2.0]), ledger)
+    assert metrics.metrics()["home_equity"].p50[0] == 60_000
 
 
 def test_empty_ledger_has_no_flows() -> None:

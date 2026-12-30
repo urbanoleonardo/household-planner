@@ -187,6 +187,16 @@ class HouseholdState:
             _total([self.cash, *(a.balance for a in self.accounts.values() if a.liquid)]),
         )
 
+    def home_equity(self) -> np.ndarray:
+        """Return the home's value minus the mortgage still owed.
+
+        A household that owns no home has zero equity. Equity can be negative when the
+        mortgage is larger than the home's value. Equity is not cash and is not spent.
+        """
+        if not self.owns_home:
+            return np.zeros(self.n_paths)
+        return self.home_value - self.mortgage.balance
+
     def total_pension(self) -> np.ndarray:
         """Return the pensions of all members added in member order."""
         return cast(np.ndarray, _total(list(self.pensions.values())))

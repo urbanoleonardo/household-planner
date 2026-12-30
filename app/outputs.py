@@ -72,8 +72,9 @@ WEALTH_PERSON_NOTE = (
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
     {
         Group.TYPICAL: (
-            "Total wealth is accessible savings plus pension. It leaves out home equity and "
-            "child savings. The parts are separate medians, so they need not add up to the total."
+            "Total wealth is accessible savings plus pension plus home equity. Home equity is "
+            "the home's value minus the mortgage still owed. It is not cash. Child savings stay "
+            "separate. The parts are separate medians, so they need not add up to the total."
         ),
         Group.PENSION_PERSON: PENSION_PERSON_NOTE,
         Group.SAVINGS_ACCOUNT: SAVINGS_ACCOUNT_NOTE,

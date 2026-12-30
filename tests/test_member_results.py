@@ -68,7 +68,7 @@ def test_one_adult_keeps_that_pension_and_all_savings() -> None:
     assert member.member == scenario.members[0]
     assert member.end_pension == result.end_pension
     assert member.savings_share == result.end_liquid
-    assert member.end_wealth == result.end_wealth_p50
+    assert member.end_wealth < result.end_wealth_p50
     assert member.pension_added == member.end_pension - round(start)
     assert result.monthly is not None
     assert result.monthly[member_pension_metric(member.member)].p50[-1] == member.end_pension

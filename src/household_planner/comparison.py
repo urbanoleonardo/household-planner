@@ -121,12 +121,14 @@ def per_path_results(
     """Return each future's final wealth in today's money and whether its cash ran low."""
     liquid = state.liquid_wealth() / cpi_cum
     pension = state.total_pension() / cpi_cum
+    equity = state.home_equity() / cpi_cum
     return PerPathResults(
         seed=seed,
         months=months,
-        total_wealth=_read_only(liquid + pension),
+        total_wealth=_read_only(liquid + pension + equity),
         accessible_savings=_read_only(liquid),
         pension=_read_only(pension),
+        home_equity=_read_only(equity),
         child_savings=_read_only(child_savings(state) / cpi_cum),
         low_cash=_read_only(state.cash_stress),
     )

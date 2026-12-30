@@ -122,5 +122,7 @@ def test_rent_and_wealth_are_unchanged() -> None:
     assert mortgage.per_path is not None
     np.testing.assert_allclose(
         mortgage.per_path.total_wealth,
-        mortgage.per_path.accessible_savings + mortgage.per_path.pension,
+        mortgage.per_path.accessible_savings
+        + mortgage.per_path.pension
+        + mortgage.per_path.home_equity,
     )

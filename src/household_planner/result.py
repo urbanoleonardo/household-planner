@@ -96,6 +96,7 @@ class PerPathResults:
     total_wealth: np.ndarray
     accessible_savings: np.ndarray
     pension: np.ndarray
+    home_equity: np.ndarray
     child_savings: np.ndarray
     low_cash: np.ndarray
 
@@ -104,7 +105,7 @@ class PerPathResults:
             return NotImplemented
         return (self.seed, self.months) == (other.seed, other.months) and all(
             np.array_equal(getattr(self, name), getattr(other, name))
-            for name in (*PER_PATH_WEALTH, "low_cash")
+            for name in (*PER_PATH_WEALTH, "home_equity", "low_cash")
         )
 
 
