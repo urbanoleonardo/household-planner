@@ -24,6 +24,10 @@ amount is scaled on each path by the CPI accumulated before the month that uses 
 The selling-cost rate is a share of the home being sold. It is not scaled. The mortgage term is
 not an amount and is unchanged. The rule adds no random draws.
 
+The later emergency-fund target is entered in today's money. A budget check and the purchase
+carry it into the month that uses them by that month's CPI factor, the same factor used for
+the New home amounts. The reserve is then in the same money as that month's balances.
+
 A New home newly created in the app stores `amount_basis: today` and enters the price in
 today's money. A config that leaves out `amount_basis` is read as `start_month`. New home
 events carried over from before the future-amounts rule store `amount_basis: start_month`.
@@ -46,9 +50,9 @@ money:
   premium, as [Rent housing](rent-housing.md) describes.
 - A mortgage household uses its current loan rate.
 - Usable savings are cash, the savings pots, and the ISA, plus the net sale proceeds if the
-  household owns a home, less the later emergency-fund target and the scaled extra savings
-  kept aside. Net sale proceeds are the home value less selling costs and the mortgage still
-  owed. They can be negative. The remortgage pot is left out.
+  household owns a home, less the later emergency-fund target carried into that month and the
+  scaled extra savings kept aside. Net sale proceeds are the home value less selling costs and
+  the mortgage still owed. They can be negative. The remortgage pot is left out.
 - Moving fees and property transaction tax are taken off that sum with the loan.
 
 The check keeps today's typical summary of the budget. The purchase itself is decided on each
@@ -81,9 +85,9 @@ loan. The rate is set below.
 
 The path can buy only when cash, the savings pots, and the ISA, after any sale and mortgage
 repayment, can pay the deposit, the moving fees, and the property transaction tax, while
-keeping the later emergency-fund target and the scaled extra savings kept aside. Those reserved
-amounts stay in accessible savings. The remortgage pot, pensions, and child savings are not
-used.
+keeping the later emergency-fund target carried into the start month and the scaled extra
+savings kept aside. Those reserved amounts stay in accessible savings. The remortgage pot,
+pensions, and child savings are not used.
 
 The deposit and the costs are paid from cash, then the savings pots in declaration order, then
 the ISA. Sale proceeds are cash by the time that payment is taken.
@@ -191,36 +195,40 @@ this synthetic price when the field is added.
 ## Worked examples
 
 Unless stated otherwise, CPI is 3% a year in every month, `amount_basis` is `today`, the
-selling-cost rate is 10%, the mortgage term is 300 months, and the later emergency-fund target
-is £25,000.00. Property transaction tax uses the England and Northern Ireland home-mover bands.
-The loan figures use the repayment formula in the simulator.
+selling-cost rate is 10%, the mortgage term is 300 months, and the entered later emergency-fund
+target is £25,000.00 in today's money. Property transaction tax uses the England and Northern
+Ireland home-mover bands. The loan figures use the repayment formula in the simulator. The
+sale, owner, band-boundary, rent, cannot-afford, shortfall, and whole-price figures are already
+in that month's money, including the later target after it has been carried forward.
 
 - **Scaled amounts.** At month 108, a £550,000.00 price becomes £717,625.25, a £2,500.00
   payment limit becomes £3,261.93, £8,000.00 of fees become £10,438.19, and £15,000.00 kept
-  aside becomes £19,571.60. An earlier check at month 72 uses a price of £656,728.76. The
-  selling-cost rate stays 10%.
+  aside becomes £19,571.60. The later emergency-fund target of £25,000.00 becomes £32,619.33.
+  An earlier check at month 72 uses a price of £656,728.76. The selling-cost rate stays 10%.
 - **Start-month basis.** With `amount_basis: start_month`, a £550,000.00 price at month 108
   stays £550,000.00.
 - **Sale.** A home worth £520,000.00 has selling costs of £52,000.00. If £280,000.00 is still
   owed, the sale adds £188,000.00 to cash.
 - **Owner purchase.** The same sale leaves cash at £192,000.00 when cash was £4,000.00. The
   savings pot holds £6,000.00, the ISA holds £15,000.00, and the remortgage pot holds
-  £8,000.00. The reserve is £25,000.00 plus £18,000.00 kept aside, so usable funds are
-  £170,000.00. The price is £650,000.00, fees are £9,000.00, and tax is £22,500.00. At a
-  market rate of 4.80%, the largest matching loan is £552,500.00 at 85% loan-to-value and
-  4.80%, with a payment of £3,165.81. The deposit is £97,500.00. The purchase needs
+  £8,000.00. The reserve is the carried later target of £25,000.00 plus £18,000.00 kept aside,
+  so usable funds are £170,000.00. The price is £650,000.00, fees are £9,000.00, and tax is
+  £22,500.00. The payment limit is £3,200.00. At a market rate of 4.80%, the largest matching
+  loan is £552,500.00 at 85% loan-to-value and 4.80%, with a payment of £3,165.81. The deposit
+  is £97,500.00. The purchase needs
   £129,000.00, which cash covers. After that payment, cash is £63,000.00. The remortgage pot
   stays £8,000.00. Home equity becomes £97,500.00. Selling costs, fees, and tax reduce total
   wealth by £83,500.00.
-- **Band boundary.** A loan of £558,467.18 would be 85.92% of £650,000.00 and would need the
-  90% rate, which that loan does not support. The purchase instead takes £552,500.00 at 85%
-  and 4.80%.
+- **Band boundary.** With a payment limit of £3,200.00, a loan of £558,467.18 would be 85.92%
+  of £650,000.00 and would need the 90% rate, which that loan does not support. The purchase
+  instead takes £552,500.00 at 85% and 4.80%.
 - **Rent purchase.** A rent start has no sale. Cash is £80,000.00, the savings pot holds
-  £20,000.00, and the ISA holds £50,000.00. The reserve is £40,000.00, so usable funds are
-  £110,000.00. The price is £500,000.00, fees are £8,000.00, and tax is £15,000.00. At a
-  market rate of 4.80%, the loan is £429,789.12 at 4.95%, because 85.96% loan-to-value takes
-  the 90% band. The deposit is £70,210.88. The purchase needs £93,210.88. Cash pays
-  £80,000.00 and the savings pot pays £13,210.88. The ISA is unchanged. Rent stops. Fees and
+  £20,000.00, and the ISA holds £50,000.00. The reserve is £40,000.00 in that month's money,
+  so usable funds are £110,000.00. The price is £500,000.00, fees are £8,000.00, and tax is
+  £15,000.00. The payment limit is £2,500.00. At a market rate of 4.80%, the loan is
+  £429,789.12 at 4.95%, because 85.96% loan-to-value takes the 90% band. The deposit is
+  £70,210.88. The purchase needs £93,210.88. Cash pays £80,000.00 and the savings pot pays
+  £13,210.88. The ISA is unchanged. Rent stops. Fees and
   tax reduce total wealth by £23,000.00.
 - **Cannot afford.** The same rent purchase with cash £20,000.00, a savings pot of £4,000.00,
   and an ISA of £10,000.00 cannot keep the £40,000.00 reserve and pay the purchase. The path
@@ -285,8 +293,10 @@ The scaled amounts use the month-108 factor `1.03 ** 9` and the month-72 factor 
 Stamp duty is £2,500.00 on the slice from £125,000.00 to £250,000.00, then 5% up to
 £925,000.00. The loan a payment supports, and the payment on a loan, are the simulator's
 repayment formulas. The owner loan of £552,500.00 is 85% of £650,000.00, and its payment at
-4.80% is £3,165.81. The rent loan of £429,789.12 is the £2,500.00 payment at 4.95%. No
-historical data is used.
+4.80% is £3,165.81. That owner loan uses a £3,200.00 payment limit. The rent loan of
+£429,789.12 is the £2,500.00 payment at 4.95%. The later emergency-fund target uses the same
+month factor as the other amounts: at month 108, £25,000.00 becomes £32,619.33. No historical
+data is used.
 
 This note does not change the engine. A run of `configs/example_household.yaml` and
 `configs/example_market.yaml` with 50,000 paths, 120 months, seed 2026, the estate charge off,
