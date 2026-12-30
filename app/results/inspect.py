@@ -8,7 +8,7 @@ from weakref import WeakKeyDictionary
 from nicegui import ui
 
 from app.adapter import ScenarioResult
-from app.results import compare, table
+from app.results import charts, compare, table
 from app.style import box, button, dot, text
 
 if TYPE_CHECKING:
@@ -111,6 +111,8 @@ def render(shell: Shell) -> None:
         else:
             text(f"Differences are against {base.name}.", "hp-muted")
             text(compare.color_note(base.name), "hp-muted")
+        ui.html(charts.CSS, sanitize=False, tag="style")
+        charts.render_assumptions(shell)
         shown = frozenset(
             output.key
             for result in state.results

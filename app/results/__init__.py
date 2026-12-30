@@ -44,6 +44,11 @@ def render(shell: Shell) -> None:
                 noun = "scenario" if count == 1 else "scenarios"
                 text(f"Run the simulation to compare {count} {noun}.", "hp-muted")
                 shell.run_button()
+                if state.fits.error:
+                    text(
+                        "This run cannot quote a wealth range until the saved fits are restored.",
+                        "hp-muted",
+                    )
         return
     period = state.results[0].period
     start, end = month_label(period.start), month_label(period.end)

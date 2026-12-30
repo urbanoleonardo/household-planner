@@ -82,6 +82,47 @@ WEALTH_PERSON_NOTE = (
     "separate medians, so they need not add up to household total wealth."
 )
 
+ASSUMPTIONS_TOPIC = "Assumptions for this range"
+"""The heading of the assumptions shown beside the wealth range."""
+
+TODAYS_MONEY_NOTE = "Wealth is in today's money."
+"""The money basis of the quoted wealth range."""
+
+PESSIMISTIC_NOTE = "Pessimistic means 1 in 10 futures ends below that figure. It is not a floor."
+"""What the pessimistic end of the wealth range means."""
+
+DRIVER_GROUPS: tuple[tuple[str, str], ...] = (
+    ("Inflation", "cpi"),
+    ("Investment returns", "equity_developed"),
+    ("House prices", "housing"),
+    ("Interest rates", "policy"),
+)
+"""Fitted driver groups named beside the range, with the Models page each group opens."""
+
+DRIVERS_NOTE = (
+    "Inflation, investment returns, house prices, and interest rates use data-driven fits, "
+    "including how those drivers move together."
+)
+"""The fitted driver groups, without the full fit list."""
+
+SYNTHETIC_FIT_VERSION = "synthetic-1"
+"""The data version that marks a synthetic saved fit."""
+
+
+def assumption_lead(versions: tuple[str, ...]) -> str:
+    """Say that the run used data-driven fits, naming UK or synthetic history when known."""
+    if not versions:
+        return "This run used data-driven fits."
+    if SYNTHETIC_FIT_VERSION in versions:
+        return "This run used synthetic data-driven fits, not UK history."
+    return "This run used UK data-driven fits."
+
+
+def assumption_line(versions: tuple[str, ...]) -> str:
+    """Return the compact assumptions sentence for inspect and a phone card."""
+    return f"{assumption_lead(versions)} {TODAYS_MONEY_NOTE} {PESSIMISTIC_NOTE} {DRIVERS_NOTE}"
+
+
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
     {
         Group.TYPICAL: (
