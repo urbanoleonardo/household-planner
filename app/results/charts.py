@@ -21,7 +21,7 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nicegui import ui
 
 from app.adapter import ScenarioResult
-from app.outputs import BUDGET_NOTE, Output, is_budget, month_label
+from app.outputs import BUDGET_NOTE, Output, is_budget, is_price, month_label
 from app.results import compare
 from app.style import box, button, dot, text
 
@@ -75,6 +75,10 @@ CSS = """
   border: 1px solid #8b97a6;
 }
 .hp-swatch.hp-target { background: #e3e5e8; border: 1px solid #c9cfd7; }
+.hp-swatch.hp-price {
+  background: repeating-linear-gradient(90deg, #5d6776 0 4px, #fff 4px 7px);
+  border: 1px solid #5d6776;
+}
 .hp-target-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hp-target-row .q-field { flex: 1 1 120px; min-width: 0; }
 .hp-target-row .q-field__control, .hp-target-row .q-field__native { min-height: 40px; }
@@ -106,6 +110,11 @@ class Series:
     def budgets(self) -> list[Output]:
         """The house budgets present in check order."""
         return [o for o in self.outputs.values() if is_budget(o.key) and o.value is not None]
+
+    @property
+    def prices(self) -> list[Output]:
+        """The new-home prices present in check order."""
+        return [o for o in self.outputs.values() if is_price(o.key) and o.value is not None]
 
     @property
     def has_remortgage(self) -> bool:
@@ -205,8 +214,20 @@ def _reached(row: Series, target: float) -> Output | None:
     return next((o for o in budgets if float(o.value or 0) >= target), None)
 
 
+def _price_at(row: Series, budget: Output) -> Output | None:
+    """Return the price that shares a budget check month."""
+    return next(
+        (
+            price
+            for price in row.prices
+            if price.check_month == budget.check_month and price.value is not None
+        ),
+        None,
+    )
+
+
 def house_title(rows: Sequence[Series], reference: str, target: tuple[float, float] | None) -> str:
-    """Compare next-home budgets with the reference, and say when a set target is reached."""
+    """Compare next-home budgets with the price, and say when a set target is reached."""
     shared = [
         o.key for o in rows[0].budgets if all(r.outputs[o.key].value is not None for r in rows)
     ]
@@ -214,10 +235,31 @@ def house_title(rows: Sequence[Series], reference: str, target: tuple[float, flo
         base = next((row for row in rows if row.name == reference), rows[0])
         return house_title([base], base.name, target)
     first = shared[0]
+    last = shared[-1]
     base, other = _pair(rows, reference, first)
     if target is None:
-        budget = base.outputs[first]
+        budget = base.outputs[last]
+        price = _price_at(base, budget)
         amount, date = short_money(float(budget.value or 0)), budget.check_date
+        if price is not None:
+            asked = short_money(float(price.value or 0))
+            if float(budget.value or 0) >= float(price.value or 0):
+                title = f"{base.name} can typically afford the {asked} home in {date}"
+            else:
+                gap = short_money(float(price.value or 0) - float(budget.value or 0))
+                title = f"{base.name} typically falls {gap} short of the {asked} home in {date}"
+            if other is None:
+                return title
+            theirs = base.outputs[first]
+            rival = other.outputs[first]
+            if theirs.value != rival.value:
+                side = "higher" if float(theirs.value or 0) > float(rival.value or 0) else "lower"
+                gap = short_money(abs(float(theirs.value or 0) - float(rival.value or 0)))
+                return (
+                    f"{title}. {base.name} has a next-home budget {gap} {side} than "
+                    f"{other.name} in {theirs.check_date}"
+                )
+            return title
         if other is None:
             title = f"{base.name} typically has a {amount} next-home budget in {date}"
         else:
@@ -531,6 +573,22 @@ def house_chart(rows: Sequence[Series], target: tuple[float, float], width: floa
             legend=False,
             ax=axes,
         )
+        prices = sorted(row.prices, key=lambda o: o.check_month or 0)
+        if prices:
+            sns.lineplot(
+                x=[o.check_month or 0 for o in prices],
+                y=[float(o.value or 0) for o in prices],
+                color=row.color,
+                linewidth=1.6,
+                linestyle="--",
+                marker="s",
+                markersize=5,
+                markeredgecolor=INK,
+                markeredgewidth=0.6,
+                estimator=None,
+                legend=False,
+                ax=axes,
+            )
     axes.margins(x=0.12, y=0.1)
     axes.grid(axis="y", color=LINE, linewidth=0.6)
     axes.set_axisbelow(True)
@@ -715,13 +773,20 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
     with card:
         text(topic, "hp-topic")
         title = text("", tag="h3").style("overflow-wrap: anywhere")
-        text("Typical next-home budget at each date against your target range.", "hp-muted")
+        text(
+            "Typical next-home budget at each date against the price, on the same price basis.",
+            "hp-muted",
+        )
         chart = box()
         with box("hp-legend"):
             for row in housed:
                 with box(tag="span"):
                     dot(row.color)
                     text(row.name, tag="span")
+            if any(row.prices for row in housed):
+                with box(tag="span"):
+                    box("hp-swatch hp-price", "i")
+                    text("Dashed lines: new home price", tag="span")
         band = box()
         with box("hp-target-row"):
             low = ui.number("Target from (£)", value=target[0], format="%.0f", step=10_000)
@@ -731,6 +796,20 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
             button("Update range", lambda: update()).mark("target-apply")
         error = text("", "hp-target-error").props("role=alert")
         text(BUDGET_NOTE, "hp-muted")
+        chance = next(
+            (
+                row.outputs["could_not_buy_pct"]
+                for row in housed
+                if row.name == reference and row.outputs["could_not_buy_pct"].value is not None
+            ),
+            None,
+        )
+        if chance is not None:
+            text(
+                f"{reference}: {float(chance.value or 0):.2f}% of simulated futures "
+                "could not buy the new home.",
+                "hp-muted",
+            ).mark("could-not-buy")
         _missing(rows, lambda row: row.has_new_home, "No New home event in", _late_budgets(rows))
 
     def draw(current: tuple[float, float]) -> None:

@@ -144,7 +144,11 @@ def test_house_chart_shows_months_and_target(
     axes = charts.house_chart(rows, (700_000, 800_000), 5.0).axes[0]
 
     assert [t.get_text() for t in axes.get_xticklabels()] == ["Jan 2036", "Jan 2037", "Jan 2039"]
-    assert [to_hex(line.get_color()) for line in axes.lines] == [row.color for row in rows]
+    budget_lines = axes.lines[::2]
+    price_lines = axes.lines[1::2]
+    assert [to_hex(line.get_color()) for line in budget_lines] == [row.color for row in rows]
+    assert [to_hex(line.get_color()) for line in price_lines] == [row.color for row in rows]
+    assert all(line.get_linestyle() == "--" for line in price_lines)
     band = next(p for p in axes.patches if p.get_gid() == "target")
     assert band.get_y() == 700_000 and band.get_height() == 100_000
     assert "check month" in axes.get_ylabel()

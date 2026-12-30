@@ -28,6 +28,7 @@ from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
 from household_planner.config import ConfigError, EventHousehold
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, TimingReference
+from household_planner.events.housing import NewHomeConfig
 from household_planner.events.scenario import ResolvedScenario, resolve_period, resolve_scenarios
 from household_planner.events.spending_change import SpendingChangeConfig, amount_basis
 from household_planner.events.timing import ResolvedEvents, resolve_timing
@@ -645,6 +646,8 @@ class _Editor:
         today = False
         if isinstance(self.event.config, SpendingChangeConfig):
             today = amount_basis(self.event.config) == "today"
+        elif isinstance(self.event.config, NewHomeConfig):
+            today = self.event.config.amount_basis == "today"
         decorate(
             self.shell,
             self.form,
@@ -652,6 +655,37 @@ class _Editor:
             calendar=self.calendar,
             today=today,
         )
+        self._home_amount_note(today)
+
+    def _home_amount_note(self, today: bool) -> None:
+        """Explain today's-money amounts on New home, including the one-off price."""
+        holder = next((c for c in self.shell.inputs if "hp-editor" in c.classes), None)
+        if holder is None:
+            return
+        for child in list(holder.descendants()):
+            if "home-future-note" in getattr(child, "_markers", ()):
+                child.delete()
+        if not today or not isinstance(self.event.config, NewHomeConfig):
+            return
+        start = self.start()
+        month = month_label(self.calendar.month_at(0 if start is None else start))
+        note = (
+            "Amounts marked today's money are entered at today's prices. "
+            f"Inflation carries them forward to {month} for the purchase, "
+            "and to each earlier check month when the budget is checked. "
+            "A one-off amount such as the price does not follow its own growth."
+        )
+        home = self.form._group_elements.get("Home")
+        parent = holder
+        anchor = None
+        if home is not None and home[0].parent_slot is not None:
+            parent = home[0].parent_slot.parent or holder
+            anchor = home[0]
+        with parent:
+            banner = text(note, "hp-future-note")
+        banner.mark("home-future-note")
+        if anchor is not None and anchor in list(parent):
+            banner.move(parent, list(parent).index(anchor))
 
     def _refresh(self) -> None:
         from app.inputs.job import decorate_event

@@ -7,11 +7,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Any
 
 from household_planner.calendar import CalendarMonth
 from household_planner.config import MarketPriors
+from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.events.housing import HOUSE_REPORTS, NewHomePrimitive, budget_months
 from household_planner.events.scenario import ResolvedScenario
+from household_planner.fits import SavedFit, read_fit
+from household_planner.growth import typical_carry_forward_factor
 from household_planner.result import SimulationResult
 
 
@@ -47,7 +51,11 @@ class Group(StrEnum):
     RISKS = "risks"
 
 
-BUDGET_NOTE = "Typical budget for a next home, in the money of the month that checks it."
+BUDGET_NOTE = (
+    "Typical budget for a next home, in the money of the month that checks it. "
+    "The price is carried into that same month's money, so the two can be compared. "
+    "A price below the typical budget can still fail on some futures."
+)
 AFTER_END = "After the simulation ends"
 """The note shown for a housing output whose month falls after the simulation ends."""
 
@@ -106,8 +114,11 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ("end_wealth_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
     ("end_wealth_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),
     ("home_budget_1", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
+    ("home_price_1", "New home price {when}", Basis.NOMINAL, Group.HOUSING),
     ("home_budget_2", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
+    ("home_price_2", "New home price {when}", Basis.NOMINAL, Group.HOUSING),
     ("home_budget_3", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
+    ("home_price_3", "New home price {when}", Basis.NOMINAL, Group.HOUSING),
     (
         "remortgage_payment_p50",
         "Monthly mortgage payment after the current home's first remortgage (in future pounds)",
@@ -139,6 +150,21 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
 def is_budget(key: str) -> bool:
     """Return whether an output is a next-home budget check."""
     return key.startswith("home_budget_")
+
+
+def is_price(key: str) -> bool:
+    """Return whether an output is the new-home price at a budget check."""
+    return key.startswith("home_price_")
+
+
+def is_home_check(key: str) -> bool:
+    """Return whether an output belongs to a next-home budget check."""
+    return is_budget(key) or is_price(key)
+
+
+HOUSE_PRICES = ("home_price_1", "home_price_2", "home_price_3")
+"""The new-home price outputs, in the same check order as `HOUSE_REPORTS`."""
+_EXAMPLE_CPI = REPOSITORY_ROOT / "app" / "models" / "example" / "fits" / "cpi.json"
 
 
 SAVINGS_CASH = "savings_emergency_cash"
@@ -234,12 +260,36 @@ def _housing_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
         if event.type == NewHomePrimitive.type:
             checks = budget_months(event, view)
             months |= dict(zip(HOUSE_REPORTS, checks, strict=False))
+            months |= dict(zip(HOUSE_PRICES, checks, strict=False))
             break
     return months
 
 
+def _example_cpi() -> SavedFit:
+    """Return the synthetic CPI fit used when a test run omitted the saved fits."""
+    return read_fit(_EXAMPLE_CPI)
+
+
+def _new_home(scenario: ResolvedScenario, horizon: int) -> Any:
+    """Return the scenario's New home event, if it has one."""
+    view = scenario.view(horizon)
+    return next((event for event in view.events if event.type == NewHomePrimitive.type), None)
+
+
+def _price_in_month(event: Any, month: int, market: MarketPriors, cpi: SavedFit) -> int:
+    """Return the new-home price in the money of `month`."""
+    price = float(event.config.price_gbp)
+    if event.config.amount_basis == "today":
+        price *= typical_carry_forward_factor(market, month, cpi)
+    return round(price)
+
+
 def describe_outputs(
-    result: SimulationResult, scenario: ResolvedScenario, market: MarketPriors, horizon: int
+    result: SimulationResult,
+    scenario: ResolvedScenario,
+    market: MarketPriors,
+    horizon: int,
+    cpi: SavedFit | None = None,
 ) -> tuple[Output, ...]:
     """Label every output of one scenario's result.
 
@@ -248,6 +298,8 @@ def describe_outputs(
         scenario: The scenario that produced the result.
         market: The market assumptions used for the run.
         horizon: Number of simulated months.
+        cpi: The CPI fit of the run, used to carry a today's-money price into each check month.
+            `None` uses the synthetic example fit, which matches tests that omit saved fits.
 
     Returns:
         The outputs in display order, grouped by the question they answer.
@@ -259,14 +311,27 @@ def describe_outputs(
     cash = scenario.household.emergency_fund.cash_stress_threshold_gbp
     thresholds = {"ltv_within_threshold_pct": ltv, "low_cash_pct": cash}
     checks = {key: f"(check {i})" for i, key in enumerate(HOUSE_REPORTS, start=1)}
+    checks |= {key: f"(check {i})" for i, key in enumerate(HOUSE_PRICES, start=1)}
+    home = _new_home(scenario, horizon)
+    fit = _example_cpi() if cpi is None else cpi
     outputs = []
     for key, label, basis, group in _OUTPUTS:
         month = months.get(key) if key in checks else None
         date = None if month is None else month_label(calendar.month_at(month))
         when = checks.get(key, "") if date is None else f"in {date}"
         text = label.format(ltv=ltv, cash=cash, when=when)
-        value = getattr(result, key)
-        late = value is None and key in months and months[key] >= horizon
+        if is_price(key):
+            late = month is not None and month >= horizon
+            value = (
+                None
+                if home is None or month is None or late
+                else _price_in_month(home, month, market, fit)
+            )
+            if home is not None and home.config.amount_basis != "today" and date is not None:
+                text = f"New home price in {date} (money of the start month)"
+        else:
+            value = getattr(result, key)
+            late = value is None and key in months and months[key] >= horizon
         threshold = thresholds.get(key)
         outputs.append(Output(key, text, basis, value, month, date, threshold, period, late, group))
         if key == "end_child_savings":

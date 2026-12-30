@@ -107,7 +107,7 @@ def test_every_example_event_has_a_summary() -> None:
     child = next(row.event for row in rows if row.event.id == "child_1")
     assert "income cap £70,000" in summary(child, members)
     home = next(row.event for row in rows if row.event.id == "home")
-    assert summary(home, members).startswith("Budget up to £1,013 a month")
+    assert summary(home, members).startswith("Buys at £335,551 in today's money")
 
 
 def test_app_shows_both_timelines() -> None:

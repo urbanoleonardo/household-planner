@@ -10,7 +10,17 @@ from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
 from app.adapter import ScenarioResult
-from app.outputs import AFTER_END, GROUP_NOTES, Basis, Group, Output, group_heading, is_budget
+from app.outputs import (
+    AFTER_END,
+    GROUP_NOTES,
+    Basis,
+    Group,
+    Output,
+    group_heading,
+    is_budget,
+    is_home_check,
+    is_price,
+)
 from app.results import compare
 from app.style import box, button, dot, text
 
@@ -59,6 +69,8 @@ def row_label(outputs: Sequence[Output], check: int) -> str:
         return labels.pop()
     if is_budget(present[0].key):
         return f"Next-home budget (check {check})"
+    if is_price(present[0].key):
+        return f"New home price (check {check})"
     return "Chance cash runs below its warning level at some point"
 
 
@@ -230,7 +242,7 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
             rows = zip(*(run.outputs for run in runs), strict=True)
             for outputs, base_output in zip(rows, base.outputs, strict=True):
                 first = outputs[0]
-                if is_budget(first.key) and not _budget_shown(outputs):
+                if is_home_check(first.key) and not _budget_shown(outputs):
                     continue
                 if first.key in _REMORTGAGE_KEYS and not _shown(outputs):
                     continue
@@ -260,7 +272,7 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
 
 def _card_label(output: Output, runs: Sequence[ScenarioResult], check: int) -> str:
     """Return the table's label for a card measure, dating a shared budget check."""
-    if not is_budget(output.key) or output.check_date is not None:
+    if not is_home_check(output.key) or output.check_date is not None:
         return output.label
     outputs = tuple(
         next(item for item in result.outputs if item.key == output.key) for result in runs
@@ -291,7 +303,7 @@ def _measures(
     measures: ui.element | None = None
     check = 0
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
-        if is_budget(output.key) and output.key not in shown:
+        if is_home_check(output.key) and output.key not in shown:
             continue
         if output.key in _REMORTGAGE_KEYS and output.key not in shown:
             continue

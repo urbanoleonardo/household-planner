@@ -64,6 +64,9 @@ HOUSING = (
     "home_budget_1",
     "home_budget_2",
     "home_budget_3",
+    "home_price_1",
+    "home_price_2",
+    "home_price_3",
 )
 BUDGETS = ("home_budget_1", "home_budget_2", "home_budget_3")
 
@@ -143,6 +146,8 @@ def test_results_equal_engine(config: ConfigSet) -> None:
         expected = run_simulation(scenario, config.market, n_paths=20, seed=7, monthly=True)
         assert run.result == expected
         for output in run.outputs:
+            if output.key.startswith("home_price_"):
+                continue
             assert output.value == _reported_value(run.result, output.key)
 
 
@@ -196,7 +201,10 @@ def test_outputs_have_labels_and_bases(config: ConfigSet) -> None:
         if key in OUTPUT_BASIS:
             continue
         assert output.label and key not in output.label
-        assert output.basis is Basis.TODAYS_MONEY
+        if key.startswith("home_price_"):
+            assert output.basis is Basis.NOMINAL
+        else:
+            assert output.basis is Basis.TODAYS_MONEY
     assert "future pounds" in BASIS_HEADINGS[Basis.NOMINAL]
 
 

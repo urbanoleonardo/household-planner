@@ -112,7 +112,8 @@ def _run(
             fits=engine_fits(fits),
         )
         period = SimulationPeriod(scenario.calendar.start, length)
-        outputs = describe_outputs(result, scenario, market, length)
+        cpi = engine_fits(fits).get("cpi")
+        outputs = describe_outputs(result, scenario, market, length, cpi)
         yield ScenarioResult(result, outputs, period, fits)
 
 
