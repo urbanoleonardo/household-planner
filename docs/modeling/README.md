@@ -17,7 +17,7 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Rent housing](rent-housing.md) | A rent start treats rent as monthly housing spending, with no mortgage, no home-value growth, no remortgage, and no home equity. | Accepted |
 | [Mortgage payoff](mortgage-payoff.md) | The mortgage payment stops when the loan is paid off. A remaining balance at term end is left in place, with no balloon payment. | Accepted |
 | [Savings drawdown](savings-drawdown.md) | When cash cannot cover the month, savings pots are spent first, then the ISA. The remortgage pot, pensions, and child savings are not drawn. | Accepted |
-| [Home equity](home-equity.md) | Total wealth includes home equity: the home's market value minus the mortgage still owed. Accessible savings stay a separate line, and a rent start adds zero equity. | Proposed |
+| [Home equity](home-equity.md) | Total wealth includes home equity: the home's market value minus the mortgage still owed. Accessible savings stay a separate line, and a rent start adds zero equity. Wealth by person splits that equity equally among the adults. | Accepted |
 
 The economic models apply only when a run is given their saved fits. Without them, the
 simulation uses the fixed market assumptions in the config. The

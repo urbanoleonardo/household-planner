@@ -1,6 +1,10 @@
 # Home equity
 
-Status: proposed.
+Status: accepted.
+
+Accepted on 30 December 2026. The accepted rule counts home equity in total wealth: the
+home's market value minus the mortgage still owed. Accessible savings stay a separate line.
+Wealth by person splits that equity equally among the adults. Children get no share.
 
 ## Rule
 
