@@ -297,18 +297,20 @@ The typed result of a run. `OUTPUT_BASIS` labels each summary output as nominal,
 or a percentage.
 
 - **Inputs:** summary values and optional detailed outputs from the engine.
-- **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances,
+- **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances, ending home equity,
   mortgage outcomes, cash stress, and house budgets. `members` holds each adult's pension,
   savings share, and wealth. `savings` splits accessible savings into cash, the ISA, and other
   savings. When the run asks for them, `monthly` holds monthly metrics, including each member's
-  pension, `per_path` holds each future's final results, and `market_paths` holds the market
-  drivers. The trace output is delivered during the run by `trace.py` and is not stored in the
+  pension and home equity, `per_path` holds each future's final results, and `market_paths`
+  holds the market drivers. The trace output is delivered during the run by `trace.py` and is not stored in the
   result.
 
 ### `src/household_planner/monthly.py`
 
 `MonthlyRecorder` summarizes wealth, monthly flows, the home, and low cash for each month. It
-also records each member's pension. It keeps percentiles and shares and no per-path values.
+also records each member's pension and home equity. Total wealth is accessible savings plus
+pensions plus home equity, in today's money. It keeps percentiles and shares and no per-path
+values.
 
 - **Inputs:** the household state, cumulative CPI, and the ledger of each month.
 - **Outputs:** monthly metrics by name.
@@ -316,8 +318,8 @@ also records each member's pension. It keeps percentiles and shares and no per-p
 ### `src/household_planner/comparison.py`
 
 Builds each future's final results and compares two runs future by future with
-`compare_results`. It also summarizes each adult's pension and wealth, and splits accessible
-savings into cash, the ISA, and other savings.
+`compare_results`. It also summarizes each adult's pension and wealth, including an equal
+share of home equity, and splits accessible savings into cash, the ISA, and other savings.
 
 - **Inputs:** the final household state, or two results run with `per_path=True`.
 - **Outputs:** `PerPathResults`, a `PairedDifference` for each wealth metric, each adult's

@@ -59,13 +59,14 @@ class MemberResult:
 
     Money figures are whole pounds in today's money. `member` is the member id.
     Each figure is its own median, so a person's wealth need not equal that person's
-    pension plus the savings share.
+    pension plus the savings share plus an equal share of home equity.
     """
 
     member: str
     end_pension: int
     pension_added: int
     savings_share: int
+    equity_share: int
     end_wealth: int
     wealth_added: int
 
@@ -96,6 +97,7 @@ class PerPathResults:
     total_wealth: np.ndarray
     accessible_savings: np.ndarray
     pension: np.ndarray
+    home_equity: np.ndarray
     child_savings: np.ndarray
     low_cash: np.ndarray
 
@@ -104,7 +106,7 @@ class PerPathResults:
             return NotImplemented
         return (self.seed, self.months) == (other.seed, other.months) and all(
             np.array_equal(getattr(self, name), getattr(other, name))
-            for name in (*PER_PATH_WEALTH, "low_cash")
+            for name in (*PER_PATH_WEALTH, "home_equity", "low_cash")
         )
 
 
@@ -194,6 +196,7 @@ class SimulationResult:
     name: str
     end_liquid: int
     end_pension: int
+    end_home_equity: int
     end_child_savings: int
     end_wealth_p10: int
     end_wealth_p50: int
@@ -215,6 +218,7 @@ OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(
     {
         "end_liquid": OutputBasis.TODAYS_MONEY,
         "end_pension": OutputBasis.TODAYS_MONEY,
+        "end_home_equity": OutputBasis.TODAYS_MONEY,
         "end_child_savings": OutputBasis.TODAYS_MONEY,
         "end_wealth_p10": OutputBasis.TODAYS_MONEY,
         "end_wealth_p50": OutputBasis.TODAYS_MONEY,

@@ -20,6 +20,7 @@ from household_planner.result import SimulationResult
 OUTPUTS = {
     "end_liquid",
     "end_pension",
+    "end_home_equity",
     "end_child_savings",
     "end_wealth_p10",
     "end_wealth_p50",
@@ -41,7 +42,7 @@ MARKET: MarketPriors = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_marke
 
 @pytest.mark.parametrize("index", range(4))
 def test_engine_returns_all_outputs(index: int) -> None:
-    """Check that each example scenario returns the 12 outputs as finite numbers."""
+    """Check that each example scenario returns the summary outputs as finite numbers."""
     scenario = SCENARIOS[index]
 
     result = run_simulation(scenario, MARKET, n_paths=20)

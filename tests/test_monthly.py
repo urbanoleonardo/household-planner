@@ -90,6 +90,7 @@ def test_every_month_has_each_metric(months: int) -> None:
     )
     assert metrics["accessible_savings"].p50[-1] == result.end_liquid
     assert metrics["pension"].p50[-1] == result.end_pension
+    assert metrics["home_equity"].p50[-1] == result.end_home_equity
     for member in result.members:
         assert metrics[member_pension_metric(member.member)].p50[-1] == member.end_pension
     assert metrics["child_savings"].p50[-1] == result.end_child_savings

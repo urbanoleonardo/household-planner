@@ -42,12 +42,14 @@ def _invented(wealth: list[float]) -> SimulationResult:
         seed=1,
         months=12,
         low_cash=np.zeros(len(values), dtype=bool),
+        home_equity=np.zeros(len(values)),
         **dict.fromkeys(PER_PATH_WEALTH, values),
     )
     summary = dict.fromkeys(
         (
             "end_liquid",
             "end_pension",
+            "end_home_equity",
             "end_child_savings",
             "end_wealth_p10",
             "end_wealth_p50",
@@ -76,7 +78,11 @@ def test_per_path_percentiles_match_the_summary() -> None:
     assert (paths.seed, paths.months) == (7, 60)
     for name in (*PER_PATH_WEALTH, "low_cash"):
         assert getattr(paths, name).shape == (200,)
-    np.testing.assert_array_equal(paths.total_wealth, paths.accessible_savings + paths.pension)
+    np.testing.assert_array_equal(
+        paths.total_wealth,
+        paths.accessible_savings + paths.pension + paths.home_equity,
+    )
+    assert np.all(paths.home_equity > 0)
     assert [round(float(v)) for v in np.percentile(paths.total_wealth, (10, 50, 90))] == [
         result.end_wealth_p10,
         result.end_wealth_p50,
@@ -84,6 +90,7 @@ def test_per_path_percentiles_match_the_summary() -> None:
     ]
     assert round(float(np.percentile(paths.accessible_savings, 50))) == result.end_liquid
     assert round(float(np.percentile(paths.pension, 50))) == result.end_pension
+    assert round(float(np.percentile(paths.home_equity, 50))) == result.end_home_equity
     assert round(float(np.percentile(paths.child_savings, 50))) == result.end_child_savings
     assert paths.low_cash.dtype == bool
     assert 0 < result.low_cash_pct < 100

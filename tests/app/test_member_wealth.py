@@ -21,6 +21,7 @@ from app.outputs import (
     SAVINGS_ISA,
     SAVINGS_OTHER,
     WEALTH_PERSON_NOTE,
+    Basis,
     Group,
     describe_outputs,
     group_heading,
@@ -103,13 +104,15 @@ def test_person_and_account_rows_follow_household_totals(
     assert person[7:] == [
         "Primary earner: wealth",
         "Primary earner: share of savings",
+        "Primary earner: share of home equity",
         "Primary earner: wealth added",
         "Partner: wealth",
         "Partner: share of savings",
+        "Partner: share of home equity",
         "Partner: wealth added",
     ]
     assert [output.group for output in run.outputs[typical + 1 : swing]] == (
-        [Group.PENSION_PERSON] * 4 + [Group.SAVINGS_ACCOUNT] * 3 + [Group.WEALTH_PERSON] * 6
+        [Group.PENSION_PERSON] * 4 + [Group.SAVINGS_ACCOUNT] * 3 + [Group.WEALTH_PERSON] * 8
     )
 
     outputs = _by_key(run)
@@ -128,6 +131,10 @@ def test_person_and_account_rows_follow_household_totals(
         )
         assert outputs[member_output_key(member.member, "wealth")].value == member.end_wealth
         assert share.value == member.savings_share
+        equity = outputs[member_output_key(member.member, "equity_share")]
+        assert equity.label == f"{name}: share of home equity"
+        assert equity.value == member.equity_share
+        assert equity.basis is Basis.TODAYS_MONEY
         assert share.share_of_wealth == share_of_wealth_pct(
             member.savings_share, run.result.end_wealth_p50
         )
@@ -137,6 +144,9 @@ def test_person_and_account_rows_follow_household_totals(
         )
     assert outputs["end_pension"].value == run.result.end_pension
     assert outputs["end_liquid"].value == run.result.end_liquid
+    assert outputs["end_home_equity"].label == "Home equity"
+    assert outputs["end_home_equity"].value == run.result.end_home_equity
+    assert outputs["end_home_equity"].basis is Basis.TODAYS_MONEY
     assert "General investment" not in " ".join(labels)
 
 
@@ -158,7 +168,9 @@ def test_one_adult_shows_that_pension_and_all_savings(config: ConfigSet) -> None
     ]
     assert outputs[member_output_key(member.member, "pension")].value == result.end_pension
     assert outputs[member_output_key(member.member, "savings_share")].value == result.end_liquid
-    assert outputs[member_output_key(member.member, "wealth")].value == result.end_wealth_p50
+    assert outputs[member_output_key(member.member, "equity_share")].value == result.end_home_equity
+    assert outputs[member_output_key(member.member, "wealth")].value == member.end_wealth
+    assert member.end_wealth == result.end_wealth_p50
     assert "Partner:" not in " ".join(output.label for output in outputs.values())
 
 
@@ -213,6 +225,7 @@ def test_side_by_side_shows_the_new_groups(
         user.find(marker=f"more:{other.name}").click()
         texts = _texts(card)
         assert "Primary earner: pension" in texts
+        assert "Partner: share of home equity" in texts
         assert "Partner: wealth added" in texts
         assert "Emergency cash" in texts
         pension_row = next(

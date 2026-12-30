@@ -82,25 +82,29 @@ def member_results(
     cpi_cum: np.ndarray,
     start_pensions: Mapping[str, float],
     start_savings: float,
+    start_equity: float,
 ) -> tuple[MemberResult, ...]:
     """Return each adult's ending pension, savings share, and wealth.
 
-    Each adult keeps that adult's pension. Accessible savings are split equally. A one-adult
-    household gives that person all of the savings. Wealth added is ending wealth minus
-    starting wealth. Starting wealth uses each person's starting pension and an equal share of
-    starting cash and ISA.
+    Each adult keeps that adult's pension. Accessible savings and home equity are split
+    equally among the adults. Children get no share. A one-adult household gives that person
+    all of the savings and all of the equity. Negative equity is shared the same way. Wealth
+    added is ending wealth minus starting wealth. Starting wealth uses each person's starting
+    pension and an equal share of starting cash, ISA, and home equity.
     """
     adults = state.members
     if not adults:
         raise ValueError("A household needs at least one adult.")
     liquid = state.liquid_wealth() / cpi_cum
+    equity = state.home_equity() / cpi_cum
     share = liquid / len(adults)
-    start_share = start_savings / len(adults)
+    equity_share = equity / len(adults)
+    start_share = (start_savings + start_equity) / len(adults)
     results = []
     for member in adults:
         pension = state.pensions[member] / cpi_cum
         end_pension = _median_pounds(pension)
-        end_wealth = _median_pounds(pension + share)
+        end_wealth = _median_pounds(pension + share + equity_share)
         start_wealth = start_pensions[member] + start_share
         results.append(
             MemberResult(
@@ -108,6 +112,7 @@ def member_results(
                 end_pension=end_pension,
                 pension_added=end_pension - round(start_pensions[member]),
                 savings_share=_median_pounds(share),
+                equity_share=_median_pounds(equity_share),
                 end_wealth=end_wealth,
                 wealth_added=end_wealth - round(start_wealth),
             )
@@ -121,12 +126,14 @@ def per_path_results(
     """Return each future's final wealth in today's money and whether its cash ran low."""
     liquid = state.liquid_wealth() / cpi_cum
     pension = state.total_pension() / cpi_cum
+    equity = state.home_equity() / cpi_cum
     return PerPathResults(
         seed=seed,
         months=months,
-        total_wealth=_read_only(liquid + pension),
+        total_wealth=_read_only(liquid + pension + equity),
         accessible_savings=_read_only(liquid),
         pension=_read_only(pension),
+        home_equity=_read_only(equity),
         child_savings=_read_only(child_savings(state) / cpi_cum),
         low_cash=_read_only(state.cash_stress),
     )

@@ -64,16 +64,17 @@ SAVINGS_ACCOUNT_NOTE = (
     "are separate medians, so they need not add up to accessible savings."
 )
 WEALTH_PERSON_NOTE = (
-    "Savings are split equally among adults. Pensions stay with the person who holds them. "
-    "Child savings are listed separately. The parts are separate medians, so they need not add "
-    "up to household total wealth."
+    "Savings and home equity are split equally among adults. Pensions stay with the person who "
+    "holds them. Children get no share. Child savings are listed separately. The parts are "
+    "separate medians, so they need not add up to household total wealth."
 )
 
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
     {
         Group.TYPICAL: (
-            "Total wealth is accessible savings plus pension. It leaves out home equity and "
-            "child savings. The parts are separate medians, so they need not add up to the total."
+            "Total wealth is accessible savings plus pension plus home equity. Home equity is "
+            "the home's value minus the mortgage still owed. It is not cash. Child savings stay "
+            "separate. The parts are separate medians, so they need not add up to the total."
         ),
         Group.PENSION_PERSON: PENSION_PERSON_NOTE,
         Group.SAVINGS_ACCOUNT: SAVINGS_ACCOUNT_NOTE,
@@ -103,6 +104,7 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ("end_wealth_p50", "Total wealth", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_liquid", "Accessible savings", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_pension", "Pension", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("end_home_equity", "Home equity", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_child_savings", "Child savings (not in total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_wealth_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
     ("end_wealth_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),
@@ -348,6 +350,16 @@ def _reporting_outputs(
                 period=period,
                 in_group=Group.WEALTH_PERSON,
                 share_of_wealth=share,
+            )
+        )
+        outputs.append(
+            Output(
+                member_output_key(member.member, "equity_share"),
+                f"{name}: share of home equity",
+                Basis.TODAYS_MONEY,
+                member.equity_share,
+                period=period,
+                in_group=Group.WEALTH_PERSON,
             )
         )
         outputs.append(

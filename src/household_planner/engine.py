@@ -271,11 +271,13 @@ def run_simulation(
 
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
-    tot_real = liq_real + pen_real
+    equity_real = state.home_equity() / cpi_cum
+    tot_real = liq_real + pen_real + equity_real
     return SimulationResult(
         name=scenario.name,
         end_liquid=round(float(np.percentile(liq_real, 50))),
         end_pension=round(float(np.percentile(pen_real, 50))),
+        end_home_equity=round(float(np.percentile(equity_real, 50))),
         end_child_savings=round(float(np.percentile(child_savings(state) / cpi_cum, 50))),
         end_wealth_p10=round(float(np.percentile(tot_real, 10))),
         end_wealth_p50=round(float(np.percentile(tot_real, 50))),
@@ -290,6 +292,7 @@ def run_simulation(
             cpi_cum,
             {member.id: member.pension_gbp for member in household.members},
             balances.cash_gbp + balances.isa_gbp,
+            0.0 if mortgage is None else mortgage.purchase_price_gbp - mortgage.current_balance_gbp,
         ),
         savings=savings_breakdown(state, cpi_cum),
     )

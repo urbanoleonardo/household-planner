@@ -194,15 +194,29 @@ def test_mortgage_new_home_check_keeps_the_current_loan_rate(
     assert expected == pytest.approx(449_775.80, abs=0.01)
 
 
-def test_reported_wealth_still_leaves_out_home_equity() -> None:
-    """Check that reported wealth is accessible savings plus pensions, without home equity."""
-    for scenario in (SCENARIO, _rent_scenario()):
-        result = run_simulation(scenario, MARKET, n_paths=N_PATHS, months=12, seed=7, per_path=True)
-        assert result.per_path is not None
-        np.testing.assert_allclose(
-            result.per_path.total_wealth,
-            result.per_path.accessible_savings + result.per_path.pension,
-        )
+def test_reported_wealth_includes_home_equity() -> None:
+    """Check that total wealth adds home equity, and that a rent start adds none."""
+    mortgage = run_simulation(SCENARIO, MARKET, n_paths=N_PATHS, months=12, seed=7, per_path=True)
+    rent = run_simulation(
+        _rent_scenario(), MARKET, n_paths=N_PATHS, months=12, seed=7, per_path=True
+    )
+    assert mortgage.per_path is not None
+    assert rent.per_path is not None
+
+    np.testing.assert_allclose(
+        mortgage.per_path.total_wealth,
+        mortgage.per_path.accessible_savings
+        + mortgage.per_path.pension
+        + mortgage.per_path.home_equity,
+    )
+    assert np.all(mortgage.per_path.home_equity > 0)
+    np.testing.assert_array_equal(rent.per_path.home_equity, np.zeros(N_PATHS))
+    assert mortgage.end_home_equity > 0
+    assert rent.end_home_equity == 0
+    np.testing.assert_allclose(
+        rent.per_path.total_wealth,
+        rent.per_path.accessible_savings + rent.per_path.pension,
+    )
 
 
 def test_estate_charge_stays_off_for_a_rent_household() -> None:

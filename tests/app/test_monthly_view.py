@@ -127,6 +127,7 @@ def test_all_fourteen_metrics_are_labeled(
         "Pension",
         "Primary earner: pension",
         "Partner: pension",
+        "Home equity",
         "Child savings",
         "Take-home income",
         "Spending",
@@ -160,10 +161,10 @@ def test_all_fourteen_metrics_are_labeled(
 
 def test_unknown_metrics_and_share_bases_are_described() -> None:
     """Check a later metric's label and that a share always reads as a share."""
-    later = monthly.describe("home_equity", replace(_range(10), group="home"))
+    later = monthly.describe("other_wealth", replace(_range(10), group="home"))
     share = monthly.describe("low_cash_share", MonthlyShare("risks", OutputBasis.PERCENTAGE, (0,)))
 
-    assert (later.label, later.group) == ("Home equity", "Home")
+    assert (later.label, later.group) == ("Other wealth", "Home")
     assert share.basis_label == "share of simulated futures"
 
 
@@ -318,11 +319,12 @@ def test_switching_metrics_does_not_rerun(
             "Pension",
             "Primary earner: pension",
             "Partner: pension",
+            "Home equity",
             "Child savings",
         ]
         assert "Primary earner: wealth" not in wealth
         assert "Partner: wealth" not in wealth
-        assert sum(len(labels) for labels in _options(picker).values()) == 16
+        assert sum(len(labels) for labels in _options(picker).values()) == 17
         await user.should_see("Total wealth month by month · today's money")
         await user.should_see(monthly.MEDIAN_NOTE)
 

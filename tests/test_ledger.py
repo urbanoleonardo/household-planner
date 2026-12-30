@@ -76,6 +76,7 @@ def test_accounts_declare_growth_and_liquidity() -> None:
     assert list(state.accounts) == ["pot", ISA, "child", "reserve"]
     assert state.account("reserve").growth is Growth.NONE
     np.testing.assert_array_equal(state.liquid_wealth(), [3_500.0, 3_500.0])
+    np.testing.assert_array_equal(state.home_equity(), [100_000.0, 100_000.0])
 
 
 def test_declaring_an_account_twice_fails() -> None:
