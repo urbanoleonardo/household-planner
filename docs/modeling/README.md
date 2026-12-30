@@ -19,7 +19,9 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Savings drawdown](savings-drawdown.md) | When cash cannot cover the month, savings pots are spent first, then the ISA. The remortgage pot, pensions, and child savings are not drawn. | Accepted |
 | [Home equity](home-equity.md) | Total wealth includes home equity: the home's market value minus the mortgage still owed. Accessible savings stay a separate line, and a rent start adds zero equity. Wealth by person splits that equity equally among the adults. | Accepted |
 | [Mortgage interest shortfall](mortgage-interest-shortfall.md) | When the mortgage payment is smaller than that month's interest, the unpaid interest is added to the balance. | Accepted |
+| [Data-driven market run](default-market-run.md) | Every quoted wealth range uses a complete saved-fit set. The ordinary run uses UK historical fits kept outside the repository. CI and the golden baseline use a synthetic fit set labeled synthetic. A missing fit stops the run. | Proposed |
 
 The economic models apply only when a run is given their saved fits. Without them, the
 simulation uses the fixed market assumptions in the config. The
+[data-driven market run](default-market-run.md) note proposes replacing that fallback. The
 [module map](../modules.md#fitting-and-simulation) shows which modules fit and run each model.
