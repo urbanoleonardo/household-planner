@@ -119,7 +119,7 @@ def test_edits_are_tracked_and_reset(config: ConfigSet) -> None:
 
         user.find(marker="reset:starting_balances.cash_gbp").click()
         assert state.config.household == config.household
-        assert _find(user, "starting_balances.cash_gbp").value == "8000"
+        assert _find(user, "starting_balances.cash_gbp").value == "10400"
 
         user.find(marker="reset-all").click()
         assert state.config == config

@@ -70,23 +70,23 @@ No new config field is added. Equity uses the home value and mortgage the run al
 ## Worked examples
 
 Figures are invented except where they follow the synthetic example in
-`configs/example_household.yaml`. That example starts with a home bought for £400,000.00, a
-balance of £320,000.00, a rate of 4.50%, 300 months left, and a payment of £1,778.66.
+`configs/example_household.yaml`. That example starts with a home bought for £272,566.00, a
+balance of £175,655.00, a rate of 4.04%, 300 months left, and a payment of £931.06.
 
 ### Mortgage month
 
-In month 0, without a saved house-price fit, the home value is still £400,000.00.
+In month 0, without a saved house-price fit, the home value is still £272,566.00.
 
-- Interest is £320,000.00 × 4.50% / 12 = £1,200.00.
-- Principal is £1,778.66 − £1,200.00 = £578.66.
-- The balance after the month is £319,421.34.
-- Home equity is £400,000.00 − £319,421.34 = £80,578.66 in future pounds.
+- Interest is £175,655.00 × 4.04% / 12 = £591.37.
+- Principal is £931.06 − £591.37 = £339.69.
+- The balance after the month is £175,315.31.
+- Home equity is £272,566.00 − £175,315.31 = £97,250.69 in future pounds.
 - Today's money divides that equity by the month's cumulative CPI. On the synthetic example
-  with 50,000 paths, 120 months, and seed 2026, the median equity in month 0 is £80,380.
+  with 50,000 paths, 120 months, and seed 2026, the median equity in month 0 is £97,011.
 - Total wealth is accessible savings plus pensions plus that equity, all in today's money.
-- Accessible savings stay the liquid pots. They do not include the £80,578.66.
+- Accessible savings stay the liquid pots. They do not include the £97,250.69.
 
-The full house value is not added. Adding £400,000.00 would count the unpaid mortgage as
+The full house value is not added. Adding £272,566.00 would count the unpaid mortgage as
 wealth.
 
 On a two-adult household, each adult's share of that month-0 equity is half of the equity in
@@ -171,7 +171,7 @@ Every other gap stays at its recorded value.
 ## Reproducing
 
 The mortgage month follows from the synthetic example's balance, rate, and payment, with the
-monthly interest share of the annual rate. The repayment payment of £1,778.66 matches that
+monthly interest share of the annual rate. The repayment payment of £931.06 matches that
 balance, rate, and 300-month term. No historical data is used.
 
 A run of `configs/example_household.yaml` and `configs/example_market.yaml` with 50,000 paths,

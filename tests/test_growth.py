@@ -177,9 +177,9 @@ def test_household_spending_uses_growth_settings() -> None:
     draws.set_month(11)
     inflation = _inflation(11)
 
-    np.testing.assert_allclose(spending.living(inflation), 1_200.0 * 1.03)
-    np.testing.assert_allclose(spending.fixed_bills(inflation), 900.0 * 1.04)
-    np.testing.assert_allclose(spending.discretionary(inflation), 300.0 * 1.02)
+    np.testing.assert_allclose(spending.living(inflation), 1_080.30 * 1.03)
+    np.testing.assert_allclose(spending.fixed_bills(inflation), 533.87 * 1.04)
+    np.testing.assert_allclose(spending.discretionary(inflation), 673.83 * 1.02)
     np.testing.assert_allclose(spending.shock(inflation), 0.1 / 12.0 * 2_000.0 * 1.03)
 
 
@@ -192,7 +192,7 @@ def test_living_variation_keeps_the_level() -> None:
         reference.set_month(month)
         noise = reference.normal("spending.living", 0.0, 0.1)
         inflation = _inflation(month)
-        expected = 1_200.0 * inflation.cumulative * (1.0 + noise)
+        expected = 1_080.30 * inflation.cumulative * (1.0 + noise)
         np.testing.assert_allclose(spending.living(inflation), expected)
 
 
@@ -243,7 +243,7 @@ def test_childcare_uses_growth_since_the_start() -> None:
     ledgers, _ = _run(_event("child_1", growth=GrowthSetting("fixed", 0.05)), 25)
 
     cost = channel_total(ledgers[24].outflow, Outflow.CHILD)
-    np.testing.assert_allclose(cost, 1_000.0 * 1.05 ** (25 / 12))
+    np.testing.assert_allclose(cost, 644.89 * 1.05 ** (25 / 12))
 
 
 def test_spending_goals_use_growth() -> None:
@@ -273,7 +273,7 @@ def test_spending_goals_use_growth() -> None:
     SpendingItemRun(item, draws).step(Phase.SPENDING, context)
     SavingsPotRun(pot, account, draws).step(Phase.SAVING, context)
 
-    np.testing.assert_allclose(channel_total(ledger.outflow, Outflow.OUTFLOW_GOALS), 82.4)
+    np.testing.assert_allclose(channel_total(ledger.outflow, Outflow.OUTFLOW_GOALS), 21.8669)
     np.testing.assert_allclose(
         channel_total(ledger.surplus_saving, "spending_goal:savings_pot"), 515.0
     )

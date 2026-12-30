@@ -164,7 +164,7 @@ end of the simulation in today's money, by:
 | Offer B with income cap | £805,284 | -£18,876 | -£7,483 | +£7,660 |
 | Offer B without income cap | £755,178 | -£19,277 | -£7,735 | +£7,871 |
 
-The added item follows CPI with no margin. Gifts spends £80 a month with no growth in the
+The added item follows CPI with no margin. Gifts spends £21.23 a month with no growth in the
 example, and its change uses fixed 0% growth. Both amounts use `amount_basis: today`.
 
 ## Limits

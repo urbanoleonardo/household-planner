@@ -22,6 +22,7 @@ from household_planner.house_prices import (
     DEFAULT_PROPERTY_TYPE,
     driver_id,
 )
+from household_planner.ledger import Outflow, channel_total
 from household_planner.macro import Macro
 from household_planner.rates import (
     BANK_RATE,
@@ -263,7 +264,12 @@ def _record_engine(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 "savings": None if rates is None else rates.savings_monthly,
                 "expected": None
                 if rates is None
-                else rates.mortgage_rate(loan.balance / state.home_value),
+                else rates.mortgage_rate(
+                    # The rate is set before this month's payment, and settle runs after it.
+                    (loan.balance + channel_total(ledger.outflow, Outflow.MORTGAGE))
+                    / (1.0 + loan.rate / 12.0)
+                    / state.home_value
+                ),
             }
         )
         original(state, ledger, month, *args)

@@ -1,7 +1,15 @@
 # Household inputs for the household planner.
 #
-# These values are invented examples. To use your own, copy this file to a folder outside the
-# repository and replace the values.
+# These values follow published UK averages so the example stays relatable. To use your own,
+# copy this file to a folder outside the repository and replace the values.
+# Pay: ONS ASHE April 2026, median full-time gross annual earnings £40,911, and the 4.5% rise.
+# Spending: ONS Family Spending, financial year ending 2025, weekly averages times 52/12.
+# Home: UK House Price Index, October 2026, UK average £272,566.
+# Mortgage: UK Finance average fixed-rate balance £175,655, Bank of England outstanding
+# secured rate 4.04% in October 2026, and the repayment payment for that balance, rate, and term.
+# Savings: ONS Wealth and Assets Survey, April 2020 to March 2022, median net financial wealth
+# £10,400 and median private pension wealth £19,700 per adult.
+# Childcare: Coram Childcare Survey 2026, England full-time nursery after funded hours.
 #
 # Every key is required except these optional keys:
 #   top level: start_month, simulation_months
@@ -47,10 +55,10 @@ country: uk
 # The optional pension_mix sets a pension's investment mix. Without it, the pension holds 70%
 # equity_developed and 30% bond_returns.
 members:
-  - {id: primary, name: Primary earner, pension_gbp: 40000.0}
+  - {id: primary, name: Primary earner, pension_gbp: 19700.0}
   - id: partner
     name: Partner
-    pension_gbp: 20000.0
+    pension_gbp: 19700.0
     # The job this member holds at month 0. Every job has the same required keys. When growth,
     # the bonus, or the RSU grant is null, the settings that depend on it may be null too.
     # An optional end sets the first month without this job.
@@ -58,9 +66,9 @@ members:
       # Id of the member who holds this job.
       member: partner
       # Annual base salary before tax.
-      base_salary_gbp: 55000.0
+      base_salary_gbp: 40911.0
       # Expected annual salary growth and its spread. Use null for no growth or variation.
-      salary_growth_mean: 0.025
+      salary_growth_mean: 0.045
       salary_growth_std: 0.015
       # Expected annual bonus as a share of base salary, and its spread. Use null for no bonus.
       bonus_target_pct: 0.08
@@ -97,20 +105,20 @@ members:
 # The optional isa_mix sets the ISA's investment mix. Without it, the ISA holds 100%
 # equity_developed.
 starting_balances:
-  cash_gbp: 8000.0
-  isa_gbp: 5000.0
+  cash_gbp: 10400.0
+  isa_gbp: 0.0
 
 # Monthly spending.
 spending:
   # Living costs, which rise with CPI. The floor is the lowest they can fall to, and the noise
   # is the spread of the random change added each month.
-  living_monthly_gbp: 1200.0
+  living_monthly_gbp: 1080.30
   living_floor_monthly_gbp: 700.0
   living_noise_std_gbp: 100.0
   # Fixed bills, which rise with CPI times fixed_bills_cpi_multiplier in the market file.
-  fixed_bills_monthly_gbp: 900.0
+  fixed_bills_monthly_gbp: 533.87
   # Discretionary spending, which rises with CPI.
-  discretionary_monthly_gbp: 300.0
+  discretionary_monthly_gbp: 673.83
   # Occasional one-off costs: expected number per year, and the smallest and largest size.
   shock_annual_probability: 0.1
   shock_min_gbp: 1000.0
@@ -124,24 +132,24 @@ spending:
   items:
     - id: holiday
       name: Holiday
-      monthly_gbp: 150.0
+      monthly_gbp: 252.63
       growth: {mode: fixed, rate: 0.0}
       end: 6
     - id: laptop
       name: New laptop
-      monthly_gbp: 100.0
+      monthly_gbp: 6.50
       growth: {mode: fixed, rate: 0.0}
       end: 12
     - id: gifts
       name: Gifts
-      monthly_gbp: 80.0
+      monthly_gbp: 21.23
       growth: {mode: fixed, rate: 0.0}
       end: 120
 
 # Cash reserve. Surplus fills it up to the target, which rises with CPI.
 emergency_fund:
-  initial_target_gbp: 20000.0
-  later_target_gbp: 25000.0
+  initial_target_gbp: 10400.0
+  later_target_gbp: 10400.0
   # Month when the later target replaces the initial one.
   switch_month: 60
   # Cash below this level counts as cash stress.
@@ -171,15 +179,15 @@ estate_charge:
 # Mortgage at the start of the simulation.
 mortgage:
   # Price paid for the home.
-  purchase_price_gbp: 400000.0
+  purchase_price_gbp: 272566.0
   # Outstanding mortgage balance.
-  current_balance_gbp: 320000.0
+  current_balance_gbp: 175655.0
   # Current annual interest rate.
-  initial_rate: 0.045
+  initial_rate: 0.0404
   # Months left on the mortgage term.
   remaining_months: 300
   # Current monthly mortgage payment.
-  monthly_payment_gbp: 1778.66
+  monthly_payment_gbp: 931.06
   # The optional area and property_type choose the saved house price fit the home follows.
   # area is an area code without dots and defaults to K02000001, the United Kingdom.
   # property_type is all, detached, semi_detached, terraced, or flat, and defaults to all.
@@ -217,8 +225,8 @@ shared_events:
       childcare_start_age_months: 12
       childcare_end_age_months: 60
       # Monthly childcare fee before and after childcare_fee_change_age_months.
-      childcare_early_monthly_gbp: 1000.0
-      childcare_late_monthly_gbp: 1200.0
+      childcare_early_monthly_gbp: 644.89
+      childcare_late_monthly_gbp: 575.12
       childcare_fee_change_age_months: 36
       # Monthly childcare support received while an income cap is active.
       childcare_support_monthly_gbp: 150.0
@@ -247,7 +255,7 @@ shared_events:
       # Cash kept back from the deposit, on top of the later emergency fund target.
       contingency_gbp: 15000.0
       # Largest monthly mortgage payment and the term of the new mortgage.
-      max_monthly_mortgage_gbp: 2500.0
+      max_monthly_mortgage_gbp: 1013.0
       mortgage_term_months: 300
       # Moving costs other than property transaction tax.
       move_fees_gbp: 8000.0
@@ -267,8 +275,8 @@ scenarios:
         timing: {start: 0, end: null}
         config:
           member: primary
-          base_salary_gbp: 90000.0
-          salary_growth_mean: 0.035
+          base_salary_gbp: 40911.0
+          salary_growth_mean: 0.045
           salary_growth_std: 0.015
           bonus_target_pct: 0.05
           bonus_std: 0.02
@@ -301,8 +309,8 @@ scenarios:
         timing: {start: 0, end: null}
         config:
           member: primary
-          base_salary_gbp: 90000.0
-          salary_growth_mean: 0.035
+          base_salary_gbp: 40911.0
+          salary_growth_mean: 0.045
           salary_growth_std: 0.015
           bonus_target_pct: 0.05
           bonus_std: 0.02
@@ -327,8 +335,8 @@ scenarios:
             - {member: primary, months: 6, unpaid_monthly_pay_gbp: 750.0}
           childcare_start_age_months: 12
           childcare_end_age_months: 60
-          childcare_early_monthly_gbp: 1000.0
-          childcare_late_monthly_gbp: 1200.0
+          childcare_early_monthly_gbp: 644.89
+          childcare_late_monthly_gbp: 575.12
           childcare_fee_change_age_months: 36
           childcare_support_monthly_gbp: 150.0
           income_caps: []
@@ -346,8 +354,8 @@ scenarios:
         timing: {start: 0, end: null}
         config:
           member: primary
-          base_salary_gbp: 80000.0
-          salary_growth_mean: 0.03
+          base_salary_gbp: 40911.0
+          salary_growth_mean: 0.045
           salary_growth_std: 0.018
           bonus_target_pct: 0.12
           bonus_std: 0.04
@@ -373,8 +381,8 @@ scenarios:
         timing: {start: 0, end: null}
         config:
           member: primary
-          base_salary_gbp: 80000.0
-          salary_growth_mean: 0.03
+          base_salary_gbp: 40911.0
+          salary_growth_mean: 0.045
           salary_growth_std: 0.018
           bonus_target_pct: 0.12
           bonus_std: 0.04
@@ -399,8 +407,8 @@ scenarios:
             - {member: primary, months: 6, unpaid_monthly_pay_gbp: 750.0}
           childcare_start_age_months: 12
           childcare_end_age_months: 60
-          childcare_early_monthly_gbp: 1000.0
-          childcare_late_monthly_gbp: 1200.0
+          childcare_early_monthly_gbp: 644.89
+          childcare_late_monthly_gbp: 575.12
           childcare_fee_change_age_months: 36
           childcare_support_monthly_gbp: 150.0
           income_caps: []

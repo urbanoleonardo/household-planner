@@ -82,11 +82,11 @@ def test_mortgage_month_matches_the_synthetic_example() -> None:
     """Check the mortgage-month worked example on the synthetic household."""
     month = _traced(SCENARIO, 1)[0]
     payment = SCENARIO.household.mortgage.monthly_payment_gbp
-    principal = payment - 320_000.0 * 0.045 / 12.0
+    principal = payment - 175_655.0 * 0.0404 / 12.0
 
     np.testing.assert_allclose(month.outflows[Outflow.MORTGAGE], np.full(N_PATHS, payment))
     np.testing.assert_array_equal(month.outflows[Outflow.RENT], np.zeros(N_PATHS))
-    np.testing.assert_allclose(month.closing["mortgage"], np.full(N_PATHS, 320_000.0 - principal))
+    np.testing.assert_allclose(month.closing["mortgage"], np.full(N_PATHS, 175_655.0 - principal))
     assert np.all(np.isfinite(month.closing["home_value"]))
     assert np.all(month.closing["home_value"] > 0.0)
 
@@ -136,11 +136,11 @@ def test_new_home_check_on_a_rent_household_uses_the_market_rate(
         seed=7,
         supplied_paths={"mortgage_rate": rate},
     )
-    expected_loan = float(loan_for_payment(2_500.0, np.array([0.048]), 300)[0])
+    expected_loan = float(loan_for_payment(1_013.0, np.array([0.048]), 300)[0])
 
     assert result.home_budget_3 is not None
     assert seen["loan"] == pytest.approx(expected_loan, abs=0.01)
-    assert expected_loan == pytest.approx(436_302.49, abs=0.01)
+    assert expected_loan == pytest.approx(176_789.77, abs=0.01)
 
 
 def test_rent_new_home_check_does_not_count_the_example_home(
@@ -189,10 +189,10 @@ def test_mortgage_new_home_check_keeps_the_current_loan_rate(
         seed=7,
         supplied_paths={"mortgage_rate": rate},
     )
-    expected = float(loan_for_payment(2_500.0, np.array([0.045]), 300)[0])
+    expected = float(loan_for_payment(1_013.0, np.array([0.0404]), 300)[0])
 
     assert seen["loan"] == pytest.approx(expected, abs=0.01)
-    assert expected == pytest.approx(449_775.80, abs=0.01)
+    assert expected == pytest.approx(191_114.78, abs=0.01)
 
 
 def test_reported_wealth_includes_home_equity() -> None:

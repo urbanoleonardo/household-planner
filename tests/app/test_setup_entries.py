@@ -207,7 +207,7 @@ def test_item_edits_reset_stale_and_saved_sets(tmp_path: Any) -> None:
         await user.should_see("Results are out of date.")
         assert _household(state).spending.items[0].monthly_gbp == 175.0
         user.find(marker="reset:spending.items.0.monthly_gbp").click()
-        assert _household(state).spending.items[0].monthly_gbp == 150.0
+        assert _household(state).spending.items[0].monthly_gbp == 252.63
         _set(user, "spending.items.0.monthly_gbp", "175")
         store = Store(tmp_path)
         store.save("Items", state.config, {})
