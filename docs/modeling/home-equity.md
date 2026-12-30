@@ -23,8 +23,10 @@ savings. Equity is not spent to cover a month.
   cumulative CPI. Home value, the mortgage balance, and the mortgage payment stay in future
   pounds, as the monthly Home group already shows them.
 - Child savings stay outside total wealth.
-- Wealth by person stays each adult's pension plus an equal share of accessible savings. It
-  does not split home equity.
+- Wealth by person splits home equity equally among the adults. Children get no share. Each
+  adult's wealth is that adult's pension, an equal share of accessible savings, and an equal
+  share of home equity, in today's money. A rent start adds zero equity to each adult.
+  Negative equity is shared the same way.
 
 A later purchase or sale is not part of this rule. New home still reports a budget. It does
 not buy a home, sell a home, or change selling costs. Rent, market models, and the savings-draw
@@ -35,6 +37,8 @@ unchanged. That shortfall is left for later work and is not added to the loan by
 
 - The decision that home wealth is equity, that total wealth includes that equity, and that
   accessible savings stay a separate line because equity is not cash.
+- The decision that wealth by person splits home equity equally among the adults, and that
+  children get no share.
 - The current home path: a mortgage start holds a simulated home value and a mortgage balance.
   A rent start holds neither. See [Rent housing](rent-housing.md) and
   [House price model](house-prices.md).
@@ -81,15 +85,24 @@ In month 0, without a saved house-price fit, the home value is still £400,000.0
 The full house value is not added. Adding £400,000.00 would count the unpaid mortgage as
 wealth.
 
+On a two-adult household, each adult's share of that month-0 equity is half of the equity in
+today's money. Each adult's wealth is that adult's pension, half of accessible savings, and
+that half share of equity. The two adults' wealth figures are separate medians, so they need
+not add up to household total wealth.
+
 ### Negative equity
 
 A home worth £300,000.00 with £320,000.00 still owed has equity of −£20,000.00. Total wealth
-falls by that amount. The household still cannot spend the home to cover the month.
+falls by that amount. The household still cannot spend the home to cover the month. On a
+two-adult household, each adult's share of that equity is −£10,000.00 before today's-money
+conversion.
 
 ### Rent month
 
 A rent start with rent of £1,400.00 has no home value and no mortgage. Home equity is £0.
-Total wealth is accessible savings plus pensions, the same sum as before this rule.
+Total wealth is accessible savings plus pensions, the same sum as before this rule. Each
+adult's wealth is that adult's pension plus an equal share of accessible savings. The equity
+share is £0.
 
 ### Equity is not spent
 
@@ -142,7 +155,8 @@ Every other gap stays at its recorded value.
 - The New home budget still floors usable equity at zero. That budget check is separate from
   reported wealth.
 - New home still reports a budget. It does not buy or sell a home.
-- Wealth by person still leaves out home equity.
+- Wealth by person splits home equity equally among the adults. It does not give children a
+  share.
 - A remaining mortgage at term end stays in place, as [Mortgage payoff](mortgage-payoff.md)
   describes. A payment smaller than the interest is unchanged.
 - Home value and the mortgage in the monthly Home group stay in future pounds. Home equity in

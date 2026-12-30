@@ -2,9 +2,13 @@
 
 import dataclasses
 
+import numpy as np
+
+from household_planner.comparison import member_results
 from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
+from household_planner.ledger import HouseholdState, Mortgage
 from household_planner.result import SimulationResult, member_pension_metric
 
 SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
@@ -36,9 +40,13 @@ def test_run_returns_each_member_and_each_savings_account() -> None:
     assert result.savings.other_savings >= 0
     for member in result.members:
         assert member.pension_added == member.end_pension - round(starts[member.member])
+        mortgage = SCENARIO.household.mortgage
+        assert mortgage is not None
+        start_equity = mortgage.purchase_price_gbp - mortgage.current_balance_gbp
         start_wealth = starts[member.member] + (
             SCENARIO.household.starting_balances.cash_gbp
             + SCENARIO.household.starting_balances.isa_gbp
+            + start_equity
         ) / len(SCENARIO.members)
         assert member.wealth_added == member.end_wealth - round(start_wealth)
         monthly = result.monthly[member_pension_metric(member.member)]
@@ -68,7 +76,55 @@ def test_one_adult_keeps_that_pension_and_all_savings() -> None:
     assert member.member == scenario.members[0]
     assert member.end_pension == result.end_pension
     assert member.savings_share == result.end_liquid
-    assert member.end_wealth < result.end_wealth_p50
+    assert member.end_wealth == result.end_wealth_p50
     assert member.pension_added == member.end_pension - round(start)
     assert result.monthly is not None
     assert result.monthly[member_pension_metric(member.member)].p50[-1] == member.end_pension
+
+
+def _equity_state(home_value: float, balance: float, *, owns_home: bool = True) -> HouseholdState:
+    """Return a one-path, two-adult household with invented home and pension balances."""
+    mortgage = Mortgage(
+        balance=np.array([balance]),
+        rate=np.array([0.045]),
+        remaining_months=np.array([300.0]),
+        payment=np.array([1_778.66]),
+    )
+    return HouseholdState(
+        1,
+        cash=0.0,
+        pensions={"primary": 100_000.0, "partner": 40_000.0},
+        mortgage=mortgage,
+        home_value=home_value,
+        owns_home=owns_home,
+    )
+
+
+def test_adults_split_home_equity_equally() -> None:
+    """Check that each adult receives an equal share of home equity, including negative equity."""
+    positive = member_results(
+        _equity_state(400_000.0, 320_000.0),
+        np.ones(1),
+        {"primary": 100_000.0, "partner": 40_000.0},
+        0.0,
+        80_000.0,
+    )
+    negative = member_results(
+        _equity_state(300_000.0, 320_000.0),
+        np.ones(1),
+        {"primary": 100_000.0, "partner": 40_000.0},
+        0.0,
+        -20_000.0,
+    )
+    rent = member_results(
+        _equity_state(400_000.0, 320_000.0, owns_home=False),
+        np.ones(1),
+        {"primary": 100_000.0, "partner": 40_000.0},
+        0.0,
+        0.0,
+    )
+
+    assert [member.end_wealth for member in positive] == [140_000, 80_000]
+    assert [member.end_wealth for member in negative] == [90_000, 30_000]
+    assert [member.end_wealth for member in rent] == [100_000, 40_000]
+    assert [member.wealth_added for member in positive] == [0, 0]

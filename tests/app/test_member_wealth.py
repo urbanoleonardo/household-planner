@@ -163,7 +163,7 @@ def test_one_adult_shows_that_pension_and_all_savings(config: ConfigSet) -> None
     assert outputs[member_output_key(member.member, "pension")].value == result.end_pension
     assert outputs[member_output_key(member.member, "savings_share")].value == result.end_liquid
     assert outputs[member_output_key(member.member, "wealth")].value == member.end_wealth
-    assert member.end_wealth < result.end_wealth_p50
+    assert member.end_wealth == result.end_wealth_p50
     assert "Partner:" not in " ".join(output.label for output in outputs.values())
 
 

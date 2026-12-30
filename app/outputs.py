@@ -64,9 +64,9 @@ SAVINGS_ACCOUNT_NOTE = (
     "are separate medians, so they need not add up to accessible savings."
 )
 WEALTH_PERSON_NOTE = (
-    "Savings are split equally among adults. Pensions stay with the person who holds them. "
-    "Home equity stays household wealth and is not split among people. Child savings are listed "
-    "separately. The parts are separate medians, so they need not add up to household total wealth."
+    "Savings and home equity are split equally among adults. Pensions stay with the person who "
+    "holds them. Children get no share. Child savings are listed separately. The parts are "
+    "separate medians, so they need not add up to household total wealth."
 )
 
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(

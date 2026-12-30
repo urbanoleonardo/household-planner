@@ -59,7 +59,7 @@ class MemberResult:
 
     Money figures are whole pounds in today's money. `member` is the member id.
     Each figure is its own median, so a person's wealth need not equal that person's
-    pension plus the savings share.
+    pension plus the savings share plus an equal share of home equity.
     """
 
     member: str

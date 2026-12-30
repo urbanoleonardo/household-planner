@@ -292,6 +292,7 @@ def run_simulation(
             cpi_cum,
             {member.id: member.pension_gbp for member in household.members},
             balances.cash_gbp + balances.isa_gbp,
+            0.0 if mortgage is None else mortgage.purchase_price_gbp - mortgage.current_balance_gbp,
         ),
         savings=savings_breakdown(state, cpi_cum),
     )

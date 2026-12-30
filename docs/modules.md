@@ -318,8 +318,8 @@ values.
 ### `src/household_planner/comparison.py`
 
 Builds each future's final results and compares two runs future by future with
-`compare_results`. It also summarizes each adult's pension and wealth, and splits accessible
-savings into cash, the ISA, and other savings.
+`compare_results`. It also summarizes each adult's pension and wealth, including an equal
+share of home equity, and splits accessible savings into cash, the ISA, and other savings.
 
 - **Inputs:** the final household state, or two results run with `per_path=True`.
 - **Outputs:** `PerPathResults`, a `PairedDifference` for each wealth metric, each adult's
