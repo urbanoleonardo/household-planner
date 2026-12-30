@@ -449,7 +449,7 @@ and mobile. It holds no simulation logic.
 | `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs |
 | `app/state.py` | The state of one app session |
 | `app/adapter.py` | Loads config sets and runs their scenarios on the engine |
-| `app/fits.py` | Reads the saved fits kept beside a config set |
+| `app/fits.py` | Reads saved fits, including the ordinary UK historical set |
 | `app/run.py` | Run controls, progress, and cancellation |
 | `app/edits.py` | Tracking and resetting edits to config objects |
 | `app/outputs.py` | Labels, groups, and money bases for the engine's outputs |
@@ -503,6 +503,7 @@ model.
 | --- | --- |
 | `configs/` | Synthetic example household, market assumptions, and an example of the saved-fit format |
 | `data/` | Openly licensed historical series with their provenance, listed in [Data sources](../data/README.md) |
+| `fits/uk/` | UK historical saved fits for the ordinary app run. Parameter draws only; raw investment series stay outside the repository |
 | `docs/modeling/` | Modeling notes, indexed in the [modeling notes index](modeling/README.md) |
 | `docs/screenshots/` | Screenshots of the app used in the README |
 | `tests/` | Simulator tests, with app tests in `tests/app/` and data checks in `tests/evaluation/` |

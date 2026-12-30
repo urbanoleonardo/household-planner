@@ -75,7 +75,8 @@ def test_own_event_is_edited_reset_and_run() -> None:
 
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
-        assert state.results == tuple(run_scenarios(state.config, n_paths=5))
+        expected = tuple(run_scenarios(state.config, n_paths=5, fits=state.fits.used))
+        assert state.results == expected
 
         user.find(marker="editor-reset-all").click()
         assert state.config == CONFIG

@@ -3,6 +3,7 @@
 import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -41,11 +42,13 @@ class _FakeRun:
         self.gate = threading.Event()
         self.gate.set()
         self.fail = False
+        self.fits: object = None
 
     def __call__(
-        self, _: ConfigSet, names: tuple[str, ...], *, n_paths: int, seed: int
+        self, _: ConfigSet, names: tuple[str, ...], *, n_paths: int, seed: int, fits: object = None
     ) -> Iterator[ScenarioResult]:
         self.calls.append((tuple(names), n_paths))
+        self.fits = fits
         return self._runs(names)
 
     def _runs(self, names: tuple[str, ...]) -> Iterator[ScenarioResult]:
@@ -53,7 +56,8 @@ class _FakeRun:
             assert self.gate.wait(10)
             if self.fail:
                 raise ConfigError("synthetic failure")
-            yield self.sample[name]
+            run = self.sample[name]
+            yield run if not self.fits else replace(run, fits=self.fits)  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -152,7 +156,8 @@ def test_checkboxes_choose_the_scenarios(config: ConfigSet) -> None:
 
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
-        assert state.results == tuple(run_scenarios(config, names[1:], n_paths=5))
+        expected = tuple(run_scenarios(config, names[1:], n_paths=5, fits=state.fits.used))
+        assert state.results == expected
 
         _tick(user, 1, True)
         await user.should_see("The included scenarios changed since the last run.")

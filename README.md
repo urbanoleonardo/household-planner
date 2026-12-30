@@ -61,9 +61,9 @@ and starts the server. You can also run `uv run --extra app python -m app.main` 
 repository root.
 
 It opens at `http://127.0.0.1:8080`. Choose **Run simulation**, or **Run** on mobile, to see the
-results. The **Models** area shows how the economic models work. The example run uses fixed
-market assumptions; fitted models appear once you [fit them](#fit-economic-models) and start the
-app with that config folder.
+results. The **Models** area shows how the economic models work. The ordinary run uses the UK
+historical saved fits in `fits/uk`. Those files hold parameter draws, not the raw investment
+series. An external config folder with its own complete fit set still runs with those fits.
 
 To use your own household, pass the folder that holds your config files:
 
@@ -128,14 +128,13 @@ The command writes `household.yaml` and `market.yaml` in the new folder and leav
 folder unchanged. Start the app with the new folder. A household with no jobs also needs
 `--usd-to-gbp`.
 
-To use fitted economic models in the app, [fit them](#fit-economic-models) into a `fits/` folder
-inside that config folder. The app's runs use the fits the engine supports, and the Models area
-shows every saved fit there.
+To use your own fitted models, [fit them](#fit-economic-models) into a `fits/` folder inside
+that config folder. A complete set there is used instead of the committed UK historical fits.
 
 ## Fit economic models
 
-Without saved fits, the simulator uses the fixed market assumptions in the market config. To
-fit every model to historical data, run this command with your config folder:
+The ordinary app run loads the UK historical fits stored in `fits/uk`. To fit every model again,
+or to fit a personal config folder, run this command with a folder outside the repository:
 
 ```bash
 uv run python -m household_planner.fit_all ~/household-planner-data
@@ -161,8 +160,9 @@ uv run python -m household_planner.correlations \
   ~/household-planner-data/fits ~/household-planner-data/investment-data
 ```
 
-The app uses the fits in that folder when you start it with the config folder. In Python, pass
-them to the engine:
+The app uses a folder's own fits when you start it with that config folder. Fitting writes only
+outside the repository. Refreshing the committed UK set is a separate copy of the JSON fits
+into `fits/uk`; do not copy the downloaded investment series. In Python, pass fits to the engine:
 
 ```python
 from pathlib import Path
@@ -184,8 +184,8 @@ result = run_simulation(scenario, market, n_paths=10_000, fits=fits)
 Fitting economic models and simulating households are separate stages. The `*_model.py` modules
 fit economic drivers to historical data and save each fit as a JSON file of parameter draws.
 `engine.py` then runs a vectorized NumPy Monte Carlo simulation with a deterministic seed, using
-those saved fits or the fixed market assumptions. Each month it advances the market, applies
-the starting setup and the scenario's life events, and settles the household's balances.
+those saved fits. Each month it advances the market, applies the starting setup and the
+scenario's life events, and settles the household's balances.
 
 `config.py` loads the starting setup. `events/job.py` applies a current job and a New job,
 including an optional sign-on bonus. `events/child.py` applies a Child and its income caps.

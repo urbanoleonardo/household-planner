@@ -2,9 +2,8 @@
 
 Usage: `./scripts/run-app.sh [CONFIG_FOLDER]`
 
-To use fitted economic models, first run
-`uv run python -m household_planner.fit_all CONFIG_FOLDER`, which saves them in the folder's
-`fits` directory.
+A checkout with no folder uses the UK historical fits in `fits/uk`. An external config folder
+with its own complete `fits` set runs with those fits.
 """
 
 from __future__ import annotations

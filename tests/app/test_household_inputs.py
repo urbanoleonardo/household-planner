@@ -152,7 +152,7 @@ def test_edits_mark_results_stale_and_feed_the_next_run(config: ConfigSet) -> No
             await asyncio.sleep(0.1)
         assert not state.stale
         assert "hp-dim" not in shell.results.classes
-        expected = tuple(run_scenarios(state.config, n_paths=5))
+        expected = tuple(run_scenarios(state.config, n_paths=5, fits=state.fits.used))
         assert state.results == expected
         assert _find(user, "reference").value == state.scenario_names[1]
 
