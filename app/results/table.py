@@ -16,6 +16,7 @@ from app.outputs import (
     Basis,
     Group,
     Output,
+    assumption_line,
     group_heading,
     housing_note,
     is_budget,
@@ -23,6 +24,7 @@ from app.outputs import (
     is_price,
 )
 from app.results import compare
+from app.results.charts import run_fit_versions
 from app.style import box, button, dot, text
 
 if TYPE_CHECKING:
@@ -121,6 +123,7 @@ CSS = """
   .hp-scenario-head > button.hp-inspect-name {
     flex: 1; min-width: 0; overflow-wrap: anywhere;
   }
+  .hp-assumption-line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
   .hp-measures { display: flex; flex-direction: column; gap: 4px; }
   .hp-measures h4 {
     margin: 6px 0 0; font-size: 11px; font-weight: 650; line-height: 1.3; color: var(--muted);
@@ -367,6 +370,9 @@ def _card(
             _name_button(shell, run, f"inspect-card:{run.name}")
             if run is base:
                 text("Reference", "hp-badge", "span")
+        text(assumption_line(run_fit_versions(shell)), "hp-assumption-line").mark(
+            f"card-assumptions:{run.name}"
+        )
         measures = box("hp-measures")
 
         def toggle() -> None:

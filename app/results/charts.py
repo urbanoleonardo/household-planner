@@ -21,9 +21,16 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nicegui import ui
 
 from app.adapter import ScenarioResult
+from app.fits import LoadedFits
 from app.outputs import (
+    ASSUMPTIONS_TOPIC,
+    DRIVER_GROUPS,
+    DRIVERS_NOTE,
+    PESSIMISTIC_NOTE,
     START_MONTH_NOTE,
+    TODAYS_MONEY_NOTE,
     Output,
+    assumption_lead,
     housing_note,
     is_budget,
     is_price,
@@ -94,6 +101,26 @@ CSS = """
 .hp-no-housing {
   background: var(--soft); border-radius: 8px; padding: 8px 10px; font-size: 13px;
   color: var(--muted); overflow-wrap: anywhere;
+}
+.hp-trust {
+  display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(240px, .9fr);
+  gap: 12px; align-items: stretch; min-width: 0; container-type: inline-size;
+}
+.hp-assumptions { min-width: 0; }
+.hp-assumptions h3 { overflow-wrap: anywhere; }
+.hp-facts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hp-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hp-fact strong { font-size: 14px; }
+.hp-fact p, .hp-assumption-line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.hp-driver-links { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.hp button.hp-driver-link {
+  min-height: 40px; padding: 7px 10px; overflow-wrap: anywhere; white-space: normal;
+}
+@container (max-width: 860px) {
+  .hp-trust { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .hp-trust { grid-template-columns: minmax(0, 1fr); }
 }
 """
 
@@ -739,8 +766,51 @@ def _housed_title(
     return f"{reason} {title(rows[0].name)}"
 
 
+def fit_versions(fits: LoadedFits) -> tuple[str, ...]:
+    """Return the data versions of the fits a run used."""
+    return tuple(source.version for loaded in fits.values() for source in loaded.fit.data)
+
+
+def run_fit_versions(shell: Shell) -> tuple[str, ...]:
+    """Return the data versions of the fits that produced the quoted range."""
+    results = shell.state.results
+    return fit_versions(results[0].fits) if results else ()
+
+
+def _open_driver(shell: Shell, driver_id: str) -> None:
+    """Open the Models page for one fitted driver group."""
+    shell.models.open_driver(driver_id)
+
+
+def render_assumptions(shell: Shell) -> None:
+    """Draw the assumptions that produced the wealth range."""
+    versions = run_fit_versions(shell)
+    with box("hp-card hp-assumptions").mark("assumptions"):
+        text(ASSUMPTIONS_TOPIC, "hp-topic")
+        text(assumption_lead(versions), tag="h3")
+        with box("hp-facts"):
+            with box("hp-fact"):
+                text("Money basis", tag="strong")
+                text(TODAYS_MONEY_NOTE, tag="p")
+            with box("hp-fact"):
+                text("What Pessimistic means", tag="strong")
+                text(PESSIMISTIC_NOTE, tag="p")
+            with box("hp-fact"):
+                text("Drivers in this run", tag="strong")
+                text(DRIVERS_NOTE, tag="p")
+                with box("hp-driver-links"):
+                    for label, driver_id in DRIVER_GROUPS:
+                        link = button(
+                            label,
+                            partial(_open_driver, shell, driver_id),
+                            "hp-driver-link",
+                        )
+                        link.mark(f"assumptions:{driver_id}")
+                        link.props(f'aria-label="How {label.lower()} is modeled"')
+
+
 def render_wealth(shell: Shell) -> None:
-    """Draw the wealth range chart."""
+    """Draw the wealth range chart and the assumptions beside it."""
     rows = series_of(shell.state)
     ui.html(CSS, sanitize=False, tag="style")
     title = wealth_title(rows, compare.reference(shell.state).name)
@@ -748,8 +818,10 @@ def render_wealth(shell: Shell) -> None:
         "The bar runs from the pessimistic to the optimistic outcome, the dark line is typical, "
         "and 8 in 10 simulated futures fall inside the bar."
     )
-    with _card(f"Wealth in {_end(rows)}", title, caption, "chart:wealth"):
-        _image(partial(wealth_chart, rows), title, rows, "wealth", full=True)
+    with box("hp-trust"):
+        with _card(f"Wealth in {_end(rows)}", title, caption, "chart:wealth"):
+            _image(partial(wealth_chart, rows), title, rows, "wealth", full=True)
+        render_assumptions(shell)
 
 
 def _split(rows: Sequence[Series], reference: str) -> None:
