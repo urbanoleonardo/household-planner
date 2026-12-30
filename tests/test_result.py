@@ -9,6 +9,7 @@ from household_planner.result import OUTPUT_BASIS, OutputBasis, SimulationResult
 WEALTH = (
     "end_liquid",
     "end_pension",
+    "end_home_equity",
     "end_child_savings",
     "end_wealth_p10",
     "end_wealth_p50",
@@ -29,7 +30,7 @@ def _result() -> SimulationResult:
 
 
 def test_result_keeps_existing_output_names() -> None:
-    """Check that the result has the scenario name and the 12 existing outputs."""
+    """Check that the result has the scenario name and the summary outputs."""
     names = [f.name for f in dataclasses.fields(SimulationResult)]
 
     assert names[0] == "name"

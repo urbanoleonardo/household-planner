@@ -65,8 +65,8 @@ SAVINGS_ACCOUNT_NOTE = (
 )
 WEALTH_PERSON_NOTE = (
     "Savings are split equally among adults. Pensions stay with the person who holds them. "
-    "Child savings are listed separately. The parts are separate medians, so they need not add "
-    "up to household total wealth."
+    "Home equity stays household wealth and is not split among people. Child savings are listed "
+    "separately. The parts are separate medians, so they need not add up to household total wealth."
 )
 
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
@@ -104,6 +104,7 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ("end_wealth_p50", "Total wealth", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_liquid", "Accessible savings", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_pension", "Pension", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("end_home_equity", "Home equity", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_child_savings", "Child savings (not in total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_wealth_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
     ("end_wealth_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),

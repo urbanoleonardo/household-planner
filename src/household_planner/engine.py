@@ -277,6 +277,7 @@ def run_simulation(
         name=scenario.name,
         end_liquid=round(float(np.percentile(liq_real, 50))),
         end_pension=round(float(np.percentile(pen_real, 50))),
+        end_home_equity=round(float(np.percentile(equity_real, 50))),
         end_child_savings=round(float(np.percentile(child_savings(state) / cpi_cum, 50))),
         end_wealth_p10=round(float(np.percentile(tot_real, 10))),
         end_wealth_p50=round(float(np.percentile(tot_real, 50))),

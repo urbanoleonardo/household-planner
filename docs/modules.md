@@ -297,7 +297,7 @@ The typed result of a run. `OUTPUT_BASIS` labels each summary output as nominal,
 or a percentage.
 
 - **Inputs:** summary values and optional detailed outputs from the engine.
-- **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances,
+- **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances, ending home equity,
   mortgage outcomes, cash stress, and house budgets. `members` holds each adult's pension,
   savings share, and wealth. `savings` splits accessible savings into cash, the ISA, and other
   savings. When the run asks for them, `monthly` holds monthly metrics, including each member's

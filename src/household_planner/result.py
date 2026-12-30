@@ -195,6 +195,7 @@ class SimulationResult:
     name: str
     end_liquid: int
     end_pension: int
+    end_home_equity: int
     end_child_savings: int
     end_wealth_p10: int
     end_wealth_p50: int
@@ -216,6 +217,7 @@ OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(
     {
         "end_liquid": OutputBasis.TODAYS_MONEY,
         "end_pension": OutputBasis.TODAYS_MONEY,
+        "end_home_equity": OutputBasis.TODAYS_MONEY,
         "end_child_savings": OutputBasis.TODAYS_MONEY,
         "end_wealth_p10": OutputBasis.TODAYS_MONEY,
         "end_wealth_p50": OutputBasis.TODAYS_MONEY,

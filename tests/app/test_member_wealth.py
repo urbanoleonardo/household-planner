@@ -21,6 +21,7 @@ from app.outputs import (
     SAVINGS_ISA,
     SAVINGS_OTHER,
     WEALTH_PERSON_NOTE,
+    Basis,
     Group,
     describe_outputs,
     group_heading,
@@ -137,6 +138,9 @@ def test_person_and_account_rows_follow_household_totals(
         )
     assert outputs["end_pension"].value == run.result.end_pension
     assert outputs["end_liquid"].value == run.result.end_liquid
+    assert outputs["end_home_equity"].label == "Home equity"
+    assert outputs["end_home_equity"].value == run.result.end_home_equity
+    assert outputs["end_home_equity"].basis is Basis.TODAYS_MONEY
     assert "General investment" not in " ".join(labels)
 
 

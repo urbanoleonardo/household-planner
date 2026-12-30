@@ -86,10 +86,11 @@ def _texts(element: ui.element) -> list[str]:
 def test_outputs_are_grouped_by_question(runs: tuple[ScenarioResult, ...]) -> None:
     """Check the order, labels, and group headings of the outputs."""
     outputs = runs[0].outputs
-    assert [o.label for o in outputs[:4]] == [
+    assert [o.label for o in outputs[:5]] == [
         "Total wealth",
         "Accessible savings",
         "Pension",
+        "Home equity",
         "Child savings (not in total wealth)",
     ]
     swing = [o.label for o in outputs if o.group is Group.SWING]

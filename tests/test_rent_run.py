@@ -211,6 +211,8 @@ def test_reported_wealth_includes_home_equity() -> None:
     )
     assert np.all(mortgage.per_path.home_equity > 0)
     np.testing.assert_array_equal(rent.per_path.home_equity, np.zeros(N_PATHS))
+    assert mortgage.end_home_equity > 0
+    assert rent.end_home_equity == 0
     np.testing.assert_allclose(
         rent.per_path.total_wealth,
         rent.per_path.accessible_savings + rent.per_path.pension,

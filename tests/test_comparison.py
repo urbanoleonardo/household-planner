@@ -49,6 +49,7 @@ def _invented(wealth: list[float]) -> SimulationResult:
         (
             "end_liquid",
             "end_pension",
+            "end_home_equity",
             "end_child_savings",
             "end_wealth_p10",
             "end_wealth_p50",
@@ -89,6 +90,7 @@ def test_per_path_percentiles_match_the_summary() -> None:
     ]
     assert round(float(np.percentile(paths.accessible_savings, 50))) == result.end_liquid
     assert round(float(np.percentile(paths.pension, 50))) == result.end_pension
+    assert round(float(np.percentile(paths.home_equity, 50))) == result.end_home_equity
     assert round(float(np.percentile(paths.child_savings, 50))) == result.end_child_savings
     assert paths.low_cash.dtype == bool
     assert 0 < result.low_cash_pct < 100
