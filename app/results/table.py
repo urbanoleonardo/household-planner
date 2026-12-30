@@ -17,6 +17,7 @@ from app.outputs import (
     Group,
     Output,
     group_heading,
+    housing_note,
     is_budget,
     is_home_check,
     is_price,
@@ -158,24 +159,40 @@ def _delta(output: Output, base: Output) -> None:
     text(compare.format_difference(output, gap), f"hp-delta {tone}")
 
 
-def _heading(output: Output, tag: str, explain: bool, compared: bool, budgets: bool) -> None:
+def _heading(
+    output: Output,
+    tag: str,
+    explain: bool,
+    compared: bool,
+    budgets: bool,
+    housing: str | None = None,
+) -> None:
     """Draw a group's heading, the note beside it, and its explanation."""
     heading, note = group_heading(output)
     with text(heading, tag=tag):
         text(f" ({note})", "hp-group-note", "span")
-        explanation = _explanation(output.group, compared, budgets) if explain else None
+        explanation = _explanation(output.group, compared, budgets, housing) if explain else None
         if explanation and tag == "span":
             text(explanation, "hp-group-note hp-explain", "span")
     if explanation and tag != "span":
         text(explanation, "hp-explain")
 
 
-def _explanation(group: Group, compared: bool, budgets: bool) -> str | None:
+def _explanation(
+    group: Group, compared: bool, budgets: bool, housing: str | None = None
+) -> str | None:
     if group is Group.RISKS:
         return compare.RATE_NOTE if compared else None
     if group is Group.HOUSING and not budgets:
         return None
+    if group is Group.HOUSING and housing is not None:
+        return housing
     return GROUP_NOTES.get(group)
+
+
+def _housing_note(runs: Sequence[ScenarioResult]) -> str:
+    """Return the housing note for the results on this page."""
+    return housing_note(output for run in runs for output in run.outputs)
 
 
 def _has_budgets(runs: tuple[ScenarioResult, ...]) -> bool:
@@ -249,7 +266,14 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
                 if first.group is not group:
                     group = first.group
                     with box("hp-group", "tr"), box(tag="th").props(f"colspan={len(runs) + 1}"):
-                        _heading(first, "span", True, len(runs) > 1, _has_budgets(runs))
+                        _heading(
+                            first,
+                            "span",
+                            True,
+                            len(runs) > 1,
+                            _has_budgets(runs),
+                            _housing_note(runs),
+                        )
                 check += is_budget(first.key)
                 label = row_label(outputs, check)
                 with box(tag="tr"):
@@ -313,7 +337,7 @@ def _measures(
         if output.group is not group or measures is None:
             group = output.group
             budgets = any(key.startswith("home_budget_") for key in shown)
-            _heading(output, "h4", explain, run is not base, budgets)
+            _heading(output, "h4", explain, run is not base, budgets, _housing_note(runs))
             measures = box(tag="dl")
         with measures:
             text(_card_label(output, runs, check), tag="dt")

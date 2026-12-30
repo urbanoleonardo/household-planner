@@ -21,7 +21,14 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nicegui import ui
 
 from app.adapter import ScenarioResult
-from app.outputs import BUDGET_NOTE, Output, is_budget, is_price, month_label
+from app.outputs import (
+    START_MONTH_NOTE,
+    Output,
+    housing_note,
+    is_budget,
+    is_price,
+    month_label,
+)
 from app.results import compare
 from app.style import box, button, dot, text
 
@@ -773,10 +780,16 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
     with card:
         text(topic, "hp-topic")
         title = text("", tag="h3").style("overflow-wrap: anywhere")
-        text(
-            "Typical next-home budget at each date against the price, on the same price basis.",
-            "hp-muted",
+        note = housing_note(output for row in housed for output in row.outputs.values())
+        sentence = (
+            "Typical next-home budget at each date against the price, on the same price basis."
+            if note != START_MONTH_NOTE
+            else (
+                "Each budget is in the money of the month that checks it. "
+                "The price is in the money of the start month."
+            )
         )
+        text(sentence, "hp-muted")
         chart = box()
         with box("hp-legend"):
             for row in housed:
@@ -795,7 +808,7 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
             high.props("outlined dense").mark("target-high")
             button("Update range", lambda: update()).mark("target-apply")
         error = text("", "hp-target-error").props("role=alert")
-        text(BUDGET_NOTE, "hp-muted")
+        text(note, "hp-muted")
         chance = next(
             (
                 row.outputs["could_not_buy_pct"]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import calendar as month_names
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -56,6 +56,14 @@ BUDGET_NOTE = (
     "The price is carried into that same month's money, so the two can be compared. "
     "A price below the typical budget can still fail on some futures."
 )
+START_MONTH_NOTE = (
+    "Each budget is in the money of the month that checks it. "
+    "The price is in the money of the start month. "
+    "The purchase-month check uses that start-month money. "
+    "Earlier checks use different money, so those amounts should not be subtracted. "
+    "A price below the typical budget can still fail on some futures."
+)
+START_MONTH_MARK = "money of the start month"
 AFTER_END = "After the simulation ends"
 """The note shown for a housing output whose month falls after the simulation ends."""
 
@@ -160,6 +168,17 @@ def is_price(key: str) -> bool:
 def is_home_check(key: str) -> bool:
     """Return whether an output belongs to a next-home budget check."""
     return is_budget(key) or is_price(key)
+
+
+def housing_note(outputs: Iterable[Output]) -> str:
+    """Return the housing note for a set of labeled outputs.
+
+    Today's-money prices are carried into each check month. A start-month price stays in
+    start-month money, so earlier checks are not on the same basis as that price.
+    """
+    if any(START_MONTH_MARK in output.label for output in outputs):
+        return START_MONTH_NOTE
+    return BUDGET_NOTE
 
 
 HOUSE_PRICES = ("home_price_1", "home_price_2", "home_price_3")
@@ -328,10 +347,19 @@ def describe_outputs(
                 else _price_in_month(home, month, market, fit)
             )
             if home is not None and home.config.amount_basis != "today" and date is not None:
-                text = f"New home price in {date} (money of the start month)"
+                text = f"New home price in {date} ({START_MONTH_MARK})"
         else:
             value = getattr(result, key)
             late = value is None and key in months and months[key] >= horizon
+            if (
+                is_budget(key)
+                and home is not None
+                and home.config.amount_basis != "today"
+                and month is not None
+                and date is not None
+                and month != home.timing.start
+            ):
+                text = f"Next-home budget in {date} (money of that check month)"
         threshold = thresholds.get(key)
         outputs.append(Output(key, text, basis, value, month, date, threshold, period, late, group))
         if key == "end_child_savings":

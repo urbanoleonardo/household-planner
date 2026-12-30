@@ -16,6 +16,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app.adapter import load_inputs, run_scenarios
 from app.inputs.timeline import summary
 from app.layout import Shell
+from app.outputs import BUDGET_NOTE, START_MONTH_NOTE
 from app.results import charts
 from app.state import AppState
 from app.storage import Store
@@ -175,6 +176,53 @@ def test_results_show_the_purchase_outcomes() -> None:
             await user.should_see("Chance the household could not buy the new home")
             await user.should_see("could not buy the new home")
             await user.should_see("same month's money")
+
+    asyncio.run(visit())
+
+
+def _start_month_config() -> ConfigSet:
+    home = next(event for event in CONFIG.household.shared_events if event.id == "home")
+    changed = replace(home, config=replace(home.config, amount_basis="start_month"))
+    return replace(
+        CONFIG,
+        household=replace(
+            CONFIG.household,
+            shared_events=tuple(
+                changed if event.id == "home" else event for event in CONFIG.household.shared_events
+            ),
+        ),
+    )
+
+
+def test_start_month_results_name_each_figure_money() -> None:
+    """Check that start-month prices are not described as the same basis as earlier budgets."""
+    config = _start_month_config()
+    (run,) = run_scenarios(config, [FIRST], n_paths=5)
+    outputs = {output.key: output for output in run.outputs}
+
+    assert outputs["home_price_1"].value == EXAMPLE_PRICE
+    assert outputs["home_price_3"].value == EXAMPLE_PRICE
+    assert (
+        outputs["home_budget_1"].label == "Next-home budget in Jan 2036 (money of that check month)"
+    )
+    assert (
+        outputs["home_budget_2"].label == "Next-home budget in Jan 2037 (money of that check month)"
+    )
+    assert outputs["home_budget_3"].label == "Next-home budget in Jan 2039"
+    assert outputs["home_price_1"].label == "New home price in Jan 2036 (money of the start month)"
+    assert outputs["home_price_3"].label == "New home price in Jan 2039 (money of the start month)"
+
+    state = AppState(config, "Example", results=(run,), ran_with=config, n_paths=5)
+
+    async def visit() -> None:
+        async with user_simulation(lambda: Shell(state)) as user:
+            await user.open("/")
+            await user.should_see(START_MONTH_NOTE)
+            await user.should_see("money of that check month")
+            await user.should_see("The price is in the money of the start month.")
+            await user.should_not_see("same month's money")
+            await user.should_not_see("on the same price basis")
+            await user.should_not_see(BUDGET_NOTE)
 
     asyncio.run(visit())
 
