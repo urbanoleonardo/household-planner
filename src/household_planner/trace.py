@@ -20,7 +20,7 @@ from household_planner.ledger import (
     channel_total,
     entries_total,
 )
-from household_planner.tax_and_mortgage import mortgage_cash_payment
+from household_planner.tax_and_mortgage import mortgage_cash_payment, mortgage_closing_balance
 
 CASH = "cash"
 MORTGAGE = "mortgage"
@@ -205,11 +205,11 @@ class Tracer:
         loan = self._state.mortgage
         interest = loan.balance * (loan.rate / 12.0)
         charged = mortgage_cash_payment(loan.balance, loan.rate, loan.payment)
-        principal = charged - interest
-        paid = np.maximum(0.0, principal)
+        raw = loan.balance + interest - charged
+        closing = mortgage_closing_balance(loan.balance, loan.rate, loan.payment)
         self._returns[MORTGAGE] += interest
         self._repayment += charged
-        self._dropped[MORTGAGE] += (principal - paid) + _floor(loan.balance - paid)
+        self._dropped[MORTGAGE] += closing - raw
 
     def draw(self, name: str, amount: Amount) -> None:
         """Record a cash shortfall drawn from a savings pot or the ISA."""

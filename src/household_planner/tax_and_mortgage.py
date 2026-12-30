@@ -74,6 +74,20 @@ def mortgage_cash_payment(
     return np.minimum(np.maximum(payment, 0.0), owed)
 
 
+def mortgage_closing_balance(
+    balance: np.ndarray, annual_rate: np.ndarray, payment: np.ndarray
+) -> np.ndarray:
+    """Return the balance after this month's interest and cash charge.
+
+    Interest is added, then the cash charged this month is taken off. A payment smaller
+    than the interest raises the balance by the unpaid interest. The balance does not go
+    below zero.
+    """
+    interest = balance * (annual_rate / 12.0)
+    charged = mortgage_cash_payment(balance, annual_rate, payment)
+    return np.maximum(0.0, balance + interest - charged)
+
+
 def loan_for_payment(payment: float, annual_rate: np.ndarray, term: int) -> np.ndarray:
     """Return the loan that a monthly `payment` repays over `term` months."""
     r_m = annual_rate / 12.0

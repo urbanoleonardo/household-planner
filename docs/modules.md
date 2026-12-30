@@ -282,7 +282,8 @@ different configs.
 
 Mortgage payment, the cash charged in a month, the loan a payment repays, LTV spreads, and
 house budget. Payments and loans handle a 0% rate. The cash charged in a month is capped at
-the amount still owed, so a paid-off loan charges nothing.
+the amount still owed, so a paid-off loan charges nothing. A payment smaller than that
+month's interest adds the unpaid interest to the balance.
 
 - **Inputs:** loan principal, rate, and remaining term; LTV; maximum loan, available deposit,
   fees, and a `Jurisdiction`.

@@ -8,6 +8,7 @@ from household_planner.tax_and_mortgage import (
     ltv_rate_spread,
     monthly_pmt,
     mortgage_cash_payment,
+    mortgage_closing_balance,
     solve_max_house,
 )
 
@@ -39,6 +40,17 @@ def test_mortgage_cash_payment_caps_at_the_amount_still_owed() -> None:
     charged = mortgage_cash_payment(balance, annual_rate, payment)
 
     np.testing.assert_allclose(charged, [1_003.75, 0.0, 1_778.66])
+
+
+def test_mortgage_closing_balance_adds_unpaid_interest() -> None:
+    """Check that a payment smaller than the interest raises the balance."""
+    balance = np.array([10_000.0, 10_000.0, 320_000.0, 1_000.0, 0.0])
+    annual_rate = np.array([0.045, 0.045, 0.045, 0.045, 0.045])
+    payment = np.array([20.0, 0.0, 1_778.66, 1_778.66, 1_778.66])
+
+    closing = mortgage_closing_balance(balance, annual_rate, payment)
+
+    np.testing.assert_allclose(closing, [10_017.50, 10_037.50, 319_421.34, 0.0, 0.0])
 
 
 @pytest.mark.parametrize(

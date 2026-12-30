@@ -18,6 +18,7 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Mortgage payoff](mortgage-payoff.md) | The mortgage payment stops when the loan is paid off. A remaining balance at term end is left in place, with no balloon payment. | Accepted |
 | [Savings drawdown](savings-drawdown.md) | When cash cannot cover the month, savings pots are spent first, then the ISA. The remortgage pot, pensions, and child savings are not drawn. | Accepted |
 | [Home equity](home-equity.md) | Total wealth includes home equity: the home's market value minus the mortgage still owed. Accessible savings stay a separate line, and a rent start adds zero equity. Wealth by person splits that equity equally among the adults. | Accepted |
+| [Mortgage interest shortfall](mortgage-interest-shortfall.md) | When the mortgage payment is smaller than that month's interest, the unpaid interest is added to the balance. | Proposed |
 
 The economic models apply only when a run is given their saved fits. Without them, the
 simulation uses the fixed market assumptions in the config. The
