@@ -1,12 +1,16 @@
 # New home purchase
 
-Status: proposed.
+Status: accepted.
+
+Accepted on 30 December 2026. The accepted rule buys a New home at a required price, sells the
+current home when the household owns one, and leaves a future that cannot afford the price in
+its current housing.
 
 ## Rule
 
 A New home buys a home in its start month at a price the household sets. The price is required.
-A scenario holds at most one New home. Until this rule is accepted and built, New home still
-only reports a budget.
+A scenario holds at most one New home. Until this rule is built, New home still only reports a
+budget.
 
 ### Amounts
 
@@ -33,8 +37,8 @@ today's money. A config that leaves out `amount_basis` is read as `start_month`.
 events carried over from before the future-amounts rule store `amount_basis: start_month`.
 
 A New home with no price is rejected before the run, with an error that names the scenario, the
-event, and the key. The synthetic example receives a synthetic price of £550,000.00 in today's
-money when the price field is added.
+event, and the key. When the price field is added, the synthetic example uses the published
+mover average of £335,551.00 in today's money.
 
 ### Budget checks
 
@@ -142,8 +146,10 @@ scaled price can be compared with the affordable budget on the same price basis.
 - The decision that the deposit and the costs come from sale proceeds and cash, then the
   savings pots, then the ISA, and that the remortgage pot stays for the mortgage.
 - The decision that the new loan takes the loan-to-value premium at purchase.
-- The decision that a New home requires a price, that the synthetic example gets a synthetic
-  price, and that a scenario holds one New home.
+- The decision that a New home requires a price, that the synthetic example uses the published
+  mover average, and that a scenario holds one New home.
+- [UK averages](../uk-averages.md), for the Great Britain former owner-occupier price of
+  £335,551 in the October 2026 UK House Price Index.
 - [Amounts for future events](future-amounts.md), [Rent housing](rent-housing.md),
   [Home equity](home-equity.md), [Savings drawdown](savings-drawdown.md),
   [Interest rate models](interest-rates.md), and [House price model](house-prices.md).
@@ -179,7 +185,7 @@ names the scenario, the event, and the key.
   name: Home
   timing: {start: 108, end: null}
   config:
-    price_gbp: 550000.0
+    price_gbp: 335551.0
     selling_cost_rate: 0.10
     contingency_gbp: 15000.0
     max_monthly_mortgage_gbp: 2500.0
@@ -189,8 +195,8 @@ names the scenario, the event, and the key.
     amount_basis: today
 ```
 
-The figures above are invented. The synthetic example keeps its other New home fields and gains
-this synthetic price when the field is added.
+The price is the published mover average. The other figures above are invented. The synthetic
+example keeps its other New home fields and gains this price when the field is added.
 
 ## Worked examples
 
@@ -201,12 +207,12 @@ Ireland home-mover bands. The loan figures use the repayment formula in the simu
 sale, owner, band-boundary, rent, cannot-afford, shortfall, and whole-price figures are already
 in that month's money, including the later target after it has been carried forward.
 
-- **Scaled amounts.** At month 108, a £550,000.00 price becomes £717,625.25, a £2,500.00
+- **Scaled amounts.** At month 108, a £335,551.00 price becomes £437,817.95, a £2,500.00
   payment limit becomes £3,261.93, £8,000.00 of fees become £10,438.19, and £15,000.00 kept
   aside becomes £19,571.60. The later emergency-fund target of £25,000.00 becomes £32,619.33.
-  An earlier check at month 72 uses a price of £656,728.76. The selling-cost rate stays 10%.
-- **Start-month basis.** With `amount_basis: start_month`, a £550,000.00 price at month 108
-  stays £550,000.00.
+  An earlier check at month 72 uses a price of £400,665.44. The selling-cost rate stays 10%.
+- **Start-month basis.** With `amount_basis: start_month`, a £335,551.00 price at month 108
+  stays £335,551.00.
 - **Sale.** A home worth £520,000.00 has selling costs of £52,000.00. If £280,000.00 is still
   owed, the sale adds £188,000.00 to cash.
 - **Owner purchase.** The same sale leaves cash at £192,000.00 when cash was £4,000.00. The
@@ -245,7 +251,7 @@ in that month's money, including the later target after it has been carried forw
 ## Expected effect
 
 This note changes no engine or app behavior. `tests/golden_baseline.json` stays unchanged
-while the note is proposed and while buying is still unbuilt.
+while buying is still unbuilt.
 
 When buying is later built, a scenario with a New home can leave its current housing path.
 Paths that buy turn accessible savings into home equity, and total wealth falls by selling
@@ -258,7 +264,7 @@ The size follows the price, the sale, and the costs. In the owner example, trans
 are £83,500.00. In the rent example, they are £23,000.00, and each later month also saves the
 rent. The synthetic example's current mixed-basis budgets at month 108 are about £897,000 to
 £987,000. Those budgets are not yet on one price basis, so they are not a purchase test. A
-£550,000.00 price in today's money is about £717,625.25 at month 108 with 3% CPI, before
+£335,551.00 price in today's money is about £437,817.95 at month 108 with 3% CPI, before
 house-price moves and path-by-path inflation.
 
 Building the purchase will change the golden baseline, because the synthetic example has a
@@ -295,8 +301,9 @@ Stamp duty is £2,500.00 on the slice from £125,000.00 to £250,000.00, then 5%
 repayment formulas. The owner loan of £552,500.00 is 85% of £650,000.00, and its payment at
 4.80% is £3,165.81. That owner loan uses a £3,200.00 payment limit. The rent loan of
 £429,789.12 is the £2,500.00 payment at 4.95%. The later emergency-fund target uses the same
-month factor as the other amounts: at month 108, £25,000.00 becomes £32,619.33. No historical
-data is used.
+month factor as the other amounts: at month 108, £25,000.00 becomes £32,619.33. The published
+mover price of £335,551.00 becomes £437,817.95 at month 108 and £400,665.44 at month 72. No
+other historical data is used.
 
 This note does not change the engine. A run of `configs/example_household.yaml` and
 `configs/example_market.yaml` with 50,000 paths, 120 months, seed 2026, the estate charge off,
