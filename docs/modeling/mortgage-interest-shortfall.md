@@ -1,9 +1,9 @@
 # Mortgage interest shortfall
 
-Status: proposed.
+Status: accepted.
 
-When the mortgage payment is smaller than that month's interest, the unpaid interest is
-added to the balance.
+Accepted on 30 December 2026. The accepted rule adds unpaid interest to the balance when
+the mortgage payment is smaller than that month's interest.
 
 ## Rule
 
