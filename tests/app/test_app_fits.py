@@ -282,6 +282,10 @@ def test_app_runs_with_fits_and_names_them(folder: Path) -> None:
         await user.should_see("Fitted models:")
         user.find("Run simulation").click()
         await user.should_see("Economic drivers used for these results", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         assert all(set(run.fits) == set(synthetic_fits()) for run in state.results)
         await user.should_see("cpi.json")
 

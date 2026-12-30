@@ -14,7 +14,7 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app import layout
-from app.adapter import ScenarioResult, load_inputs, run_scenarios
+from app.adapter import ScenarioResult, StressOutcome, load_inputs, run_scenarios
 from app.layout import Shell
 from app.run import NONE_INCLUDED, QUICK_PATHS, SIZES
 from app.state import AppState
@@ -65,6 +65,10 @@ def fake(sample: dict[str, ScenarioResult], monkeypatch: pytest.MonkeyPatch) -> 
     """Replace the engine with a controllable stand-in."""
     stand_in = _FakeRun(sample)
     monkeypatch.setattr(layout, "run_scenarios", stand_in)
+    monkeypatch.setattr(
+        "app.run.run_one_stress",
+        lambda _config, name, case, **_kwargs: StressOutcome(case, name, 1),
+    )
     return stand_in
 
 
@@ -87,7 +91,7 @@ def _find(user: User, marker: str) -> Any:
 
 async def _until(done: Callable[[], bool]) -> None:
     """Wait until a condition holds."""
-    for _ in range(200):
+    for _ in range(500):
         if done():
             return
         await asyncio.sleep(0.02)
@@ -115,6 +119,7 @@ def test_default_size_and_quick_option(config: ConfigSet, fake: _FakeRun) -> Non
         assert _find(user, "run-size").props["value"] == "50000"
         user.find("Run simulation").click()
         await user.should_see("Based on 50,000 simulated futures per scenario", retries=100)
+        await _until(lambda: not state.running)
 
         _choose(user, "run-size", QUICK_PATHS)
         assert state.n_paths == QUICK_PATHS
@@ -130,6 +135,7 @@ def test_default_size_and_quick_option(config: ConfigSet, fake: _FakeRun) -> Non
         _choose(user, "run-size-mobile", QUICK_PATHS)
         user.find("Run again").click()
         await user.should_see("Based on 10,000 simulated futures per scenario", retries=100)
+        await _until(lambda: not state.running)
         assert [paths for _, paths in fake.calls] == [50_000, 10_000]
         assert "hp-dim" not in shell.results.classes
 
@@ -156,6 +162,7 @@ def test_checkboxes_choose_the_scenarios(config: ConfigSet) -> None:
 
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        await _until(lambda: not state.running)
         expected = tuple(run_scenarios(config, names[1:], n_paths=5, fits=state.fits.used))
         assert state.results == expected
 
@@ -193,6 +200,7 @@ def test_progress_and_cancel_keep_previous_results(config: ConfigSet, fake: _Fak
     async def check(user: User, shell: Shell) -> None:
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        await _until(lambda: not state.running)
         earlier = state.results
 
         _tick(user, 1, False)
@@ -249,6 +257,7 @@ def test_failed_run_offers_try_again(config: ConfigSet, fake: _FakeRun) -> None:
         fake.fail = False
         user.find("Try again").click()
         await user.should_see("Side by side", retries=100)
+        await _until(lambda: not state.running)
         earlier = state.results
 
         _tick(user, 1, False)

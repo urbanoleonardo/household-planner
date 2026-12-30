@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -17,15 +18,22 @@ from household_planner.config import (
     MarketPriors,
     load_config_set,
 )
+from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.config_migration import earlier_config_error, is_earlier_folder
 from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
+from household_planner.fits import FitError
 from household_planner.result import SimulationResult
+from household_planner.stress_cases import CASES, run_stress_case
 
 DEFAULT_PATHS = 50_000
 DEFAULT_SEED = 2026
+STRESS_SOURCES_VARIABLE = "HOUSEHOLD_PLANNER_STRESS_SOURCES"
+"""Folder of downloaded market series for the named stress cases, outside the repository."""
+STRESS_DATA_FOLDER = "stress-data"
+"""Folder inside an external config folder that can hold those market series."""
 
 
 @dataclass(frozen=True)
@@ -149,3 +157,79 @@ def run_scenarios(
     """
     scenarios = _choose(config, scenario_names, current_month)
     return _run(scenarios, config.market, n_paths, seed, months, fits)
+
+
+@dataclass(frozen=True)
+class StressOutcome:
+    """One named stress case for one scenario.
+
+    Attributes:
+        case: The case name.
+        scenario: The scenario that was run.
+        end_wealth_p50: Ending typical total wealth in today's money, or `None` if the case failed.
+        error: Why the case did not finish, or `None` when it quoted a figure.
+    """
+
+    case: str
+    scenario: str
+    end_wealth_p50: int | None = None
+    error: str | None = None
+
+
+def stress_sources_folder(config_folder: str | Path | None = None) -> Path | None:
+    """Return the folder of market series for the stress cases, or `None` if none is set.
+
+    The ordinary checkout reads `HOUSEHOLD_PLANNER_STRESS_SOURCES`. An external config folder
+    uses its `stress-data` folder when that folder exists, otherwise the config folder itself.
+    Folders inside the repository are ignored so raw series stay outside the checkout.
+    """
+    override = os.environ.get(STRESS_SOURCES_VARIABLE)
+    if override:
+        return Path(override).expanduser()
+    if config_folder is None:
+        return None
+    root = Path(config_folder).expanduser()
+    nested = root / STRESS_DATA_FOLDER
+    folder = nested if nested.is_dir() else root
+    try:
+        resolved = folder.resolve()
+    except OSError:
+        return folder
+    if resolved.is_relative_to(REPOSITORY_ROOT):
+        return None
+    return folder
+
+
+def run_one_stress(
+    config: ConfigSet,
+    scenario_name: str,
+    case: str,
+    *,
+    n_paths: int = DEFAULT_PATHS,
+    seed: int = DEFAULT_SEED,
+    months: int | None = None,
+    current_month: CalendarMonth | None = None,
+    fits: LoadedFits = NO_FITS,
+    sources: str | Path | None = None,
+) -> StressOutcome:
+    """Run one stress case with the same settings as the quoted range.
+
+    A failure is returned on the outcome so the Monte Carlo results can stay on screen.
+    """
+    if case not in CASES:
+        return StressOutcome(case, scenario_name, error=f"{case}: unknown stress case.")
+    try:
+        (scenario,) = _choose(config, [scenario_name], current_month)
+        result = run_stress_case(
+            case,
+            scenario,
+            config.market,
+            engine_fits(fits),
+            n_paths=n_paths,
+            months=months,
+            seed=seed,
+            sources=sources,
+        )
+    except (ConfigError, FitError, ValueError, OSError) as error:
+        return StressOutcome(case, scenario_name, error=str(error) or type(error).__name__)
+    return StressOutcome(case, scenario_name, result.end_wealth_p50)

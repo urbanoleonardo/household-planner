@@ -77,6 +77,10 @@ def test_shell_starts_empty_and_runs(config: ConfigSet) -> None:
         for group in Group:
             await user.should_see(group_heading(outputs[group])[0])
         assert [run.name for run in state.results] == list(names)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         assert not state.running and state.error is None
 
     _visit(state, check)

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.adapter import DEFAULT_PATHS, DEFAULT_SEED, ScenarioResult
+from app.adapter import DEFAULT_PATHS, DEFAULT_SEED, ScenarioResult, StressOutcome
 from app.fits import FitSet, load_fits, load_ordinary_fits
 from app.style import CB_SOFT
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod, local_month
@@ -39,6 +39,7 @@ class AppState:
         config_folder: The external folder the inputs came from, which also holds saved fits.
             `None` means the ordinary checkout, which uses the committed UK historical fits.
         fits: The saved fits for the next run.
+        stress: Named stress cases from the last run, beside the Monte Carlo range.
     """
 
     config: ConfigSet | None
@@ -60,6 +61,7 @@ class AppState:
     current_month: CalendarMonth = field(default_factory=local_month)
     config_folder: Path | None = None
     fits: FitSet = field(default_factory=FitSet, init=False)
+    stress: tuple[StressOutcome, ...] = ()
 
     def __post_init__(self) -> None:
         if self.baseline is None:

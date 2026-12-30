@@ -305,6 +305,10 @@ def test_results_note_stale_state_and_saved_sets(tmp_path: Path) -> None:
         await user.should_see(growth.RANGE_NOTE, retries=100)
         await user.should_see(growth.PERSONAL_NOTE)
         assert _find(user, "range-note") in _find(user, "chart:wealth").descendants()
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         _set(user, f"{LIVING}.rate", "2")
         await user.should_see("Results are out of date.")
 

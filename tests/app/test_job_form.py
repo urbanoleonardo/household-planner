@@ -163,6 +163,10 @@ def test_current_job_edits_reset_save_and_run(tmp_path: Path) -> None:
         _set(user, "config.base_salary_gbp", "57000")
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         expected = tuple(run_scenarios(state.config, n_paths=5, fits=state.fits.used))
         assert state.results == expected
         store = Store(tmp_path)

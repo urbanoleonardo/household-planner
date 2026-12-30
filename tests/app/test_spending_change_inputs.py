@@ -256,6 +256,10 @@ def test_edits_save_and_links_include_spending_change(tmp_path: Path) -> None:
     async def visit(user: User, state: AppState) -> None:
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         user.find(marker="add-event").click()
         user.find(marker="add:spending_change").click()
         _set(user, "config.item_name", "Car")

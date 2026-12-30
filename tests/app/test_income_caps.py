@@ -253,6 +253,10 @@ def test_cap_edit_marks_results_out_of_date() -> None:
     async def visit(user: User, state: AppState) -> None:
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         _open_child(user)
         _set(user, "config.income_caps.0.cap_gbp", "65000")
         await user.should_see("out of date")

@@ -11,11 +11,20 @@ from typing import TYPE_CHECKING, Any, cast
 from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
-from app.adapter import DEFAULT_PATHS, ScenarioResult
+from app.adapter import (
+    DEFAULT_PATHS,
+    ScenarioResult,
+    StressOutcome,
+    run_one_stress,
+    stress_sources_folder,
+)
 from app.fits import FITS_FOLDER, LoadedFits, driver_label, fixed_drivers
 from app.inputs.scenarios import carry_reference
 from app.inputs.validation import Validation
+from app.outputs import stress_label
 from app.style import box, button, text
+from household_planner.config import ConfigSet
+from household_planner.stress_cases import CASES
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -123,7 +132,7 @@ class RunControls:
         self.ran_names: tuple[str, ...] | None = None
         self.total = 0
         self._cancel: asyncio.Event | None = None
-        self._leftover: asyncio.Future[ScenarioResult] | None = None
+        self._leftover: asyncio.Future[Any] | None = None
         self._sizes: list[ui.element] = []
         self._none_note: ui.label | None = None
         self._empty_note: ui.label | None = None
@@ -502,8 +511,12 @@ class RunControls:
                     return
                 finished.append(task.result())
             state.results, state.ran_with = tuple(finished), config
+            state.stress = ()
             carry_reference(shell)
             self.ran_paths, self.ran_names = n_paths, names
+            shell.refresh_results()
+            if not await self._run_stress(pinned, names, n_paths, seed, fits, cancel):
+                return
         except Exception as error:  # noqa: BLE001 - the banner reports any failed run
             _LOG.exception("The simulation run failed.")
             state.error = str(error) or type(error).__name__
@@ -512,3 +525,72 @@ class RunControls:
             state.running = False
             shell.refresh_banner()
             shell.refresh_results()
+
+    async def retry_stress(self) -> None:
+        """Run the named stress cases again and keep the Monte Carlo results."""
+        state, shell = self.state, self.shell
+        if state.running or state.config is None or not state.results:
+            return
+        names = tuple(item.name for item in state.results)
+        fits = state.results[0].fits
+        n_paths = self.ran_paths if self.ran_paths is not None else state.n_paths
+        seed = state.seed
+        source = state.ran_with or state.config
+        household = replace(source.household, start_month=str(state.results[0].period.start))
+        pinned = replace(source, household=household)
+        state.running, state.stress = True, ()
+        cancel = self._cancel = asyncio.Event()
+        try:
+            await self._run_stress(pinned, names, n_paths, seed, fits, cancel)
+        finally:
+            self._cancel = None
+            state.running = False
+            shell.refresh_banner()
+            shell.refresh_results()
+
+    async def _run_stress(
+        self,
+        config: ConfigSet,
+        names: tuple[str, ...],
+        n_paths: int,
+        seed: int,
+        fits: LoadedFits,
+        cancel: asyncio.Event,
+    ) -> bool:
+        """Run each named case after the range is quoted. Return whether the run goes on."""
+        state, shell = self.state, self.shell
+        sources = stress_sources_folder(state.config_folder)
+        steps = tuple((case, name) for name in names for case in CASES)
+        self.total = len(names) + len(steps)
+        outcomes: list[StressOutcome] = []
+        for index, (case, name) in enumerate(steps):
+            state.current = f"{stress_label(case)} · {name}"
+            state.completed = len(names) + index
+            shell.refresh_banner()
+            if self._leftover is not None:
+                if not await self._until_cancelled(self._leftover, cancel):
+                    state.stress = tuple(outcomes)
+                    return False
+                self._leftover = None
+            task = asyncio.ensure_future(
+                run.io_bound(
+                    run_one_stress,
+                    config,
+                    name,
+                    case,
+                    n_paths=n_paths,
+                    seed=seed,
+                    fits=fits,
+                    sources=sources,
+                )
+            )
+            if not await self._until_cancelled(task, cancel):
+                task.add_done_callback(_log_leftover)
+                self._leftover = task
+                state.stress = tuple(outcomes)
+                return False
+            outcomes.append(task.result())
+            state.stress = tuple(outcomes)
+            shell.refresh_results()
+        state.completed = self.total
+        return True

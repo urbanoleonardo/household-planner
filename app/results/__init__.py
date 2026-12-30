@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 SECTIONS: list[Callable[[Shell], None]] = [
     charts.render_wealth,
+    charts.render_stress_cases,
     monthly.render,
     table.render,
     charts.render_others,
@@ -71,8 +72,10 @@ def render(shell: Shell) -> None:
     def draw() -> None:
         sections.clear()
         with sections:
-            if inspect.current(shell) is not None:
+            inspected = inspect.current(shell)
+            if inspected is not None:
                 inspect.render(shell)
+                charts.render_stress_cases(shell, (inspected.name,))
                 return
             for section in SECTIONS:
                 section(shell)

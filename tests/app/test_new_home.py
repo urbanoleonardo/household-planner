@@ -97,6 +97,10 @@ def test_price_is_labeled_edited_reset_and_saved(tmp_path: Path) -> None:
         await user.should_see("1 edit")
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
         user.find(marker="pane:inputs").click()
         user.find(marker="close-editor").click()
         _open_home(user)
