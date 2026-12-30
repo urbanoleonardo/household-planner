@@ -20,6 +20,7 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Home equity](home-equity.md) | Total wealth includes home equity: the home's market value minus the mortgage still owed. Accessible savings stay a separate line, and a rent start adds zero equity. Wealth by person splits that equity equally among the adults. | Accepted |
 | [Mortgage interest shortfall](mortgage-interest-shortfall.md) | When the mortgage payment is smaller than that month's interest, the unpaid interest is added to the balance. | Accepted |
 | [Data-driven market run](default-market-run.md) | Every quoted wealth range uses a complete saved-fit set. The ordinary run uses UK historical fits kept outside the repository. CI and the golden baseline use a synthetic fit set labeled synthetic. A missing fit stops the run. | Accepted |
+| [Stress cases](stress-cases.md) | Four named cases sit beside the wealth range: a 2008-style crash, 2022-style inflation, job loss, and a Bank of England stress path. Each stays separate from the 10th percentile. | Accepted |
 
 The economic models apply only when a run is given their saved fits. Without them, the
 simulation uses the fixed market assumptions in the config. The
