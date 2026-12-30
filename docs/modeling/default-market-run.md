@@ -1,6 +1,11 @@
 # Data-driven market run
 
-Status: proposed.
+Status: accepted.
+
+Accepted on 30 December 2026. The accepted rule uses a complete saved-fit set for every
+quoted wealth range. The ordinary run uses UK historical fits kept outside the repository.
+CI and the golden baseline use a synthetic fit set labeled synthetic. A missing fit stops
+the run.
 
 ## Rule
 
@@ -53,8 +58,8 @@ mix stays a user setting. Developed-market equity in pounds stays the shared equ
 
 This slice uses the UK models already accepted. A later country waits until it is added.
 
-Until this note is accepted and the behavior is built, the engine still uses the fixed market
-assumptions when a run is given no fits.
+Until the behavior is built, the engine still uses the fixed market assumptions when a run is
+given no fits.
 
 ## Sources
 
@@ -101,8 +106,8 @@ These examples use invented figures. They do not quote a household wealth range.
 
 ## Expected effect
 
-This note does not change the engine or the app. The golden baseline is unchanged while the
-note is proposed.
+This note does not change the engine or the app. The golden baseline is unchanged by accepting
+this note. The behavior is not built yet.
 
 After the rule is built, every quoted range comes from a complete saved-fit set. Moving CI
 and the golden baseline off fixed values is a rebaseline: it reports before and after values
