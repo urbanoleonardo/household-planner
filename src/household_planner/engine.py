@@ -26,7 +26,7 @@ from household_planner.house_prices import home_growth
 from household_planner.jurisdictions import load_jurisdiction
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
-from household_planner.macro import Fits, Inflation, Macro, cash_isa_monthly_rate
+from household_planner.macro import Fits, Inflation, Macro, _require_complete, cash_isa_monthly_rate
 from household_planner.market_paths import (
     MarketPathRecorder,
     MarketPathsMode,
@@ -120,7 +120,7 @@ def run_simulation(
         seed: Seed for the random draws.
         monthly: Whether to also return the monthly wealth, flow, home, and risk metrics.
         per_path: Whether to also return each future's final results.
-        fits: Saved fits by economic driver. Without them the fixed assumptions apply.
+        fits: Complete saved fits by economic driver. A missing or incomplete set stops the run.
         market_paths: Whether to also return the market drivers of each month: `paths` for
             every future's values or `percentiles` for their 10th, 50th, and 90th percentiles.
         supplied_paths: Market drivers to use in place of simulated ones, by driver name. Each
@@ -138,6 +138,7 @@ def run_simulation(
     if months is None:
         months = scenario.period.months
     _check_run(scenario.name, n_paths, months, seed)
+    _require_complete(fits or {})
     check_market_priors(priors, scenario=scenario.name)
     check_starting_household(scenario.household, "household", scenario.name)
     view = scenario.view(months, REGISTRY)

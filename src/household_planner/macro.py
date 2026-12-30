@@ -198,8 +198,28 @@ def _drivers(process: type[Any], fits: Fits) -> tuple[str, ...]:
     return tuple(driver for driver in fits if driver.startswith(prefix)) or process.drivers
 
 
+def _require_complete(fits: Fits) -> None:
+    """Reject an empty saved-fit set, a partial process, or a missing process."""
+    if not fits:
+        raise FitError("A run needs a complete saved-fit set.")
+    missing_processes = []
+    for process in FITTED_PROCESSES:
+        drivers = _drivers(process, fits)
+        present = [driver for driver in drivers if driver in fits]
+        if not present:
+            missing_processes.append(getattr(process, "name", process.__name__))
+    if missing_processes:
+        raise FitError(
+            "A run needs a complete saved-fit set. Missing " + ", ".join(missing_processes) + "."
+        )
+
+
 def build_processes(fits: Fits, draws: DrawSource, calendar: Calendar | None) -> dict[str, Any]:
     """Build the fitted processes that the given saved fits drive.
+
+    An empty mapping builds no process, so a caller can check a folder with no fits.
+    A mapping may omit a whole process, so the Models area can show a partial set.
+    A process that is present must have every driver it needs.
 
     Raises:
         FitError: If a fit is filed under another driver's name, no process uses a driver,
@@ -220,11 +240,11 @@ def build_processes(fits: Fits, draws: DrawSource, calendar: Calendar | None) ->
     for process in FITTED_PROCESSES:
         drivers = _drivers(process, fits)
         present = [driver for driver in drivers if driver in fits]
+        missing = [driver for driver in drivers if driver not in fits]
+        if present and missing:
+            raise FitError(f"The {process.name} process also needs {', '.join(missing)}.")
         if not present:
             continue
-        missing = [driver for driver in drivers if driver not in fits]
-        if missing:
-            raise FitError(f"The {process.name} process also needs {', '.join(missing)}.")
         processes[process.name] = process(fits, draws, calendar)
         if process is CorrelationProcess:
             draws = processes[process.name].draws
@@ -242,7 +262,7 @@ class Macro:
         priors: Market assumptions.
         draws: The run's draw source.
         n_paths: Number of simulated paths.
-        fits: Saved fits by driver. Drivers without a fit use the fixed assumptions.
+        fits: Saved fits by driver. A simulation run requires a complete set.
         calendar: The simulation calendar, required with saved fits.
     """
 
@@ -288,10 +308,10 @@ class Macro:
         """Draw this month's annual CPI rate around the fixed path."""
         priors = self._priors
         corr = priors.macro_correlation
-        year = min(month // 12, len(priors.cpi_path) - 1)
         z_cpi = corr * self.shared_shock + np.sqrt(1.0 - corr**2) * self._draws.normal(
             "macro.cpi", 0.0, 1.0
         )
+        year = min(month // 12, len(priors.cpi_path) - 1)
         raw = priors.cpi_path[year] + priors.cpi_std * z_cpi
         cpi = np.clip(raw, *priors.cpi_bounds)
         if self.market_paths is not None:

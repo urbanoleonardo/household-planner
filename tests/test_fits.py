@@ -21,6 +21,7 @@ from household_planner.house_prices import HousePriceProcess
 from household_planner.macro import YEARLY_AR1
 from household_planner.market_paths import HOUSE_PRICES_REAL
 from household_planner.result import MarketPath
+from tests.synthetic_fits import filled
 
 EXAMPLE_PATH = DEFAULT_CONFIG_FOLDER / "example_fit.json"
 FIT = read_fit(EXAMPLE_PATH)
@@ -55,12 +56,17 @@ def test_example_fit_records_every_part() -> None:
 
 
 def test_engine_runs_with_the_example_fit() -> None:
-    """Check that the engine runs the example scenario with only the example fit."""
+    """Check that the engine runs the example scenario with the example house fit."""
     scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
     result = run_simulation(
-        scenario, market, n_paths=8, months=13, fits={FIT.driver: FIT}, market_paths="paths"
+        scenario,
+        market,
+        n_paths=8,
+        months=13,
+        fits=filled({FIT.driver: FIT}),
+        market_paths="paths",
     )
 
     assert result.market_paths is not None

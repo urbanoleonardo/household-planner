@@ -172,10 +172,18 @@ class _LinkedYield(_Yield):
     """A mean-reverting yield whose level moves with Bank Rate, stepped monthly."""
 
     def __init__(
-        self, fit: SavedFit, draws: DrawSource, parameters: Mapping[str, np.ndarray], rates: Any
+        self,
+        fit: SavedFit,
+        draws: DrawSource,
+        parameters: Mapping[str, np.ndarray],
+        rates: Any,
+        duration: np.ndarray,
     ) -> None:
-        super().__init__(fit, draws)
-        self.parameters = dict(parameters) | {"duration": self.parameters["duration"]}
+        self._draws = draws
+        self._source = f"macro.{fit.driver}.shock"
+        self._fat = False
+        self.parameters = dict(parameters) | {"duration": duration}
+        self.value = np.full(self.parameters["mean"].shape, _initial(fit, "gilt_yield"))
         yearly = self.parameters["persistence"]
         self._monthly = yearly ** (1.0 / MONTHS_PER_YEAR)
         spread = (1.0 - yearly**2) / np.maximum(1.0 - self._monthly**2, 1e-12)
@@ -269,7 +277,8 @@ class InvestmentProcess:
         `parameters` holds each path's `mean`, `persistence`, `shock_scale`, and `pass_through`
         of the linked yield. `rates.bank_rate` must be current before each month is drawn.
         """
-        self.bonds = _LinkedYield(self._bond_fit, self._draws, parameters, rates)
+        duration = self.bonds.parameters["duration"]
+        self.bonds = _LinkedYield(self._bond_fit, self._draws, parameters, rates, duration)
         order = [DEFAULT_INDEX, *(name for name in self.order if name != DEFAULT_INDEX)]
         index = [self.order.index(name) for name in order]
         self.correlation = self.correlation[:, index][:, :, index]

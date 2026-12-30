@@ -127,9 +127,10 @@ def decorate(
         return
     factor = 1.0
     month = ""
-    if today and start is not None:
+    fit = run_cpi_fit(shell)
+    if today and start is not None and fit is not None:
         month = month_label(calendar.month_at(start))
-        factor = typical_carry_forward_factor(state.config.market, start, run_cpi_fit(shell))
+        factor = typical_carry_forward_factor(state.config.market, start, fit)
     for path, control in form._controls.items():
         try:
             owner = value_at(form.value, path[:-1]) if path[:-1] else form.value

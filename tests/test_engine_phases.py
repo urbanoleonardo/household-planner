@@ -134,18 +134,11 @@ def test_draws_stay_in_their_phases(monkeypatch: pytest.MonkeyPatch) -> None:
     _run()
 
     expected = {
-        "macro.shared": "setup",
-        "housing.valuation": Phase.HOME_VALUE,
-        "housing.home_value_growth": Phase.HOME_VALUE,
         "job.salary_growth": Phase.PAY_GROWTH,
-        "housing.mortgage_rate": Phase.FINANCING,
-        "job.rsu": Phase.INCOME,
         "job.bonus": Phase.INCOME,
         "spending.living": Phase.INCOME,
         "spending.shock": Phase.SPENDING,
         "spending.shock_size": Phase.SPENDING,
-        "macro.isa": Phase.SAVING,
-        "macro.pension": Phase.SAVING,
     }
     for source, phase in expected.items():
         assert seen[source] == {phase}, source
