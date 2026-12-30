@@ -102,13 +102,14 @@ def _log_leftover(task: asyncio.Future[Any]) -> None:
 
 
 def _driver_lines(fits: LoadedFits) -> tuple[str, ...]:
-    """Summarize which drivers use fitted models and which use fixed values."""
+    """Summarize which drivers use fitted models."""
     if not fits:
-        return ("No fitted models. Every economic driver uses fixed values.",)
+        return ("No complete saved-fit set. A wealth range needs saved fits.",)
     fitted = ", ".join(loaded.label for loaded in fits.values())
     fixed = ", ".join(driver_label(driver) for driver in fixed_drivers(fits))
-    rest = f"{fixed}, and all other market assumptions" if fixed else "All other market assumptions"
-    return (f"Fitted models: {fitted}.", f"Fixed values: {rest}.")
+    if fixed:
+        return (f"Fitted models: {fitted}.", f"Missing fits: {fixed}.")
+    return (f"Fitted models: {fitted}.",)
 
 
 class RunControls:
@@ -312,7 +313,14 @@ class RunControls:
             with box(tag="summary"):
                 text(title, "hp-fits-title", "span")
                 if state.fits.error and not state.results:
-                    text("The saved fits could not be read.", "hp-fits-line", "span")
+                    if state.config_folder is None:
+                        text(
+                            "The UK historical saved fits in fits/uk could not be read.",
+                            "hp-fits-line",
+                            "span",
+                        )
+                    else:
+                        text("The saved fits could not be read.", "hp-fits-line", "span")
                 else:
                     for line in _driver_lines(shown):
                         text(line, "hp-fits-line", "span")
@@ -336,10 +344,17 @@ class RunControls:
                 if state.fits.unsupported:
                     names = ", ".join(fit.label for fit in state.fits.unsupported.values())
                     text(f"Left out: {names}.", "hp-muted")
-                if state.fits.folder is None:
+                if state.config_folder is None:
+                    if state.fits.error:
+                        text(
+                            "Restore the UK historical saved fits in fits/uk.",
+                            "hp-muted",
+                        )
+                    else:
+                        text("The ordinary run uses the UK historical saved fits.", "hp-muted")
+                elif state.fits.folder is None:
                     text(
-                        f"Start the app with a config folder that has a {FITS_FOLDER} folder "
-                        "to use fitted models.",
+                        f"A config folder with a {FITS_FOLDER} folder can supply its own fits.",
                         "hp-muted",
                     )
                 else:
@@ -393,7 +408,10 @@ class RunControls:
                 banner.classes("hp-error hp-run")
                 with box("hp-run-body"):
                     text(f"Could not load the saved fits: {state.fits.error}")
-                    text("Fix the saved fits in the config folder, then try again.")
+                    if state.config_folder is None:
+                        text("Restore the UK historical saved fits in fits/uk, then try again.")
+                    else:
+                        text("Fix the saved fits in the config folder, then try again.")
                 self.shell.run_button(label="Try again")
             elif state.error:
                 banner.classes("hp-error hp-run")
@@ -450,7 +468,9 @@ class RunControls:
             shell.refresh_banner()
             return
         state.reload_fits()
-        if state.fits.error:
+        if state.fits.error or not state.fits.used:
+            if not state.fits.error:
+                state.fits = replace(state.fits, error="A run needs a complete saved-fit set.")
             state.error = None
             shell.refresh_banner()
             shell.refresh_results()
@@ -465,8 +485,7 @@ class RunControls:
             finished: list[ScenarioResult] = []
             household = replace(config.household, start_month=str(state.period.start))
             pinned = replace(config, household=household)
-            options = {"fits": fits} if fits else {}
-            runs = simulate(pinned, names, n_paths=n_paths, seed=seed, **options)
+            runs = simulate(pinned, names, n_paths=n_paths, seed=seed, fits=fits)
             for index, name in enumerate(names):
                 state.current, state.completed = name, index
                 shell.refresh_banner()

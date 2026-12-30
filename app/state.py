@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from app.adapter import DEFAULT_PATHS, DEFAULT_SEED, ScenarioResult
-from app.fits import FitSet, load_fits
+from app.fits import FitSet, load_fits, load_ordinary_fits
 from app.style import CB_SOFT
 from household_planner.calendar import Calendar, CalendarMonth, SimulationPeriod, local_month
 from household_planner.config import ConfigError, ConfigSet
@@ -37,6 +37,7 @@ class AppState:
         open_sections: Whether each input section was left open.
         current_month: The month a current-month start resolves to for the loaded set.
         config_folder: The external folder the inputs came from, which also holds saved fits.
+            `None` means the ordinary checkout, which uses the committed UK historical fits.
         fits: The saved fits for the next run.
     """
 
@@ -94,15 +95,19 @@ class AppState:
         return bool(self.results) and self.ran_with is not None and self.config != self.ran_with
 
     def reload_fits(self) -> None:
-        """Read the saved fits from the config folder again."""
-        if self.config is None or self.config_folder is None:
+        """Read the saved fits for the next run."""
+        if self.config is None:
             self.fits = FitSet()
             return
         try:
             start = self.period.start
         except ConfigError:
             start = self.current_month
-        self.fits = load_fits(self.config_folder, Calendar(start))
+        calendar = Calendar(start)
+        if self.config_folder is None:
+            self.fits = load_ordinary_fits(calendar)
+            return
+        self.fits = load_fits(self.config_folder, calendar)
 
     def reset_edits(self) -> None:
         """Return the inputs to the loaded set."""

@@ -3,9 +3,9 @@
 Status: accepted.
 
 Accepted on 30 December 2026. The accepted rule uses a complete saved-fit set for every
-quoted wealth range. The ordinary run uses UK historical fits kept outside the repository.
+quoted wealth range. The ordinary run uses the UK historical saved fits stored in `fits/uk`.
 CI and the golden baseline use a synthetic fit set labeled synthetic. A missing fit stops
-the run.
+the run. Raw investment series stay outside the repository.
 
 ## Rule
 
@@ -31,11 +31,14 @@ A missing, incomplete, or invalid set stops the run. The run quotes no wealth ra
 not fall back to fixed uncertainty values. A process given only some of its drivers already
 stops. After this rule, a run with no fits also stops.
 
-The ordinary app run uses UK historical fits kept in a folder outside the repository. Public
-inflation, rate, house-price, and gilt series may be fitted from `data/`. Investment series are
-downloaded outside the repository. `fit_all` writes fits only to a folder outside the
-repository, and `write_fit` refuses a path inside it. The ordinary run does not treat the
-synthetic Models fits as UK history.
+The ordinary app run uses the UK historical saved fits stored in `fits/uk`. Those files are
+parameter draws, source labels, and seeds, including the historical investment fits. They are
+not the raw investment series. Public inflation, rate, house-price, and gilt series may be
+fitted from `data/`. Investment series are downloaded outside the repository. `fit_all` writes
+fits only to a folder outside the repository, and `write_fit` refuses a path inside it.
+Refreshing `fits/uk` copies the JSON saved fits from that outside folder. The ordinary run
+does not treat the synthetic Models fits as UK history. An external household folder with its
+own complete fit set still runs with those fits.
 
 CI and the golden baseline use a complete synthetic saved-fit set stored in the repository and
 labeled synthetic. That set is the existing Models example fits in `app/models/example/fits/`,
@@ -46,8 +49,8 @@ repository. The synthetic set is not UK history.
 
 Engine and app tests that need a market path use the same synthetic fit set, or supplied
 paths. They do not use the old fixed uncertainty values. Checking in those synthetic fixtures
-is allowed. Writing a user's fits, a historical investment fit, or the investment series into
-the repository is not.
+is allowed. The ordinary UK saved fits in `fits/uk` may be stored in the repository. Writing a
+user's fits, the raw investment series, or downloaded market data into the repository is not.
 
 Rule settings that are not uncertainty distributions may stay in the market file, such as the
 loan-to-value report threshold, the shortest remaining mortgage term, the spillover tax rate,
@@ -58,9 +61,6 @@ mix stays a user setting. Developed-market equity in pounds stays the shared equ
 
 This slice uses the UK models already accepted. A later country waits until it is added.
 
-Until the behavior is built, the engine still uses the fixed market assumptions when a run is
-given no fits.
-
 ## Sources
 
 - [Inflation model](inflation.md), [house price model](house-prices.md),
@@ -70,6 +70,7 @@ given no fits.
   investment and long-record series downloaded locally.
 - `uv run python -m household_planner.fit_all` fits every model into a folder outside the
   repository.
+- The ordinary UK saved fits in `fits/uk`.
 - The synthetic Models example fits in `app/models/example/fits/`.
 
 ## Parameters
@@ -95,31 +96,27 @@ These examples use invented figures. They do not quote a household wealth range.
 - **Missing driver.** The same household is given every required fit except `usd_gbp`. The
   run stops and quotes no range. It does not fill the missing driver from
   `configs/example_market.yaml`.
-- **Ordinary run without UK fits.** The app is opened with no external folder, so no UK
-  historical fit set is present. The ordinary run quotes no range. The synthetic Models fits
-  stay available to inspect how a model works. They are not used as UK history for that run.
-- **Ordinary run with UK fits.** A complete UK historical set is loaded from a folder outside
-  the repository. The ordinary run uses those fits and identifies them in the results.
+- **Ordinary run with the stored UK fits.** The app is opened with no external folder. It
+  loads the complete UK historical set in `fits/uk` and can quote a range. The results
+  identify those fits. The synthetic Models fits stay available to inspect how a model works.
+  They are not used as UK history for that run.
+- **Ordinary run with a missing or invalid stored set.** If `fits/uk` is missing, incomplete,
+  invalid, or labeled synthetic, the ordinary run quotes no range and says to restore that
+  stored set.
+- **External folder with its own fits.** A complete fit set in an external household folder
+  still runs with those fits.
 - **Synthetic CPI draw.** One synthetic path draws a 2.50% mean, 0.45 persistence, and last
   year's CPI at 4.00%. This year's expected CPI is 2.50% + 0.45 × 1.50% = 3.175%, the same
   arithmetic as the inflation note. The figures are invented. They are not a UK fitted mean.
 
 ## Expected effect
 
-This note does not change the engine or the app. The golden baseline is unchanged by accepting
-this note. The behavior is not built yet.
-
-After the rule is built, every quoted range comes from a complete saved-fit set. Moving CI
-and the golden baseline off fixed values is a rebaseline: it reports before and after values
-for all golden fields and the change in the gaps between the example scenarios. This note
-does not record those later golden figures.
-
-The ordinary UK range will follow the accepted driver notes. Those notes already describe
-direction: fitted inflation and house prices widen their own ranges relative to the synthetic
-fixed assumptions, fitted investment returns change the account-return range, and correlated
-shocks mostly narrow the joint range. This note does not quote a new household wealth range.
-The ordinary UK fits are kept outside the repository, and the current golden figures still
-come from fixed values.
+Every quoted range comes from a complete saved-fit set. The ordinary UK range follows the
+accepted driver notes. Those notes already describe direction: fitted inflation and house
+prices widen their own ranges relative to the earlier fixed assumptions, fitted investment
+returns change the account-return range, and correlated shocks mostly narrow the joint range.
+This note does not quote a new household wealth range. The ordinary UK saved fits are stored
+in `fits/uk`. CI and the golden baseline use the synthetic fit set.
 
 A missing fit produces no range, so there is no size to report for that case.
 
@@ -128,8 +125,8 @@ A missing fit produces no range, so there is no size to report for that case.
 - A synthetic fixture range is reproducible in CI. It is not a UK historical range, and it
   should not be read as one.
 - UK historical fits depend on the data release used to fit them. A later release can change
-  the ordinary range. The repository does not store those fits or the restricted investment
-  series.
+  the ordinary range. The repository stores the UK saved fits in `fits/uk`. It does not store
+  the restricted investment series.
 - The accepted driver notes keep their own limits, including normal shocks and the length of
   each history.
 - Supplied paths can replace simulated drivers for a later stress case. They do not restore a
@@ -141,12 +138,14 @@ A missing fit produces no range, so there is no size to report for that case.
 The synthetic fixtures are already in `app/models/example/fits/`. They can be read without
 the network.
 
-UK historical fits are produced outside the repository:
+The ordinary run loads the UK saved fits already stored in `fits/uk`. To refresh that set,
+fit outside the repository:
 
 ```bash
 uv run python -m household_planner.fit_all ~/household-planner-data
 ```
 
 The command downloads the restricted investment series into that folder, fits every model,
-and writes `fits/`. It refuses a folder inside the repository. The ordinary run then loads
-that folder. This note does not run that command, and it does not quote a range from it.
+and writes `fits/`. It refuses a folder inside the repository. Copy only the JSON saved fits
+into `fits/uk`. Do not copy the downloaded investment series. This note does not run that
+command, and it does not quote a range from it.

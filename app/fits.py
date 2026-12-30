@@ -1,4 +1,4 @@
-"""Reads the saved fits kept beside a config set. The app never fits or writes them."""
+"""Reads saved fits. The ordinary run uses the UK historical set stored in the repository."""
 
 from __future__ import annotations
 
@@ -11,11 +11,15 @@ from typing import Any
 from app.outputs import month_label
 from household_planner import macro
 from household_planner.calendar import Calendar
+from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
 from household_planner.fits import FitError, SavedFit, read_fit
 
 FITS_FOLDER = "fits"
 """The folder inside a config folder that holds one JSON saved fit per driver."""
+
+UK_FITS_FOLDER = REPOSITORY_ROOT / "fits" / "uk"
+"""The committed UK historical saved-fit set used by the ordinary app run."""
 
 LABELS: dict[str, str] = {
     "cpi": "CPI inflation",
@@ -137,15 +141,18 @@ def _read(folder: Path) -> dict[str, LoadedFit]:
     return found
 
 
-def load_fits(config_folder: str | Path | None, calendar: Calendar) -> FitSet:
-    """Load the saved fits in a config folder's `fits` folder.
+def _complete_error(used: LoadedFits) -> str | None:
+    """Return why a loaded set cannot quote a range, or `None` when it is complete."""
+    if not used:
+        return "A run needs a complete saved-fit set."
+    missing = [driver for driver in registered_drivers(used) if driver not in used]
+    if missing:
+        return "A run needs a complete saved-fit set. Missing " + ", ".join(missing) + "."
+    return None
 
-    Every fit for a driver the engine registers is used. Fits for other drivers are set aside.
-    A missing or empty folder gives no fits. Invalid fits are reported in `error`.
-    """
-    if config_folder is None:
-        return FitSet()
-    folder = Path(config_folder).expanduser() / FITS_FOLDER
+
+def _load_folder(folder: Path, calendar: Calendar) -> FitSet:
+    """Load every saved fit in a folder of JSON files."""
     try:
         if not folder.exists():
             return FitSet(folder)
@@ -159,6 +166,45 @@ def load_fits(config_folder: str | Path | None, calendar: Calendar) -> FitSet:
     except (ValueError, OSError, RecursionError) as error:
         return FitSet(folder, error=str(error) or type(error).__name__)
     return FitSet(folder, MappingProxyType(used), MappingProxyType(unsupported))
+
+
+def load_fits(config_folder: str | Path | None, calendar: Calendar) -> FitSet:
+    """Load the saved fits in a config folder's `fits` folder.
+
+    Every fit for a driver the engine registers is used. Fits for other drivers are set aside.
+    A missing or empty folder gives no fits. Invalid fits are reported in `error`.
+    """
+    if config_folder is None:
+        return FitSet()
+    return _load_folder(Path(config_folder).expanduser() / FITS_FOLDER, calendar)
+
+
+def load_ordinary_fits(calendar: Calendar) -> FitSet:
+    """Load the committed UK historical fit set for a checkout with no external folder.
+
+    The synthetic Models fits are not used. A missing, incomplete, invalid, or synthetic set
+    is reported in `error`.
+    """
+    folder = UK_FITS_FOLDER
+    if not folder.is_dir():
+        return FitSet(
+            folder,
+            error="fits/uk: UK historical fits not found. Restore that stored set.",
+        )
+    loaded = _load_folder(folder, calendar)
+    if loaded.error:
+        return loaded
+    if any(
+        source.version == "synthetic-1" for fit in loaded.used.values() for source in fit.fit.data
+    ):
+        return FitSet(
+            folder,
+            error="The ordinary run needs the UK historical fits, not the synthetic Models fits.",
+        )
+    error = _complete_error(loaded.used)
+    if error:
+        return FitSet(folder, loaded.used, loaded.unsupported, error=error)
+    return loaded
 
 
 def fixed_drivers(fits: LoadedFits) -> tuple[str, ...]:

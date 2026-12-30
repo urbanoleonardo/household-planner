@@ -91,14 +91,8 @@ _PAYDOWN: WeakKeyDictionary[Any, RemortgageConfig] = WeakKeyDictionary()
 _REMORTGAGE: WeakKeyDictionary[Any, RemortgageConfig] = WeakKeyDictionary()
 """Remortgage settings kept while remortgaging is switched off."""
 
-NO_INVESTMENT_FITS = (
-    "No saved investment fits are loaded, so results use the fixed returns in "
-    "Market assumptions (advanced)."
-)
-NO_HOUSE_FITS = (
-    "No saved house price fits are loaded, so results use the fixed home value assumptions "
-    "in Market assumptions (advanced)."
-)
+NO_INVESTMENT_FITS = "No saved investment fits are loaded, so a run cannot quote a wealth range."
+NO_HOUSE_FITS = "No saved house price fits are loaded, so a run cannot quote a wealth range."
 UNREADABLE_FITS = "The saved fits could not be read."
 AREA_DOTS = "Enter an area code without dots."
 FEE_LIMIT = "Must be below 100.00%."

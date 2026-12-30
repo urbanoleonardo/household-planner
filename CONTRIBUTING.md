@@ -21,14 +21,13 @@ uv sync --locked --extra dev --extra app
 
 Add `--extra calibration` if you work on the PyMC fitting code.
 
-To try the app with the synthetic examples:
+To try the app with the synthetic example household and the committed UK historical fits:
 
 ```bash
 ./scripts/run-app.sh
 ```
 
-To try the app with fitted economic models, build them into a config folder outside the
-repository and start the app with that folder. See
+To use your own household or a refreshed fit set, keep that folder outside the repository. See
 [Fit economic models](README.md#fit-economic-models) for details.
 
 ```bash

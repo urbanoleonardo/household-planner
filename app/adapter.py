@@ -137,7 +137,7 @@ def run_scenarios(
         seed: Seed for the random draws of every scenario.
         months: Number of simulated months. Defaults to the configured length.
         current_month: The month a current-month start resolves to.
-        fits: Saved fits by driver. Drivers without one use the fixed assumptions.
+        fits: Saved fits by driver. A run needs a complete set.
 
     Returns:
         An iterator that yields each scenario's result, with its monthly metrics, as it finishes.

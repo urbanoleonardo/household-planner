@@ -19,9 +19,11 @@ from app import adapter, main
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.fits import (
     FITS_FOLDER,
+    UK_FITS_FOLDER,
     driver_label,
     fixed_drivers,
     load_fits,
+    load_ordinary_fits,
     registered_drivers,
     supports,
 )
@@ -101,7 +103,6 @@ def _visit(state: AppState, check: Callable[[User, Shell], Awaitable[None]]) -> 
 
 def test_no_saved_fits_stop_the_run(folder: Path) -> None:
     """Check that a folder without fits loads none and a run without them stops."""
-    assert not load_fits(None, CALENDAR).used
     loaded = load_fits(folder, CALENDAR)
     assert not loaded.used and loaded.error is None
     (folder / FITS_FOLDER).mkdir()
@@ -111,6 +112,38 @@ def test_no_saved_fits_stop_the_run(folder: Path) -> None:
     scenario = resolve_scenarios(config.household)[0]
     with pytest.raises(Exception, match="complete saved-fit set"):
         next(run_scenarios(config, [scenario.name], n_paths=5, seed=7, fits=loaded.used))
+
+
+def test_ordinary_checkout_loads_uk_fits_not_synthetic() -> None:
+    """Check that a checkout with no folder loads the committed UK historical fits."""
+    loaded = load_ordinary_fits(CALENDAR)
+    assert loaded.error is None
+    assert loaded.folder == UK_FITS_FOLDER
+    assert set(loaded.used) == set(registered_drivers(loaded.used))
+    sources = {source.source for fit in loaded.used.values() for source in fit.fit.data}
+    assert sources
+    assert all(
+        source.version != "synthetic-1" for fit in loaded.used.values() for source in fit.fit.data
+    )
+    assert "Synthetic CPI index" not in sources
+    assert set(loaded.used) != set() and set(synthetic_fits()) == set(loaded.used)
+
+
+def test_missing_or_invalid_uk_fits_are_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a missing or invalid ordinary UK set gives a clear error."""
+    monkeypatch.setattr("app.fits.UK_FITS_FOLDER", tmp_path / "missing")
+    missing = load_ordinary_fits(CALENDAR)
+    assert missing.error and "not found" in missing.error
+    assert not missing.used
+
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "cpi.json").write_text("{", encoding="utf-8")
+    monkeypatch.setattr("app.fits.UK_FITS_FOLDER", broken)
+    invalid = load_ordinary_fits(CALENDAR)
+    assert invalid.error and "cpi.json" in invalid.error
 
 
 def test_runs_use_and_record_saved_fits(folder: Path) -> None:
@@ -269,14 +302,91 @@ def test_app_runs_with_fits_and_names_them(folder: Path) -> None:
     _visit(state, check)
 
 
-def test_app_without_fits_says_fixed_values(folder: Path) -> None:
-    """Check the empty state when no saved fits exist."""
+def test_app_without_fits_says_a_range_needs_fits(folder: Path) -> None:
+    """Check the empty state when an external folder has no saved fits."""
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see("No fitted models. Every economic driver uses fixed values.")
+        await user.should_see("No complete saved-fit set. A wealth range needs saved fits.")
+        user.find("Run simulation").click()
+        await user.should_see(
+            "Could not load the saved fits: A run needs a complete saved-fit set."
+        )
+        assert not shell.state.results
 
     _visit(_state(folder), check)
-    _visit(AppState(load_inputs(), "Example"), check)
+
+
+def test_ordinary_app_runs_with_uk_fits() -> None:
+    """Check that the ordinary checkout run uses the UK historical fits and quotes a range."""
+    state = AppState(load_inputs(), "Example")
+    state.n_paths = 5
+    assert state.fits.error is None
+    assert state.fits.folder == UK_FITS_FOLDER
+    assert all(
+        source.version != "synthetic-1"
+        for fit in state.fits.used.values()
+        for source in fit.fit.data
+    )
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("The ordinary run uses the UK historical saved fits.")
+        user.find("Run simulation").click()
+        await user.should_see("Economic drivers used for these results", retries=100)
+        await user.should_see("Typical")
+        assert state.results
+        assert set(state.results[0].fits) == set(state.fits.used)
+        expected = next(
+            run_scenarios(state.config, [state.scenario_names[0]], n_paths=5, fits=state.fits.used)
+        )
+        assert state.results[0].result.end_wealth_p50 == expected.result.end_wealth_p50
+
+    _visit(state, check)
+
+
+def test_ordinary_app_missing_uk_fits_quotes_no_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a missing ordinary UK set shows an error and quotes no range."""
+    monkeypatch.setattr("app.fits.UK_FITS_FOLDER", tmp_path / "missing")
+    state = AppState(load_inputs(), "Example")
+    state.n_paths = 5
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Could not load the saved fits:")
+        await user.should_see("fits/uk: UK historical fits not found. Restore that stored set.")
+        await user.should_see("Restore the UK historical saved fits in fits/uk, then try again.")
+        await user.should_not_see("Fix the saved fits in the config folder")
+        await user.should_not_see("The ordinary run uses the UK historical saved fits.")
+        user.find("Run simulation").click()
+        await user.should_see("Restore the UK historical saved fits in fits/uk, then try again.")
+        assert not state.results
+        await user.should_not_see("Typical")
+
+    _visit(state, check)
+
+
+def test_ordinary_app_invalid_uk_fit_quotes_no_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that an invalid ordinary UK fit names fits/uk and quotes no range."""
+    broken = tmp_path / "uk"
+    broken.mkdir()
+    (broken / "cpi.json").write_text("{", encoding="utf-8")
+    monkeypatch.setattr("app.fits.UK_FITS_FOLDER", broken)
+    state = AppState(load_inputs(), "Example")
+    state.n_paths = 5
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Could not load the saved fits:")
+        await user.should_see("cpi.json")
+        await user.should_see("Restore the UK historical saved fits in fits/uk, then try again.")
+        await user.should_not_see("Fix the saved fits in the config folder")
+        await user.should_not_see("The ordinary run uses the UK historical saved fits.")
+        user.find("Run simulation").click()
+        assert not state.results
+        await user.should_not_see("Typical")
+
+    _visit(state, check)
 
 
 def test_app_shows_fit_errors_and_retries(folder: Path) -> None:

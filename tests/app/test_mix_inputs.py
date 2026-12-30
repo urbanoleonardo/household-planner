@@ -104,7 +104,7 @@ def test_unset_mixes_show_their_defaults() -> None:
         pension = _find(user, f"default:{PENSION}").text
         assert "70.00% Developed-market equity and 30.00% Bonds" in pension
         await user.should_not_see(marker=f"{ISA}.0.weight")
-        assert _find(user, f"fits:{ISA}").text == mixes.NO_INVESTMENT_FITS
+        assert _find(user, f"fits:{ISA}").text == ""
         assert state.config == CONFIG
 
     _visit(state, visit)
@@ -223,7 +223,7 @@ def test_house_price_series_can_be_chosen_and_cleared() -> None:
         assert area.value == mixes.UNSET
         assert DEFAULT_AREA in area.options[mixes.UNSET]
         assert _find(user, KIND).value == mixes.UNSET
-        assert _find(user, f"fits:{AREA}").text == mixes.NO_HOUSE_FITS
+        assert "follows the saved house price fit" in _find(user, f"fits:{AREA}").text
 
         _set(user, f"area:{AREA}", "E12000007")
         _set(user, KIND, "flat")

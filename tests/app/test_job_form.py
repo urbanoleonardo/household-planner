@@ -163,7 +163,8 @@ def test_current_job_edits_reset_save_and_run(tmp_path: Path) -> None:
         _set(user, "config.base_salary_gbp", "57000")
         user.find("Run simulation").click()
         await user.should_see("Side by side", retries=100)
-        assert state.results == tuple(run_scenarios(state.config, n_paths=5))
+        expected = tuple(run_scenarios(state.config, n_paths=5, fits=state.fits.used))
+        assert state.results == expected
         store = Store(tmp_path)
         store.save("Jobs", state.config, {})
         assert store.load("Jobs")[0] == state.config
