@@ -499,12 +499,16 @@ class SuppliedPaths:
     def require(self, driver: str, months: Iterable[int]) -> None:
         """Check that a supplied driver has finite values in the months it is used.
 
+        Months outside the run are left unchecked. A New home budget check can name a
+        month on or after the simulated length.
+
         Raises:
-            ConfigError: If a value in those months is missing or not finite.
+            ConfigError: If a value in a simulated month is missing or not finite.
         """
         if driver in self._paths:
             for month in months:
-                _check_finite(driver, self._paths[driver][month], month)
+                if 0 <= month < self.months:
+                    _check_finite(driver, self._paths[driver][month], month)
 
     def cash_isa_rate(self, simulated: float | np.ndarray) -> float | np.ndarray:
         """Return this month's monthly cash ISA rate."""

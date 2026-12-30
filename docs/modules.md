@@ -344,6 +344,17 @@ simulated ones. `DRIVERS` names each driver and its unit.
 - **Inputs:** the market processes and the month's inflation, or supplied market paths.
 - **Outputs:** each driver's values for every future, or their percentiles, by month.
 
+### `src/household_planner/stress_cases.py`
+
+Runs the four named stress cases beside the Monte Carlo wealth range. A market case replays
+the accepted path through `supplied_paths`. Job loss removes every current job. Each case
+returns ending typical total wealth in today's money.
+
+- **Inputs:** a resolved scenario, market assumptions, a complete saved-fit set, the same
+  path count and seed as the quoted range, and, for a market case, either supplied paths or a
+  folder of market series outside the repository.
+- **Outputs:** each case's name and ending typical total wealth.
+
 ### `src/household_planner/trace.py`
 
 Hands each month's ledger for every future to a callback. The run does not keep earlier months.
