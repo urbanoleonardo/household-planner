@@ -72,7 +72,11 @@ def _shown_keys(run: ScenarioResult) -> tuple[str, ...]:
     return tuple(
         output.key
         for output in run.outputs
-        if not output.key.startswith("home_budget_") or output.value is not None or output.after_end
+        if (
+            not output.key.startswith(("home_budget_", "home_price_"))
+            or output.value is not None
+            or output.after_end
+        )
     )
 
 

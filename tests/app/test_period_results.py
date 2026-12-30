@@ -122,7 +122,7 @@ def test_outputs_after_the_end_are_marked(
     """Check that only housing outputs after the end are marked."""
     short = _shortened(config, runs[0], 80, monkeypatch)
     late = {o.key for o in short.outputs if o.after_end}
-    assert late == {"home_budget_2", "home_budget_3"}
+    assert late == {"home_budget_2", "home_budget_3", "home_price_2", "home_price_3"}
     assert not any(o.after_end for o in runs[0].outputs)
 
 
@@ -249,7 +249,11 @@ def test_remortgage_without_a_new_home(config: ConfigSet) -> None:
     exported = {row["output"]: row for row in csv.DictReader(io.StringIO(results_csv((run,))))}
     assert "home_budget_1" not in exported
     for output in run.outputs:
-        if output.key.startswith("home_budget_") and output.value is None and not output.after_end:
+        if (
+            output.key.startswith(("home_budget_", "home_price_"))
+            and output.value is None
+            and not output.after_end
+        ):
             continue
         row = exported[output.key]
         assert row["label"] == output.label
@@ -317,7 +321,7 @@ def test_title_without_a_shared_check(
 
     def only(row: charts.Series, keep: str) -> charts.Series:
         outputs: dict[str, Any] = dict(row.outputs)
-        for o in row.budgets:
+        for o in (*row.budgets, *row.prices):
             if o.key != keep:
                 outputs[o.key] = replace(o, value=None, after_end=True)
         return replace(row, outputs=outputs)

@@ -225,10 +225,11 @@ def test_other_chart_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...])
         f"{a.name} typically holds £100k more accessible savings than {b.name}"
     )
     unset = charts.house_title(pair, a.name, None)
-    assert unset.startswith(
-        f"{a.name} has a next-home budget £100k higher than {b.name} in Jan 2036"
-    )
-    assert "Set your own target" in unset
+    price = a.outputs["home_price_3"]
+    asked = charts.short_money(float(price.value or 0))
+    assert asked in unset
+    assert "Jan 2039" in unset
+    assert f"{a.name} has a next-home budget £100k higher than {b.name} in Jan 2036" in unset
     assert charts.house_title(pair, a.name, (750_000, 850_000)) == (
         f"{a.name} reaches your £750k target by Jan 2037, before {b.name}"
     )

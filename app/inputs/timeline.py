@@ -183,9 +183,11 @@ def summary(
                 )
             return f"Childcare {early}–{late} a month{caps}"
         case "new_home":
+            today = getattr(c, "amount_basis", "start_month") == "today"
+            basis = " in today's money" if today else ""
             return (
-                f"Budget up to {_money(c.max_monthly_mortgage_gbp)} a month"
-                f" · {c.mortgage_term_months} months"
+                f"Buys at {_money(c.price_gbp)}{basis}"
+                f" · budget up to {_money(c.max_monthly_mortgage_gbp)} a month"
             )
         case "spending_change":
             return _spending_change_summary(c, items or {})
