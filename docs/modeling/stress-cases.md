@@ -1,6 +1,10 @@
 # Stress cases
 
-Status: proposed.
+Status: accepted.
+
+Accepted on 30 December 2026. The accepted rule places four named stress cases beside the
+wealth range: a 2008-style crash, 2022-style inflation, job loss, and a Bank of England
+stress path. Each case stays separate from the Monte Carlo 10th percentile.
 
 ## Rule
 
