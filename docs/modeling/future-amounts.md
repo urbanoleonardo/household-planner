@@ -164,14 +164,13 @@ The factor's 10th, 50th, and 90th percentiles, with 50,000 paths and seed 2026:
 | 60 | 1.1080 / 1.1334 / 1.1606 | 1.0435 / 1.1306 / 1.2285 |
 
 In a variant of the example, the primary earner holds Offer B from month 0 and moves to Offer A
-at month 24. Median wealth after 120 months, in today's money, with 50,000 paths and seed 2026:
+at month 24. Median wealth after 120 months, in today's money, with the synthetic fit set,
+50,000 paths, and seed 2026:
 
 | Scenario | CPI | `start_month` | `today` | Change |
 | --- | --- | --- | --- | --- |
-| With income cap | Fixed | £829,980 | £869,759 | +£39,779 |
-| Without income cap | Fixed | £760,230 | £790,168 | +£29,938 |
-| With income cap | Saved fit | £835,510 | £871,783 | +£36,273 |
-| Without income cap | Saved fit | £765,881 | £793,740 | +£27,859 |
+| With income cap | Saved fit | £660,072 | £679,190 | +£19,118 |
+| Without income cap | Saved fit | £636,822 | £655,441 | +£18,619 |
 
 While an income cap applies, the extra salary goes into the pension, because the cap stays at
 the figure entered.
@@ -194,5 +193,5 @@ The saved CPI fit comes from
 `uv run python -m household_planner.inflation_model <folder outside the repository>` with 4,000
 draws and seed 2026, using `MM23-D7BT-2026-12-16`. The variant copies Offer B's job into each
 Offer A scenario as a separate job from month 0 to month 24 and starts Offer A's job at month 24.
-Both jobs keep that scenario's income cap setting. Runs use the example market assumptions, the
-estate charge off, 50,000 paths, 120 months, and seed 2026.
+Both jobs keep that scenario's income cap setting. Runs use the synthetic fit set, the estate
+charge off, 50,000 paths, 120 months, and seed 2026.

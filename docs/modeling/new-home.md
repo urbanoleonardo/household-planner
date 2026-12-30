@@ -262,8 +262,8 @@ buyers and non-buyers, so the share that could not buy belongs beside the wealth
 
 The size follows the price, the sale, and the costs. In the owner example, transaction costs
 are £83,500.00. In the rent example, they are £23,000.00, and each later month also saves the
-rent. The synthetic example's current mixed-basis budgets at month 108 are about £897,000 to
-£987,000. Those budgets are not yet on one price basis, so they are not a purchase test. A
+rent. The synthetic example's current mixed-basis budgets at month 108 are £563,732 to
+£580,454. Those budgets are not yet on one price basis, so they are not a purchase test. A
 £335,551.00 price in today's money is about £437,817.95 at month 108 with 3% CPI, before
 house-price moves and path-by-path inflation.
 

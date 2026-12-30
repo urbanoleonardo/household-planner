@@ -147,9 +147,10 @@ At a market mortgage rate of 4.80%, the loan that payment repays is £176,789.77
 loan would be £182,249.16. The rent check uses the market rate, so it uses £176,789.77 when
 that rate is 4.80%.
 
-The check does not add the synthetic example's starting equity of £97,250.69. A check that
+The check does not add the synthetic example's starting equity of £96,911.00. A check that
 treated the rent household as still owning that home would count equity the household does not
-have.
+have. Opening equity is £272,566.00 − £175,655.00 = £96,911.00. The £97,250.69 figure is
+month-0 equity after the first payment.
 
 The rest of the budget keeps today's method: the median loan and the median usable savings,
 moving fees, and property transaction tax. A mortgage household keeps its current loan rate

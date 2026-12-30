@@ -127,30 +127,30 @@ total wealth is not the old median plus the median of equity. The gaps between t
 scenarios move because equity and the rest of wealth are jointly distributed, even though
 those scenarios share the same home path.
 
-On the synthetic example with 50,000 paths, 120 months, seed 2026, the estate charge off, and
-NumPy 2.5.5, median ending equity is £170,482 on every scenario. Median total wealth moves as
-follows. Every other recorded golden field stays unchanged.
+On the synthetic example with the synthetic fit set, 50,000 paths, 120 months, seed 2026, the
+estate charge off, and NumPy 2.5.5, median ending equity is £212,445 on every scenario. Median
+total wealth moves as follows. Every other recorded golden field stays unchanged.
 
 | Scenario | `end_wealth_p10` | `end_wealth_p50` | `end_wealth_p90` |
 | --- | --- | --- | --- |
-| Offer A with income cap | 619777 → 776533 | 891102 → 1064797 | 1376134 → 1566198 |
-| Offer A without income cap | 510112 → 663832 | 789834 → 962910 | 1393106 → 1584395 |
-| Offer B with income cap | 549127 → 705545 | 805284 → 978427 | 1295062 → 1485303 |
-| Offer B without income cap | 497008 → 650032 | 755161 → 928579 | 1300138 → 1491852 |
+| Offer A with income cap | 296984 → 470129 | 458403 → 680320 | 688290 → 961548 |
+| Offer A without income cap | 277350 → 450008 | 433814 → 655848 | 657866 → 931972 |
+| Offer B with income cap | 307261 → 480942 | 468962 → 691179 | 698842 → 970943 |
+| Offer B without income cap | 290616 → 463965 | 448162 → 670501 | 672241 → 944978 |
 
 Gaps against Offer A with income cap:
 
 | Scenario | Field | Before | After |
 | --- | --- | --- | --- |
-| Offer A without income cap | `end_wealth_p10` | -109665 | -112701 |
-| Offer A without income cap | `end_wealth_p50` | -101268 | -101887 |
-| Offer A without income cap | `end_wealth_p90` | 16972 | 18197 |
-| Offer B with income cap | `end_wealth_p10` | -70650 | -70988 |
-| Offer B with income cap | `end_wealth_p50` | -85818 | -86370 |
-| Offer B with income cap | `end_wealth_p90` | -81072 | -80895 |
-| Offer B without income cap | `end_wealth_p10` | -122769 | -126501 |
-| Offer B without income cap | `end_wealth_p50` | -135941 | -136218 |
-| Offer B without income cap | `end_wealth_p90` | -75996 | -74346 |
+| Offer A without income cap | `end_wealth_p10` | -19634 | -20121 |
+| Offer A without income cap | `end_wealth_p50` | -24589 | -24472 |
+| Offer A without income cap | `end_wealth_p90` | -30424 | -29576 |
+| Offer B with income cap | `end_wealth_p10` | 10277 | 10813 |
+| Offer B with income cap | `end_wealth_p50` | 10559 | 10859 |
+| Offer B with income cap | `end_wealth_p90` | 10552 | 9395 |
+| Offer B without income cap | `end_wealth_p10` | -6368 | -6164 |
+| Offer B without income cap | `end_wealth_p50` | -10241 | -9819 |
+| Offer B without income cap | `end_wealth_p90` | -16049 | -16570 |
 
 Every other gap stays at its recorded value.
 
@@ -175,7 +175,7 @@ The mortgage month follows from the synthetic example's balance, rate, and payme
 monthly interest share of the annual rate. The repayment payment of £931.06 matches that
 balance, rate, and 300-month term. No historical data is used.
 
-A run of `configs/example_household.yaml` and `configs/example_market.yaml` with 50,000 paths,
-120 months, seed 2026, the estate charge off, and NumPy 2.5.5 should match
-`tests/golden_baseline.json`. A rent run is checked against zero home equity, not against that
-baseline.
+A run of `configs/example_household.yaml` and `configs/example_market.yaml` with the synthetic
+fit set, 50,000 paths, 120 months, seed 2026, the estate charge off, and NumPy 2.5.5 should
+match `tests/golden_baseline.json`. A rent run is checked against zero home equity, not against
+that baseline.

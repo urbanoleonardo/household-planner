@@ -91,20 +91,19 @@ spending.
 Configs without the setting are unchanged. With it, removing the upward drift in living costs
 raises wealth, and the width of the outcome range changes little.
 
-On the synthetic example configs, with 50,000 paths, 120 months, and seed 2026, every spending
-item follows CPI with no margin and personal variation is off. The partner's job uses
-`growth: {mode: fixed, rate: 0.0}`, which keeps that salary flat and pays the partner's bonus at
-target. The primary earner's bonus is also paid at target.
+On the synthetic example configs, with the synthetic fit set, 50,000 paths, 120 months, and
+seed 2026, the baseline is the example as configured. Personal variation stays off. Each later
+column sets the primary earner's growth and pays that job's bonus at target.
 
 | Scenario | Baseline `end_wealth_p50` | Fixed raise at today's mean | CPI plus 1% |
 | --- | --- | --- | --- |
-| Offer A with income cap | £891,102 | £913,949 | £917,041 |
-| Offer A without income cap | £789,834 | £811,725 | £812,779 |
-| Offer B with income cap | £805,284 | £828,014 | £848,108 |
-| Offer B without income cap | £755,178 | £777,530 | £794,052 |
+| Offer A with income cap | £680,320 | £680,633 | £663,968 |
+| Offer A without income cap | £655,848 | £656,301 | £639,841 |
+| Offer B with income cap | £691,179 | £692,330 | £674,195 |
+| Offer B without income cap | £670,501 | £670,816 | £652,587 |
 
-For Offer A with income cap, the p10 to p90 range moves from £619,777–£1,376,134 to
-£644,525–£1,398,085 with the fixed raise and £654,475–£1,388,976 with CPI plus 1%.
+For Offer A with income cap, the p10 to p90 range moves from £470,129–£961,548 to
+£470,573–£962,619 with the fixed raise and £464,805–£930,080 with CPI plus 1%.
 
 ## Limits
 

@@ -107,22 +107,22 @@ amount kept after tax, plus the returns it earns until the end of the simulation
 income cap the gain is in accessible savings. With an active cap, the part that fits under the
 monthly pension limit is in the pension and the rest is in accessible savings.
 
-On the synthetic example configs, with 50,000 paths, 120 months, seed 2026, and the estate
-charge off, a £10,000 sign-on bonus on the primary earner's offer in month 0 changes the
-medians at the end of the simulation in today's money by:
+On the synthetic example configs, with the synthetic fit set, 50,000 paths, 120 months, seed
+2026, and the estate charge off, a £10,000 sign-on bonus on the primary earner's offer in
+month 0 changes the medians at the end of the simulation in today's money by:
 
 | Scenario | `end_liquid` | `end_pension` | `end_wealth_p50` |
 | --- | --- | --- | --- |
-| Offer A with income cap | +£5,866 | +£3,816 | +£10,025 |
-| Offer A without income cap | +£8,381 | £0 | +£8,046 |
-| Offer B with income cap | +£5,071 | +£4,896 | +£10,564 |
-| Offer B without income cap | +£7,957 | £0 | +£8,387 |
+| Offer A with income cap | +£5,076 | +£7,048 | +£12,188 |
+| Offer A without income cap | +£9,378 | £0 | +£9,590 |
+| Offer B with income cap | +£5,281 | +£6,872 | +£12,011 |
+| Offer B without income cap | +£9,577 | £0 | +£9,566 |
 
 Each column is the change in its own median, so the first two need not add up to the third.
 The same £10,000 on the partner's `flat_salary` job, treated as a New job in month 0 with
-`bonus_net_share` of 0.6, raises `end_wealth_p50` by £8,323 in Offer A without income cap.
+`bonus_net_share` of 0.6, raises `end_wealth_p50` by £9,942 in Offer A without income cap.
 A £10,000 sign-on bonus on a New job that replaces Offer A without income cap in month 60
-raises it by £6,123. The gain on each path varies with the investment returns that path earns.
+raises it by £6,486. The gain on each path varies with the investment returns that path earns.
 
 ## Limits
 
