@@ -236,8 +236,9 @@ pension, the mortgage, and the home value. `Ledger` records one month's flows, f
 ### `src/household_planner/settlement.py`
 
 Settles one month's ledger into the household's balances. Surplus fills surplus savings, then
-the emergency fund, then the ISA, and each account and pension grows. With saved investment
-fits, each pension grows with its own mix.
+the emergency fund, then the ISA. When cash cannot cover the month, savings pots are spent
+first, then the ISA. Each account and pension then grows. With saved investment fits, each
+pension grows with its own mix.
 
 - **Inputs:** the household state, the month's ledger, emergency fund settings, and returns.
 - **Outputs:** updated balances and the cash stress flag.

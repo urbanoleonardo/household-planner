@@ -200,8 +200,8 @@ The [module map](docs/modules.md) names every module.
   omits the 12% band above £1.5m, and the pension annual allowance is applied month by month.
 - Total wealth is accessible savings plus pensions. It leaves out the home and children's
   savings.
-- When spending exceeds income and cash runs out, cash stays at zero and savings are not drawn
-  down.
+- When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
+  The remortgage pot, pensions, and child savings are not drawn.
 - A household starts with either a mortgage or rent. A rent start pays the entered rent as
   housing spending, with no mortgage, no home-value growth, and no home equity. The mortgage
   payment stops when the loan is paid off, and next-home budgets combine a loan in

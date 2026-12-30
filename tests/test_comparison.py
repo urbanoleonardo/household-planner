@@ -25,11 +25,13 @@ def _run(
 
 
 def _stressed() -> ResolvedScenario:
-    """Return the example scenario with a high cash stress threshold."""
+    """Return the example scenario with living costs high enough to exhaust savings."""
     household = SCENARIO.household
-    emergency = dataclasses.replace(household.emergency_fund, cash_stress_threshold_gbp=10_000.0)
+    spending = dataclasses.replace(
+        household.spending, living_monthly_gbp=3_500.0, living_floor_monthly_gbp=3_000.0
+    )
     return dataclasses.replace(
-        SCENARIO, household=dataclasses.replace(household, emergency_fund=emergency)
+        SCENARIO, household=dataclasses.replace(household, spending=spending)
     )
 
 

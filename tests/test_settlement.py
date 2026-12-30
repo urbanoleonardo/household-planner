@@ -106,6 +106,114 @@ def test_shortfall_drains_cash_and_records_stress() -> None:
     assert state.cash_stress.all()
 
 
+def test_shortfall_draws_savings_pots_then_isa() -> None:
+    """Check that a cash shortfall spends savings pots in order, then the ISA."""
+    state = _state(cash=100.0)
+    first = state.declare_account("first", Growth.NONE, liquid=True, balance=200.0)
+    second = state.declare_account("second", Growth.NONE, liquid=True, balance=50.0)
+    state.account(ISA).balance[:] = 1_000.0
+    remortgage = state.declare_account("ltv_pot", Growth.CASH_ISA, liquid=True, balance=1_000.0)
+    child = state.declare_account("child", Growth.ISA, liquid=False, balance=500.0)
+    ledger = Ledger()
+    ledger.add_outflow(Outflow.LIVING, 400.0)
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [0.0])
+    np.testing.assert_allclose(first.balance, [0.0])
+    np.testing.assert_allclose(second.balance, [0.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [950.0])
+    np.testing.assert_allclose(remortgage.balance, [1_000.0])
+    np.testing.assert_allclose(child.balance, [500.0])
+    np.testing.assert_allclose(state.pensions["primary"], [1_000.0])
+    np.testing.assert_allclose(state.pensions["partner"], [500.0])
+    assert not state.cash_stress.any()
+
+
+def test_cash_stress_waits_until_allowed_savings_are_gone() -> None:
+    """Check that cash stress is marked only when savings pots and the ISA are also gone."""
+    state = _state(cash=0.0)
+    state.declare_account("pot", Growth.NONE, liquid=True, balance=0.0)
+    state.account(ISA).balance[:] = 100.0
+    remortgage = state.declare_account("ltv_pot", Growth.CASH_ISA, liquid=True, balance=1_000.0)
+    child = state.declare_account("child", Growth.ISA, liquid=False, balance=500.0)
+    ledger = Ledger()
+    ledger.add_outflow(Outflow.LIVING, 500.0)
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [0.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [0.0])
+    np.testing.assert_allclose(remortgage.balance, [1_000.0])
+    np.testing.assert_allclose(child.balance, [500.0])
+    np.testing.assert_allclose(state.pensions["primary"], [1_000.0])
+    assert state.cash_stress.all()
+
+
+def test_cash_below_threshold_without_empty_savings_is_not_stress() -> None:
+    """Check that cash below the warning level is not stress while the ISA still holds money."""
+    state = _state(cash=80.0)
+    state.account(ISA).balance[:] = 1_000.0
+    ledger = Ledger()
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [80.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [1_000.0])
+    assert not state.cash_stress.any()
+
+
+def test_pot_saving_needs_surplus_even_when_cash_remains() -> None:
+    """Check that a month with cash and no surplus after transfers does not fill a pot."""
+    state = _state(cash=8_000.0)
+    pot = state.declare_account("pot", Growth.NONE, liquid=True, balance=0.0, cap=4_000.0)
+    reserve = state.declare_account(
+        "reserve", Growth.CASH_ISA, liquid=True, balance=0.0, transfer_after=Outflow.MORTGAGE
+    )
+    ledger = Ledger()
+    ledger.add_income("primary", 2_000.0)
+    ledger.add_outflow(Outflow.LIVING, 1_500.0)
+    ledger.add_transfer("reserve", 500.0)
+    ledger.add_surplus_saving("pot", 500.0)
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [8_000.0])
+    np.testing.assert_allclose(pot.balance, [0.0])
+    np.testing.assert_allclose(reserve.balance, [500.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [0.0])
+    assert not state.cash_stress.any()
+
+
+def test_shortfall_does_not_fill_a_savings_pot() -> None:
+    """Check that a month cash cannot cover does not also add that month's pot saving."""
+    state = _state(cash=100.0)
+    pot = state.declare_account("pot", Growth.NONE, liquid=True, balance=50.0, cap=1_000.0)
+    ledger = Ledger()
+    ledger.add_outflow(Outflow.LIVING, 400.0)
+    ledger.add_surplus_saving("pot", 200.0)
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [0.0])
+    np.testing.assert_allclose(pot.balance, [0.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [0.0])
+    assert state.cash_stress.all()
+
+
+def test_drawdown_happens_before_growth() -> None:
+    """Check that money drawn this month does not earn this month's ISA return."""
+    state = _state(cash=0.0)
+    state.account(ISA).balance[:] = 1_000.0
+    ledger = Ledger()
+    ledger.add_outflow(Outflow.LIVING, 200.0)
+
+    _settle(state, ledger, returns=_FixedReturns(isa=0.1))
+
+    np.testing.assert_allclose(state.account(ISA).balance, [880.0])
+    np.testing.assert_allclose(state.cash, [0.0])
+
+
 def test_accounts_grow_by_their_rule_and_receive_transfers() -> None:
     """Check each growth rule and that transfers are paid from income into the account."""
     state = _state()
