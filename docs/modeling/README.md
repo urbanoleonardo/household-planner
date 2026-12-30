@@ -19,12 +19,11 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Savings drawdown](savings-drawdown.md) | When cash cannot cover the month, savings pots are spent first, then the ISA. The remortgage pot, pensions, and child savings are not drawn. | Accepted |
 | [Home equity](home-equity.md) | Total wealth includes home equity: the home's market value minus the mortgage still owed. Accessible savings stay a separate line, and a rent start adds zero equity. Wealth by person splits that equity equally among the adults. | Accepted |
 | [Mortgage interest shortfall](mortgage-interest-shortfall.md) | When the mortgage payment is smaller than that month's interest, the unpaid interest is added to the balance. | Accepted |
-| [Data-driven market run](default-market-run.md) | Every quoted wealth range uses a complete saved-fit set. The ordinary run uses UK historical fits kept outside the repository. CI and the golden baseline use a synthetic fit set labeled synthetic. A missing fit stops the run. | Accepted |
+| [Data-driven market run](default-market-run.md) | Every quoted wealth range uses a complete saved-fit set. The ordinary run uses the UK historical saved fits stored in `fits/uk`. CI and the golden baseline use a synthetic fit set labeled synthetic. A missing fit stops the run. Raw investment series stay outside the repository. | Accepted |
 | [Stress cases](stress-cases.md) | Four named cases sit beside the wealth range: a 2008-style crash, 2022-style inflation, job loss, and a Bank of England stress path. Each stays separate from the 10th percentile. | Accepted |
 | [New home purchase](new-home.md) | A New home buys a priced home in its start month, selling the current home when the household owns one. A future that cannot afford the price stays put. | Accepted |
 
-The economic models apply only when a run is given their saved fits. Without them, the
-simulation uses the fixed market assumptions in the config. The
-[data-driven market run](default-market-run.md) note replaces that fallback once the behavior
-is built. The
+Every quoted wealth range uses a complete saved-fit set. The ordinary run loads the UK
+historical saved fits in `fits/uk`. CI and the golden baseline use the synthetic Models fits.
+A missing fit stops the run. The
 [module map](../modules.md#fitting-and-simulation) shows which modules fit and run each model.

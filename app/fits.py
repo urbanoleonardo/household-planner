@@ -187,7 +187,10 @@ def load_ordinary_fits(calendar: Calendar) -> FitSet:
     """
     folder = UK_FITS_FOLDER
     if not folder.is_dir():
-        return FitSet(folder, error=f"{folder}: UK historical fits not found.")
+        return FitSet(
+            folder,
+            error="fits/uk: UK historical fits not found. Restore that stored set.",
+        )
     loaded = _load_folder(folder, calendar)
     if loaded.error:
         return loaded

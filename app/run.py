@@ -12,7 +12,7 @@ from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
 from app.adapter import DEFAULT_PATHS, ScenarioResult
-from app.fits import FITS_FOLDER, UK_FITS_FOLDER, LoadedFits, driver_label, fixed_drivers
+from app.fits import FITS_FOLDER, LoadedFits, driver_label, fixed_drivers
 from app.inputs.scenarios import carry_reference
 from app.inputs.validation import Validation
 from app.style import box, button, text
@@ -313,7 +313,14 @@ class RunControls:
             with box(tag="summary"):
                 text(title, "hp-fits-title", "span")
                 if state.fits.error and not state.results:
-                    text("The saved fits could not be read.", "hp-fits-line", "span")
+                    if state.config_folder is None:
+                        text(
+                            "The UK historical saved fits in fits/uk could not be read.",
+                            "hp-fits-line",
+                            "span",
+                        )
+                    else:
+                        text("The saved fits could not be read.", "hp-fits-line", "span")
                 else:
                     for line in _driver_lines(shown):
                         text(line, "hp-fits-line", "span")
@@ -337,8 +344,14 @@ class RunControls:
                 if state.fits.unsupported:
                     names = ", ".join(fit.label for fit in state.fits.unsupported.values())
                     text(f"Left out: {names}.", "hp-muted")
-                if state.fits.folder == UK_FITS_FOLDER:
-                    text("The ordinary run uses the UK historical saved fits.", "hp-muted")
+                if state.config_folder is None:
+                    if state.fits.error:
+                        text(
+                            "Restore the UK historical saved fits in fits/uk.",
+                            "hp-muted",
+                        )
+                    else:
+                        text("The ordinary run uses the UK historical saved fits.", "hp-muted")
                 elif state.fits.folder is None:
                     text(
                         f"A config folder with a {FITS_FOLDER} folder can supply its own fits.",
@@ -395,7 +408,10 @@ class RunControls:
                 banner.classes("hp-error hp-run")
                 with box("hp-run-body"):
                     text(f"Could not load the saved fits: {state.fits.error}")
-                    text("Fix the saved fits in the config folder, then try again.")
+                    if state.config_folder is None:
+                        text("Restore the UK historical saved fits in fits/uk, then try again.")
+                    else:
+                        text("Fix the saved fits in the config folder, then try again.")
                 self.shell.run_button(label="Try again")
             elif state.error:
                 banner.classes("hp-error hp-run")

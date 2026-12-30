@@ -353,9 +353,36 @@ def test_ordinary_app_missing_uk_fits_quotes_no_range(
 
     async def check(user: User, shell: Shell) -> None:
         await user.should_see("Could not load the saved fits:")
-        await user.should_see("UK historical fits not found")
+        await user.should_see("fits/uk: UK historical fits not found. Restore that stored set.")
+        await user.should_see("Restore the UK historical saved fits in fits/uk, then try again.")
+        await user.should_not_see("Fix the saved fits in the config folder")
+        await user.should_not_see("The ordinary run uses the UK historical saved fits.")
         user.find("Run simulation").click()
-        await user.should_see("Fix the saved fits in the config folder, then try again.")
+        await user.should_see("Restore the UK historical saved fits in fits/uk, then try again.")
+        assert not state.results
+        await user.should_not_see("Typical")
+
+    _visit(state, check)
+
+
+def test_ordinary_app_invalid_uk_fit_quotes_no_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that an invalid ordinary UK fit names fits/uk and quotes no range."""
+    broken = tmp_path / "uk"
+    broken.mkdir()
+    (broken / "cpi.json").write_text("{", encoding="utf-8")
+    monkeypatch.setattr("app.fits.UK_FITS_FOLDER", broken)
+    state = AppState(load_inputs(), "Example")
+    state.n_paths = 5
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("Could not load the saved fits:")
+        await user.should_see("cpi.json")
+        await user.should_see("Restore the UK historical saved fits in fits/uk, then try again.")
+        await user.should_not_see("Fix the saved fits in the config folder")
+        await user.should_not_see("The ordinary run uses the UK historical saved fits.")
+        user.find("Run simulation").click()
         assert not state.results
         await user.should_not_see("Typical")
 
