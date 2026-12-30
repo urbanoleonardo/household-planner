@@ -257,8 +257,9 @@ def test_mortgage_floors_are_recorded(payment: float) -> None:
 
     np.testing.assert_allclose(trace.returns[MORTGAGE], interest)
     np.testing.assert_allclose(trace.repayments[MORTGAGE], charged)
-    expected = -interest if payment == 0.0 else 0.0
-    np.testing.assert_allclose(trace.dropped[MORTGAGE], expected)
+    np.testing.assert_allclose(trace.dropped[MORTGAGE], 0.0)
+    if payment == 0.0:
+        np.testing.assert_allclose(trace.closing[MORTGAGE], mortgage.current_balance_gbp + interest)
     _assert_reconciles(trace)
 
 

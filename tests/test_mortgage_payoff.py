@@ -86,11 +86,13 @@ def test_term_end_leaves_a_remaining_balance() -> None:
         2,
     )
     leftover = traces[0].closing["mortgage"]
+    later_interest = leftover * RATE / 12.0
+    later = leftover + later_interest - 20.0
 
-    assert np.all(leftover > 0.0)
+    np.testing.assert_allclose(leftover, np.full(N_PATHS, 10_017.50))
     np.testing.assert_allclose(_payments(traces)[0], np.full(N_PATHS, 20.0))
     np.testing.assert_allclose(_payments(traces)[1], np.full(N_PATHS, 20.0))
-    np.testing.assert_allclose(traces[1].closing["mortgage"], leftover)
+    np.testing.assert_allclose(traces[1].closing["mortgage"], later)
     assert np.all(traces[1].outflows[Outflow.MORTGAGE] < leftover)
 
 
