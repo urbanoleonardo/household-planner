@@ -102,6 +102,7 @@ class MonthlyRecorder:
             name: [] for name in _RANGE_LABELS
         }
         self._low_cash: list[float] = []
+        self._seen_home = False
 
     def record(self, state: HouseholdState, cpi_cum: np.ndarray, ledger: Ledger) -> None:
         """Summarize the balances at the end of one month and the flows during it."""
@@ -116,7 +117,7 @@ class MonthlyRecorder:
             "home_equity": equity,
             "child_savings": child_savings(state) / cpi_cum,
             **_flows(ledger, cpi_cum),
-            **_home(state, ledger),
+            **self._home_metrics(state, ledger),
         }
         for member, balance in state.pensions.items():
             metrics[member_pension_metric(member)] = balance / cpi_cum
@@ -125,6 +126,22 @@ class MonthlyRecorder:
             p10, p50, p90 = (round(float(p), digits) for p in np.percentile(values, PERCENTILES))
             self._ranges.setdefault(name, []).append((p10, p50, p90))
         self._low_cash.append(round(float(np.mean(state.cash_stress) * 100.0), 2))
+
+    def _home_metrics(self, state: HouseholdState, ledger: Ledger) -> dict[str, Amount]:
+        """Return home metrics, filling earlier rent months once any path owns a home."""
+        home = _home(state, ledger)
+        if home:
+            if not self._seen_home:
+                missing = len(self._low_cash)
+                zeros = (0.0, 0.0, 0.0)
+                for name in HOME_METRICS:
+                    self._ranges[name] = [zeros] * missing
+                self._seen_home = True
+            return home
+        if not self._seen_home:
+            return {}
+        zero = np.zeros(state.n_paths)
+        return {name: zero for name in HOME_METRICS}
 
     def metrics(self) -> Mapping[str, MonthlyMetric]:
         """Return the recorded metrics by name."""

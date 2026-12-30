@@ -658,7 +658,7 @@ EVENT_LABELS: Mapping[str, str] = {
 EVENT_TYPES: Mapping[str, str] = {
     "job": "Replaces one person's job from its start month.",
     "child": "Birth, parental leave, childcare, income caps, and child savings.",
-    "new_home": "The budget for a planned new home.",
+    "new_home": "Buys a home at a set price in the start month.",
     "spending_change": "Adds, changes, or stops a spending item from a later month.",
 }
 """Descriptions of the event types offered by Add event, in display order."""

@@ -117,6 +117,17 @@ def test_every_month_reconciles_on_every_path(scenario: ResolvedScenario) -> Non
             assert all(values.shape == (20,) for values in getattr(trace, field).values())
 
 
+def test_purchase_month_keeps_the_cash_mortgage_payment() -> None:
+    """Check that a purchase month records only that month's cash mortgage payment."""
+    months = _traced(months=120)
+    purchase = months[108]
+
+    np.testing.assert_allclose(purchase.repayments[MORTGAGE], purchase.outflows[Outflow.MORTGAGE])
+    assert np.all(purchase.outflows[Outflow.MORTGAGE] >= 0.0)
+    assert np.all(purchase.repayments[MORTGAGE] >= 0.0)
+    _assert_reconciles(purchase)
+
+
 def test_trace_is_optional_and_deterministic() -> None:
     """Check that tracing leaves the results unchanged and repeats under the same seed."""
     settings = {"monthly": True, "market_paths": "paths"}

@@ -254,6 +254,19 @@ def test_rent_inspect_and_expanded_card_hide_remortgage_rows(
     _visit(mortgage_state, mortgage_page)
 
 
+def test_rent_purchase_month_by_month_covers_every_month(rent: ConfigSet) -> None:
+    """Check that Month by month can show home value after a rent start buys."""
+    runs = tuple(run_scenarios(rent, n_paths=40))
+    state = AppState(rent, "Rent example", results=runs, n_paths=40, ran_with=rent)
+    metric = next(item for item in monthly.metrics_of(runs) if item.key == "home_value")
+
+    view = monthly.build_view(state, metric, runs[0].name)
+
+    assert runs[0].result.could_not_buy_pct is not None
+    assert runs[0].result.could_not_buy_pct < 100.0
+    assert all(len(line.typical) == runs[0].period.months for line in view.lines)
+
+
 def test_rent_household_runs_from_the_app(rent: ConfigSet) -> None:
     """Check that Run simulates a rent household and shows results."""
     state = AppState(rent, "Rent example", n_paths=5)

@@ -25,7 +25,9 @@ MAIN_MEASURES: frozenset[str] = frozenset(
 )
 """Outputs shown on a mobile scenario card before it is expanded."""
 
-LOWER_IS_BETTER: frozenset[str] = frozenset({"remortgage_payment_p50", "low_cash_pct"})
+LOWER_IS_BETTER: frozenset[str] = frozenset(
+    {"remortgage_payment_p50", "low_cash_pct", "could_not_buy_pct"}
+)
 """Outputs for which a smaller value is the better result."""
 
 RATE_NOTE = (

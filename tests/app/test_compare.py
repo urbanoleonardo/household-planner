@@ -78,6 +78,11 @@ def test_direction_depends_on_the_measure() -> None:
     assert compare.is_better(RATE, 1.0) is False
     assert compare.is_better(RATE, -1.0) is True
     assert compare.is_better(RATE, 0.0) is None
+    chance = Output(
+        "could_not_buy_pct", "Chance the household could not buy", Basis.PERCENTAGE, 4.0
+    )
+    assert compare.is_better(chance, 1.0) is False
+    assert compare.is_better(chance, -1.0) is True
 
 
 def _visit(state: AppState, check: Callable[[User, Shell], Awaitable[None]]) -> None:

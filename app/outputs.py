@@ -47,10 +47,7 @@ class Group(StrEnum):
     RISKS = "risks"
 
 
-BUDGET_NOTE = (
-    "Typical budget for a next home. The loan is in future pounds and the deposit is in "
-    "today's money."
-)
+BUDGET_NOTE = "Typical budget for a next home, in the money of the month that checks it."
 AFTER_END = "After the simulation ends"
 """The note shown for a housing output whose month falls after the simulation ends."""
 
@@ -108,9 +105,9 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ("end_child_savings", "Child savings (not in total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_wealth_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
     ("end_wealth_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),
-    ("home_budget_1", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
-    ("home_budget_2", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
-    ("home_budget_3", "Next-home budget {when}", Basis.MIXED, Group.HOUSING),
+    ("home_budget_1", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
+    ("home_budget_2", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
+    ("home_budget_3", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
     (
         "remortgage_payment_p50",
         "Monthly mortgage payment after the current home's first remortgage (in future pounds)",
@@ -137,6 +134,12 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ),
 )
 """Each output's result field, label, basis, and group, in display order."""
+
+
+def is_budget(key: str) -> bool:
+    """Return whether an output is a next-home budget check."""
+    return key.startswith("home_budget_")
+
 
 SAVINGS_CASH = "savings_emergency_cash"
 SAVINGS_ISA = "savings_isa"

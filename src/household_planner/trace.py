@@ -179,8 +179,7 @@ class Tracer:
         self._transfers: list[Transfer] = []
         self._funded_saving: dict[str, Amount] = {}
         self._repayment = self._paths(0.0)
-        self._purchase_paid = self._paths(0.0)
-        self._purchase_received = self._paths(0.0)
+        self._purchase_cash = self._paths(0.0)
         self._before_purchase = None
 
     def home_grown(self) -> None:
@@ -204,14 +203,8 @@ class Tracer:
             if np.any(taken):
                 self._transfer(key, CASH, taken)
                 drawn = drawn + taken
-        paid = before[CASH] + drawn - after[CASH]
-        if np.any(paid > 0.0):
-            self._purchase_paid = paid
-        elif np.any(paid < 0.0):
-            self._purchase_received = -paid
-        mortgage_change = before[MORTGAGE] - after[MORTGAGE]
-        if np.any(mortgage_change):
-            self._repayment += mortgage_change
+        self._purchase_cash = after[CASH] - before[CASH] - drawn
+        self._dropped[MORTGAGE] += after[MORTGAGE] - before[MORTGAGE]
         self._returns[HOME_VALUE] += after[HOME_VALUE] - before[HOME_VALUE]
         self._before_purchase = None
 
@@ -307,7 +300,7 @@ class Tracer:
             self._transfer(CASH, account_key(name), amount)
         income = {member_key(m): self._paths(channel_total(ledger.net_income, m)) for m in members}
         income[SPILLOVER] = (
-            self._paths(entries_total(ledger.pension_spillover)) + self._purchase_received
+            self._paths(entries_total(ledger.pension_spillover)) + self._purchase_cash
         )
         trace = MonthTrace(
             month=self._month,
@@ -316,11 +309,7 @@ class Tracer:
             closing=_frozen_map(self._balances()),
             income=_frozen_map(income),
             outflows=_frozen_map(
-                {
-                    c.value: self._paths(channel_total(ledger.outflow, c))
-                    + (self._purchase_paid if c is Outflow.MORTGAGE else 0.0)
-                    for c in Outflow
-                }
+                {c.value: self._paths(channel_total(ledger.outflow, c)) for c in Outflow}
             ),
             transfers=tuple(self._transfers),
             contributions=_frozen_map(

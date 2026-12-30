@@ -203,7 +203,7 @@ def test_new_home_reports_the_budget() -> None:
 
     async def visit(user: User, state: AppState) -> None:
         _open_home(user)
-        await user.should_see("For now, this event reports the budget for a new home.")
+        await user.should_see("This event buys a new home in its start month.")
         await user.should_see("Highest monthly payment for the next home")
         await user.should_see("New mortgage term")
         await user.should_see("Moving fees")

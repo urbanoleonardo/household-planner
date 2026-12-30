@@ -91,6 +91,21 @@ def test_mortgage_month_matches_the_synthetic_example() -> None:
     assert np.all(month.closing["home_value"] > 0.0)
 
 
+def test_rent_purchase_records_home_metrics_for_every_month() -> None:
+    """Check that a rent start which buys on some paths records home metrics for every month."""
+    result = run_simulation(
+        _rent_scenario(), MARKET, n_paths=40, months=120, seed=2026, monthly=True
+    )
+
+    assert result.could_not_buy_pct is not None
+    assert result.could_not_buy_pct < 100.0
+    assert result.monthly is not None
+    for name in HOME_METRICS:
+        metric = result.monthly[name]
+        assert len(metric.p50) == 120, name
+        assert metric.p50[0] == 0.0
+
+
 def test_rent_run_leaves_remortgage_and_home_metrics_empty() -> None:
     """Check that a rent run reports no remortgage and no monthly home metrics."""
     result = run_simulation(
