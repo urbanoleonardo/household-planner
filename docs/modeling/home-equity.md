@@ -82,7 +82,8 @@ In month 0, without a saved house-price fit, the home value is still £272,566.0
 - The balance after the month is £175,315.31.
 - Home equity is £272,566.00 − £175,315.31 = £97,250.69 in future pounds.
 - Today's money divides that equity by the month's cumulative CPI. On the synthetic example
-  with 50,000 paths, 120 months, and seed 2026, the median equity in month 0 is £97,011.
+  with the synthetic fit set, 50,000 paths, 120 months, and seed 2026, the median equity in
+  month 0 is £97,347.
 - Total wealth is accessible savings plus pensions plus that equity, all in today's money.
 - Accessible savings stay the liquid pots. They do not include the £97,250.69.
 

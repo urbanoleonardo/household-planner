@@ -135,7 +135,7 @@ def test_todays_money_labels_a_later_new_job() -> None:
         user.find(marker="event:primary_job").click()
         await user.should_see("Amounts are in")
         await user.should_see(marker="today:config.base_salary_gbp")
-        await user.should_see("About £43,318 in Jan 2032 with typical inflation.")
+        await user.should_see("About £43,222 in Jan 2032 with typical inflation.")
         await user.should_see("About £5,282 in Jan 2032 with typical inflation.")
         await user.should_see("About US$31,695 in Jan 2032 with typical inflation.")
         await user.should_see("Inflation carries them forward to Jan 2032")
