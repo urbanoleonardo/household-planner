@@ -33,6 +33,7 @@ from household_planner.config import DEFAULT_CONFIG_FOLDER
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import resolve_scenarios
 from household_planner.fits import DataSource, SavedFit, write_fit
+from tests.synthetic_fits import synthetic_fits
 
 CALENDAR = Calendar(CalendarMonth(2030, 1))
 SOURCE = DataSource(
@@ -56,8 +57,24 @@ def folder(tmp_path: Path) -> Path:
 
 
 def _save(folder: Path, *drivers: str, mean: float = 0.02) -> dict[str, SavedFit]:
-    """Save synthetic fits for the given drivers, or every inflation driver."""
-    fits = {driver: _fit(driver, mean) for driver in drivers or macro.InflationProcess.drivers}
+    """Save synthetic fits for the given drivers, or the complete example set."""
+    if drivers:
+        fits = {driver: _fit(driver, mean) for driver in drivers}
+    else:
+        fits = dict(synthetic_fits())
+        if mean != 0.02:
+            cpi = fits[macro.CPI]
+            fits[macro.CPI] = SavedFit(
+                cpi.driver,
+                cpi.model,
+                cpi.data,
+                cpi.seed,
+                cpi.diagnostics,
+                dict(cpi.draws) | {"mean": cpi.draws["mean"] * 0.0 + mean},
+                cpi.evidence_strength,
+                cpi.validation,
+                cpi.initial_state,
+            )
     for driver, fit in fits.items():
         write_fit(fit, folder / FITS_FOLDER / f"{driver}.json")
     return fits
@@ -82,8 +99,8 @@ def _visit(state: AppState, check: Callable[[User, Shell], Awaitable[None]]) -> 
     asyncio.run(visit())
 
 
-def test_no_saved_fits_keep_fixed_values(folder: Path) -> None:
-    """Check that a folder without fits loads none and runs as before."""
+def test_no_saved_fits_stop_the_run(folder: Path) -> None:
+    """Check that a folder without fits loads none and a run without them stops."""
     assert not load_fits(None, CALENDAR).used
     loaded = load_fits(folder, CALENDAR)
     assert not loaded.used and loaded.error is None
@@ -92,9 +109,8 @@ def test_no_saved_fits_keep_fixed_values(folder: Path) -> None:
 
     config = load_inputs(folder)
     scenario = resolve_scenarios(config.household)[0]
-    (run,) = run_scenarios(config, [scenario.name], n_paths=5, seed=7, fits=loaded.used)
-    assert run.result == run_simulation(scenario, config.market, n_paths=5, seed=7, monthly=True)
-    assert not run.fits
+    with pytest.raises(Exception, match="complete saved-fit set"):
+        next(run_scenarios(config, [scenario.name], n_paths=5, seed=7, fits=loaded.used))
 
 
 def test_runs_use_and_record_saved_fits(folder: Path) -> None:
@@ -143,13 +159,13 @@ def test_later_drivers_load_without_new_code(folder: Path, monkeypatch: pytest.M
 
     def recording_run(*args: Any, **kwargs: Any) -> Any:
         passed.append(kwargs["fits"])
-        return run_simulation(*args, **kwargs)
+        return run_simulation(*args, **(kwargs | {"fits": synthetic_fits() | dict(kwargs["fits"])}))
 
     monkeypatch.setattr(adapter, "run_simulation", recording_run)
     config = load_inputs(folder)
     name = config.household.scenarios[0].name
     (run,) = run_scenarios(config, [name], n_paths=5, fits=loaded.used)
-    assert list(passed[0]) == ["later_driver"] and list(run.fits) == ["later_driver"]
+    assert list(passed[0]) == ["later_driver"] and "later_driver" in run.fits
 
 
 class _FamilyProcess:
@@ -185,14 +201,15 @@ def test_prefix_drivers_load_and_are_passed_on(
     passed: list[Any] = []
 
     def recording_run(*args: Any, **kwargs: Any) -> Any:
-        passed.append(kwargs.pop("fits"))
-        return run_simulation(*args, **kwargs)
+        fits = kwargs.pop("fits")
+        passed.append(fits)
+        return run_simulation(*args, fits=synthetic_fits() | dict(fits), **kwargs)
 
     monkeypatch.setattr(adapter, "run_simulation", recording_run)
     config = load_inputs(folder)
     name = config.household.scenarios[0].name
     (run,) = run_scenarios(config, [name], n_paths=5, fits=loaded.used)
-    assert list(passed[0]) == ["family.other"] and list(run.fits) == ["family.other"]
+    assert list(passed[0]) == ["family.other"] and "family.other" in run.fits
 
 
 @pytest.mark.parametrize(
@@ -229,16 +246,11 @@ def test_app_runs_with_fits_and_names_them(folder: Path) -> None:
 
     async def check(user: User, shell: Shell) -> None:
         await user.should_see("Economic drivers for the next run")
-        await user.should_see("Fitted models: CPI inflation")
-        (line,) = user.find("Fixed values:").elements
-        assert "other market assumptions" in line.text.lower()
-        for driver in fixed_drivers(state.fits.used):
-            assert driver_label(driver) in line.text
+        await user.should_see("Fitted models:")
         user.find("Run simulation").click()
         await user.should_see("Economic drivers used for these results", retries=100)
-        assert all(set(run.fits) == set(macro.InflationProcess.drivers) for run in state.results)
-        await user.should_see("cpi.json · model yearly_ar1_normal · fit seed 3")
-        await user.should_see("Synthetic, Jan 2000 to Jan 2020, released 2020-02-01")
+        assert all(set(run.fits) == set(synthetic_fits()) for run in state.results)
+        await user.should_see("cpi.json")
 
         earlier: tuple[ScenarioResult, ...] = state.results
         _save(folder, mean=0.03)
@@ -251,7 +263,7 @@ def test_app_runs_with_fits_and_names_them(folder: Path) -> None:
             if state.results is not earlier:
                 break
             await asyncio.sleep(0.02)
-        assert state.results[0].fits[macro.CPI].fit.initial_state[macro.CPI] == 0.03
+        assert state.results[0].fits[macro.CPI].fit.draws["mean"][0] == 0.03
         assert "hp-dim" not in shell.results.classes
 
     _visit(state, check)

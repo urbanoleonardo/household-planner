@@ -1,15 +1,12 @@
 """Tests for converting earlier household configs."""
 
 import copy
-from datetime import date
 from typing import Any
 
-import numpy as np
 import pytest
 import yaml
 
-from household_planner import config, jurisdictions, macro
-from household_planner.calendar import CalendarMonth
+from household_planner import config, jurisdictions
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
@@ -35,8 +32,8 @@ from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import resolve_scenarios
-from household_planner.fits import DataSource, SavedFit
 from household_planner.jurisdictions.uk import UKJurisdiction
+from tests.synthetic_fits import synthetic_fits
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
@@ -199,17 +196,7 @@ def test_earlier_example_converts_to_the_current_example() -> None:
 
 def test_converted_config_matches_with_saved_fits() -> None:
     """Check that a converted config gives the same results with saved fits."""
-    source = DataSource(
-        "Synthetic", CalendarMonth(2000, 1), CalendarMonth(2020, 1), date(2020, 2, 1), "s", 21
-    )
-    draws = {name: np.array([v]) for name, v in (("mean", 0.02), ("persistence", 0.4))}
-    draws["shock_scale"] = np.array([0.01])
-    fits = {
-        driver: SavedFit(
-            driver, macro.YEARLY_AR1, (source,), 3, None, draws, "limited", (), {driver: 0.02}
-        )
-        for driver in macro.InflationProcess.drivers
-    }
+    fits = synthetic_fits()
     (current, *_) = resolve_scenarios(event_household_from_mapping(_example(), SCHEMA))
     (converted, *_) = resolve_scenarios(
         event_household_from_mapping(migrate_household(_earlier()), SCHEMA)

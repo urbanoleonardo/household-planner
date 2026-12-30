@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from household_planner import engine
+from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
@@ -85,7 +86,7 @@ def _run_state() -> tuple[HouseholdState, SimpleNamespace]:
         household=state,
         draws=draws,
         priors=priors,
-        macro=Macro(priors, draws, N_PATHS),
+        macro=Macro(priors, draws, N_PATHS, calendar=Calendar(CalendarMonth(2030, 1))),
         jurisdiction=UKJurisdiction(),
         emergency=EmergencyFundConfig(20_000.0, 25_000.0, 60, 3_000.0),
     )

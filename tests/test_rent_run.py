@@ -87,7 +87,8 @@ def test_mortgage_month_matches_the_synthetic_example() -> None:
     np.testing.assert_allclose(month.outflows[Outflow.MORTGAGE], np.full(N_PATHS, payment))
     np.testing.assert_array_equal(month.outflows[Outflow.RENT], np.zeros(N_PATHS))
     np.testing.assert_allclose(month.closing["mortgage"], np.full(N_PATHS, 320_000.0 - principal))
-    np.testing.assert_allclose(month.closing["home_value"], np.full(N_PATHS, 400_000.0))
+    assert np.all(np.isfinite(month.closing["home_value"]))
+    assert np.all(month.closing["home_value"] > 0.0)
 
 
 def test_rent_run_leaves_remortgage_and_home_metrics_empty() -> None:

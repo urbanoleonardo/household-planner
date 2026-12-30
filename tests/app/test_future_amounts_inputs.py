@@ -15,12 +15,13 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
 from app.edits import add_scenario
+from app.fits import FitSet, LoadedFit
 from app.inputs.events import new_event
 from app.layout import Shell
 from app.state import AppState
 from app.storage import Store
 from household_planner.config import ConfigSet
-from household_planner.fits import read_fit
+from household_planner.fits import SavedFit, read_fit
 from household_planner.growth import typical_carry_forward_factor
 
 CONFIG: ConfigSet = load_inputs()
@@ -30,6 +31,8 @@ MARKET = CONFIG.market
 
 def _visit(check: Callable[[User, AppState], Awaitable[None]], config: ConfigSet = CONFIG) -> None:
     state = AppState(config, "Example", n_paths=5)
+    fit: SavedFit = read_fit(Path("app/models/example/fits/cpi.json"))
+    state.fits = FitSet(used={"cpi": LoadedFit("cpi.json", fit)})
 
     async def visit() -> None:
         async with user_simulation(lambda: Shell(state)) as user:
@@ -75,10 +78,10 @@ def _later_today(start: int = 24, **changes: Any) -> ConfigSet:
 
 def test_illustrative_figure_uses_the_engine_factor() -> None:
     """Check that the form's month-24 figure follows the engine's typical factor."""
-    factor = typical_carry_forward_factor(MARKET, 24)
-    assert 90_000.0 * factor == pytest.approx(95_295.6)
     fit = read_fit(Path("app/models/example/fits/cpi.json"))
-    assert typical_carry_forward_factor(MARKET, 24, fit) != factor
+    factor = typical_carry_forward_factor(MARKET, 24, fit)
+    assert factor > 1.0
+    assert typical_carry_forward_factor(MARKET, 0, fit) == 1.0
 
 
 def test_new_job_stores_todays_money() -> None:
@@ -132,9 +135,9 @@ def test_todays_money_labels_a_later_new_job() -> None:
         user.find(marker="event:primary_job").click()
         await user.should_see("Amounts are in")
         await user.should_see(marker="today:config.base_salary_gbp")
-        await user.should_see("About £95,296 in Jan 2032 with typical inflation.")
-        await user.should_see("About £5,294 in Jan 2032 with typical inflation.")
-        await user.should_see("About US$31,765 in Jan 2032 with typical inflation.")
+        await user.should_see("About £95,084 in Jan 2032 with typical inflation.")
+        await user.should_see("About £5,282 in Jan 2032 with typical inflation.")
+        await user.should_see("About US$31,695 in Jan 2032 with typical inflation.")
         await user.should_see("Inflation carries them forward to Jan 2032")
         assert "today's money" in _find(user, "amount-basis-note").text
         _set(user, "config.amount_basis", "start_month")

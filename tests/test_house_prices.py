@@ -29,6 +29,7 @@ from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.fits import DataSource, FitError, SavedFit, read_fit, write_fit
 from household_planner.house_prices import HousePriceProcess, driver_id
 from household_planner.macro import Inflation, Macro
+from tests.synthetic_fits import filled
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 HOUSEHOLD_FILE = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
@@ -63,7 +64,10 @@ def _fit(
 
 def _cpi(rate: float) -> dict[str, SavedFit]:
     """Return inflation fits with a constant CPI rate."""
-    return {d: _fit(d, rate if d == macro.CPI else 0.0) for d in macro.InflationProcess.drivers}
+    inflation = {
+        d: _fit(d, rate if d == macro.CPI else 0.0) for d in macro.InflationProcess.drivers
+    }
+    return filled(inflation)
 
 
 def _home(**values: Any) -> ResolvedScenario:
@@ -95,8 +99,7 @@ def _home_values(
 
 def _process(fit: SavedFit, n_paths: int = 4) -> tuple[DrawSource, HousePriceProcess]:
     draws = DrawSource(7, n_paths)
-    model = Macro(PRIORS, draws, n_paths, {fit.driver: fit}, CALENDAR)
-    return draws, model.processes["house_prices"]
+    return draws, HousePriceProcess({fit.driver: fit}, draws, CALENDAR)
 
 
 def _years(fit: SavedFit, years: int, n_paths: int = 4) -> np.ndarray:
@@ -159,7 +162,7 @@ def test_configured_area_and_type_choose_the_fit(monkeypatch: pytest.MonkeyPatch
 
 
 def test_real_growth_combines_with_fixed_cpi(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Check that without inflation fits the home still follows the simulated CPI."""
+    """Check that the home follows the simulated CPI together with real growth."""
     seen: list[Inflation] = []
     original = Macro.inflation
 
@@ -168,7 +171,7 @@ def test_real_growth_combines_with_fixed_cpi(monkeypatch: pytest.MonkeyPatch) ->
         return seen[-1]
 
     monkeypatch.setattr(Macro, "inflation", recording)
-    fits = {DRIVER: _fit(mean=0.04)}
+    fits = filled({DRIVER: _fit(mean=0.04)})
     values = _home_values(monkeypatch, _home(purchase_price_gbp=100.0), 12, fits=fits)
 
     np.testing.assert_allclose(values[11], 104.0 * seen[11].cumulative)
@@ -224,7 +227,7 @@ def test_spread_and_persistence_match_the_parameters() -> None:
 
 def test_any_simulation_period(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that a run ending mid-year matches the start of a longer run."""
-    fits = {DRIVER: _fit(mean=0.02, persistence=0.5, scale=0.06)}
+    fits = filled({DRIVER: _fit(mean=0.02, persistence=0.5, scale=0.06)})
     short = _home_values(monkeypatch, _home(), 17, fits=fits)
     long = _home_values(monkeypatch, _home(), 150, fits=fits)
 
@@ -233,12 +236,12 @@ def test_any_simulation_period(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_without_a_fit_the_fixed_dynamics_stay(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Check that the area settings alone leave the home value unchanged."""
-    fixed = _home_values(monkeypatch, SCENARIO, 40)
-    configured = _home_values(monkeypatch, _home(), 40)
+    """Check that a complete fit set grows the home, including with area settings."""
+    fitted = _home_values(monkeypatch, SCENARIO, 40, fits=filled())
+    configured = _home_values(monkeypatch, _home(), 40, fits=filled({DRIVER: _fit(mean=0.05)}))
 
-    np.testing.assert_array_equal(configured, fixed)
-    np.testing.assert_array_equal(fixed[0], SCENARIO.household.mortgage.purchase_price_gbp)
+    assert not np.array_equal(configured, fitted)
+    assert np.all(fitted > 0)
 
 
 def test_settings_load_and_round_trip() -> None:
@@ -272,7 +275,7 @@ def test_registered_process_matches_the_fitting_code(tmp_path: Path) -> None:
 
     driver = HousePriceProcess.drivers[0]
     fit = read_fit(write_fit(_fit(driver, 0.02, model=macro.YEARLY_INDEPENDENT), tmp_path / "f"))
-    assert engine.run_simulation(SCENARIO, PRIORS, n_paths=4, months=13, fits={driver: fit})
+    assert engine.run_simulation(SCENARIO, PRIORS, n_paths=4, months=13, fits=filled({driver: fit}))
 
 
 @pytest.mark.parametrize(

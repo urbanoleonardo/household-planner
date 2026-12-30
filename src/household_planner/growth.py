@@ -64,16 +64,6 @@ def _compound_cpi(annual: np.ndarray) -> np.ndarray:
     return np.prod(1.0 + _monthly_rate(annual), axis=0)
 
 
-def _fixed_cpi(market: MarketPriors, months: int) -> np.ndarray:
-    """Return the clipped fixed CPI assumption for each of `months`."""
-    last = len(market.cpi_path) - 1
-    rates = [
-        float(np.clip(market.cpi_path[min(month // MONTHS_PER_YEAR, last)], *market.cpi_bounds))
-        for month in range(months)
-    ]
-    return np.asarray(rates, dtype=float)[:, None]
-
-
 def _expected_cpi(fit: SavedFit, months: int) -> np.ndarray:
     """Return each draw's expected yearly CPI, held across the months of that year."""
     try:
@@ -96,15 +86,16 @@ def typical_carry_forward_factor(
 ) -> float:
     """Return the typical CPI factor that carries today's money to `start`.
 
-    With the fixed assumptions, the factor compounds `cpi_path`, limited to `cpi_bounds`,
-    over months `0` to `start - 1`. With a saved CPI fit, each parameter draw follows its
-    expected yearly CPI without shocks, and the factor is the median of those compounded
-    paths. The factor is 1 at month 0.
+    Each parameter draw of the saved CPI fit follows its expected yearly CPI without shocks,
+    and the factor is the median of those compounded paths. The factor is 1 at month 0.
+    `market` is unused and kept so callers stay the same.
     """
+    del market
     if start <= 0:
         return 1.0
-    annual = _fixed_cpi(market, start) if fit is None else _expected_cpi(fit, start)
-    return float(np.median(_compound_cpi(annual)))
+    if fit is None:
+        raise FitError("Carry-forward of today's money needs the saved CPI fit.")
+    return float(np.median(_compound_cpi(_expected_cpi(fit, start))))
 
 
 def growth_index(setting: GrowthSetting, month: int, inflation: Any) -> np.ndarray | float:

@@ -46,13 +46,11 @@ Fitting economic models and simulating households are separate stages.
 2. **Running every fit.** `fit_all.py` runs these fitting commands for one config folder outside
    the repository. It downloads the investment data into the folder's `investment-data/`
    directory and saves every fit in its `fits/` directory.
-3. **Simulation.** `run_simulation` in `engine.py` accepts saved fits by driver in `fits`.
-   `macro.build_processes` starts each fitted process in `macro.FITTED_PROCESSES` whose fits are
-   present. Each simulated path takes one set of parameter draws from each fit, and drivers that
-   carry over from one period to the next start from their latest observed value. Drivers
-   without fits use the fixed market assumptions from config.
-   A fit that no process uses, or a process given only some of its fits, stops the run with an
-   error.
+3. **Simulation.** `run_simulation` in `engine.py` requires a complete saved-fit set in `fits`
+   for every process in `macro.FITTED_PROCESSES`. Each simulated path takes one set of
+   parameter draws from each fit, and drivers that carry over from one period to the next start
+   from their latest observed value. A missing, incomplete, or invalid set stops the run with an
+   error. Fixed uncertainty values do not drive the run.
 
 | Driver group | Fitted by | Saved fits | Run in the engine by |
 | --- | --- | --- | --- |
@@ -135,10 +133,10 @@ loop. Each month it advances the market processes, calls the event timeline at e
 records baseline spending, amortizes the mortgage, and settles the ledger. It never imports
 PyMC.
 
-- **Inputs:** a `ResolvedScenario`, market assumptions, an optional `Jurisdiction` override, a
-  path count, a number of months, and a seed. Optional inputs are saved fits in `fits`, the
-  estate charge switch `use_rpi_estate_charge`, and market drivers in `supplied_paths` that
-  replace simulated ones.
+- **Inputs:** a `ResolvedScenario`, market assumptions, a complete saved-fit set in `fits`, an
+  optional `Jurisdiction` override, a path count, a number of months, and a seed. Optional
+  inputs are the estate charge switch `use_rpi_estate_charge`, and market drivers in
+  `supplied_paths` that replace simulated ones.
 - **Outputs:** a `SimulationResult`. The `monthly`, `per_path`, and `market_paths` arguments add
   the monthly metrics, each future's final results, and the market drivers to that result. The
   `trace` argument is a callback that receives each month's balances and flows for every future
@@ -154,16 +152,16 @@ the seed, a source name such as `job.bonus`, the household member if any, and th
 
 ### `src/household_planner/macro.py`
 
-CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. `Macro` builds
-the fitted processes for the saved fits it is given and falls back to the fixed assumptions for
-the others. `InflationProcess` runs the yearly CPI and RPI processes described in the
+CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. A simulation
+run builds every fitted process in `FITTED_PROCESSES` from a complete saved-fit set.
+`InflationProcess` runs the yearly CPI and RPI processes described in the
 [inflation note](modeling/inflation.md). `Macro.inflation` also advances the fitted interest
 rates.
 
-- **Inputs:** market assumptions and the draw source. Optionally, saved fits and the simulation
+- **Inputs:** market assumptions, the draw source, the saved-fit set, and the simulation
   calendar.
 - **Outputs:** monthly inflation and returns for each path, with monthly and trailing 12-month
-  RPI when inflation fits are given, and the fitted processes that are running.
+  RPI, and the fitted processes that are running.
 
 ### `src/household_planner/rates.py`
 
@@ -203,8 +201,8 @@ Fixed and driver-linked growth of pay and spending, with optional personal varia
 described in the [linked growth note](modeling/linked-growth.md).
 
 - **Inputs:** a `GrowthSetting`, the month, the simulated inflation, and the draw source.
-  `typical_carry_forward_factor` also takes the market assumptions, a start month, and an
-  optional saved CPI fit.
+  `typical_carry_forward_factor` also takes the market assumptions, a start month, and the
+  saved CPI fit.
 - **Outputs:** growth factors and yearly raises for each path, and the typical CPI factor that
   carries today's money to a start month.
 
