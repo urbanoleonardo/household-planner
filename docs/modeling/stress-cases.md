@@ -25,7 +25,7 @@ percentile of that run.
 | --- | --- |
 | 2008-style crash | Supplied market paths that apply the October 2007 to September 2010 changes. |
 | 2022-style inflation | Supplied market paths that apply the January 2022 to December 2023 changes. |
-| Job loss | Every current job ends at month 0. Market paths stay on the ordinary run. |
+| Job loss | Every current job is removed from month 0. Market paths stay on the ordinary run. |
 | Bank of England stress path | Supplied market paths from the 2025 Bank Capital Stress Test. |
 
 The cases are not combined. A market case does not end jobs. Job loss does not apply a crash
@@ -67,7 +67,9 @@ months. Quarterly values are turned into months as follows.
 - Bank Rate and the 10-year gilt yield hold the quarter's published change from the end-2024
   starting level, added to the run's starting value, and floored at 0%.
 - CPI is the four-quarter change in the published CPI index, held for the three months of that
-  quarter. RPI is that CPI rate plus the fitted RPI gap of the ordinary run.
+  quarter. Monthly RPI is the monthly rate implied by that CPI rate plus the fitted RPI gap of
+  the ordinary run: `(1 + CPI + gap) ** (1 / 12) - 1`. The supplied `rpi` path uses that
+  monthly change.
 - House prices and equity prices use the published index. The three monthly changes in a
   quarter compound to that quarter's change.
 - UK equity prices supply developed-market equity. US equity prices supply US large-cap
@@ -93,8 +95,9 @@ Drivers the case does not supply stay on the ordinary fitted process of that run
 
 ### Job loss
 
-Job loss ends every current job in the starting setup at month 0. The current job's end is
-set to 0, which is the first month without that job, so the job pays nothing in the
+Job loss removes every current job from the starting setup. A current job starts at month 0,
+and a job's end must be after its start, so the case removes the job rather than setting its
+end to month 0. The removed job is absent from the first month, so it pays nothing in the
 simulation. The case does not add a New job, a return-to-work date, or unemployment benefit.
 The simulator has no unemployment benefit.
 
@@ -107,12 +110,6 @@ scenario is separate from this stress case.
 
 ## Sources
 
-- The evaluation check that stress cases stay finite and move in the expected direction:
-  a 2008-style crash, 2022-style inflation, job loss, and a Bank of England stress scenario.
-- The decision that job loss is a stress case, that it ends the current jobs, and that it
-  does not invent a New job.
-- The decision that uncertainty in the quoted range is data-driven, and that a missing
-  required fit blocks that range.
 - ONS CPI D7BT and RPI CHAW in `data/inflation/`, versions `MM23-D7BT-2026-12-16` and
   `MM23-CHAW-2026-12-16`.
 - Bank of England Bank Rate IUDBEDR, version `BoE-IUDBEDR-2026-12-01`, 2-year fixed mortgage
@@ -124,10 +121,12 @@ scenario is separate from this stress case.
   properties, from the October 2026 full file. That monthly file is downloaded for the path
   and is not stored in the repository. The stored `data/house_prices/uk_hpi.csv` holds October
   prices only.
-- Kenneth French developed-market and US large-cap returns, and Bank of England XUDLUSS,
-  downloaded outside the repository. XUDLUSS is published as US dollars per pound and is
-  converted to pounds per dollar. The French file used here was created from the October 2026
-  data. Those investment series are not stored in the repository.
+- Kenneth French developed-market returns, and US large-cap returns from the value-weighted
+  Hi 30 series in the first monthly table of Portfolios Formed on ME, plus Bank of England
+  XUDLUSS, downloaded outside the repository. The investment loader reads that first monthly
+  table. XUDLUSS is published as US dollars per pound and is converted to pounds per dollar.
+  The French files used here were created from the October 2026 data. Those investment series
+  are not stored in the repository.
 - [Bank of England, key elements of the 2025 Bank Capital Stress Test](https://www.bankofengland.co.uk/stress-testing/2025/key-elements-bank-capital),
   published 24 March 2025, and the
   [variable paths](https://www.bankofengland.co.uk/-/media/boe/files/stress-testing/2025/variable-paths-for-the-2025-bank-capital-stress-test)
@@ -150,7 +149,7 @@ scenario is separate from this stress case.
 | 2022 window | January 2022 to December 2023, 24 months |
 | Bank of England start | End-2024 published levels, indexed at 100 for prices |
 | Bank of England window | 20 quarters, 60 months |
-| Job-loss end | Month 0 for every current job |
+| Job loss | Every current job is removed |
 | Rate floor | 0% |
 
 No new config field is added by this note. The cases are named runs beside the range.
@@ -168,7 +167,7 @@ starting levels, so the stressed rates are not the historical levels themselves.
 | CPI, 12-month | 5.13% in September 2008 | 11.09% in October 2022 | 10.00% at the end of the first scenario year |
 | UK average house price | £175,052 in September 2007 to £142,278 in March 2009, a fall of 18.72% | £245,189 in December 2021 to £256,177 in December 2023, a rise of 4.48%. CPI rose 14.86% over those two years | Index 100 to a trough of 72, a fall of 28.00% |
 | Developed equity in pounds | Trough of 31.39% below September 2007, in February 2009 | Trough of 11.92% below December 2021, in June 2022 | UK equity index 100 to 51.70, a fall of 48.30% |
-| US large-cap equity in dollars | Trough of 48.74% from October 2007 to February 2009 | 2022 calendar return of −19.44% | US equity index 100 to 43.40, a fall of 56.60% |
+| US large-cap equity in dollars, value-weighted Hi 30 | Trough of 48.74% from October 2007 to February 2009 | 2022 calendar return of −19.44% | US equity index 100 to 43.40, a fall of 56.60% |
 
 The Bank of England key-elements note rounds the UK equity fall to 48% and the US equity fall
 to 57%. The path uses the workbook levels.
@@ -203,9 +202,10 @@ return and the exchange-rate change separately, so an unhedged holding feels bot
 
 ### 2022-style inflation and mortgage rate
 
-The month that matches October 2022 supplies CPI of 11.09% and RPI of 14.17%. December 2021
-CPI was 5.40%. A run that starts with CPI at 2.00% still receives 11.09% in that stress month,
-because the case supplies the historical inflation rate itself.
+The month that matches October 2022 supplies CPI of 11.09% and a monthly RPI change of 2.47%.
+That monthly change is the CHAW index rising from 347.60 in September 2022 to 356.20 in
+October 2022. December 2021 CPI was 5.40%. A run that starts with CPI at 2.00% still receives
+11.09% in that stress month, because the case supplies the historical inflation rate itself.
 
 The same case supplies the mortgage-rate change. December 2021's 75% rate was 1.57%, and
 October 2022's rate was 5.99%, a rise of 4.42 points. A run that starts with a 4.50%
@@ -226,16 +226,18 @@ Bank Rate rises from 4.85% to 8.00%, a rise of 3.15 points. A run that starts at
 stressed Bank Rate of 7.15% at that peak. The case does not set Bank Rate to 8.00% unless the
 run itself starts at 4.85%.
 
-CPI inflation reaches 10.00% at the end of the first scenario year. The published
-sterling-dollar index stays at 100, so the exchange rate stays at the run's starting value.
+CPI inflation reaches 10.00% at the end of the first scenario year. With a fitted RPI gap of
+0.90%, the 12-month RPI rate is 10.90%, and the supplied monthly RPI change is
+`(1.1090) ** (1 / 12) - 1` = 0.87%. The published sterling-dollar index stays at 100, so the
+exchange rate stays at the run's starting value.
 
 ### Job loss on the synthetic example
 
 The synthetic example has one current job, held by the partner, with a base salary of
-£55,000.00. Job loss sets that job's end to month 0. From the first month the job pays no
-salary, no bonus, and no pension contribution. No benefit replaces that pay. The primary
-member has no current job. Offer A is a New job in the scenario, so it still starts at month
-0. A household whose only pay is a current job loses that pay for the rest of the run.
+£55,000.00. Job loss removes that current job. From the first month the job pays no salary,
+no bonus, and no pension contribution. No benefit replaces that pay. The primary member has
+no current job. Offer A is a New job in the scenario, so it still starts at month 0. A
+household whose only pay is a current job loses that pay for the rest of the run.
 
 ### Separate from the 10th percentile
 
@@ -309,15 +311,17 @@ baseline is unchanged by this note.
 
 Recompute the landmark figures from the series and versions named above.
 
-1. CPI and RPI 12-month rates are the index in that month divided by the index 12 months
-   earlier, minus 1. Monthly RPI is the change from the previous month.
+1. CPI 12-month rates are the index in that month divided by the index 12 months earlier,
+   minus 1. Supplied `rpi` is the monthly CHAW change from the previous month.
 2. Bank Rate, the 75% mortgage rate, the cash ISA rate, and the gilt yield are the published
    monthly values. A historical case uses the change from the reference month.
 3. House-price growth uses the UK HPI full-file average price for the United Kingdom, all
    properties. Download that file outside the repository.
 4. Developed-market returns are the French market excess return plus the risk-free rate, in
-   percent, divided by 100. US large-cap returns are the Hi 30 value-weighted series, divided
-   by 100. Download both files outside the repository.
+   percent, divided by 100. US large-cap returns are the value-weighted Hi 30 series in the
+   first monthly table, divided by 100. Download both files outside the repository. The
+   October 2007 to February 2009 value-weighted trough is 48.74%, and the 2022 calendar return
+   is −19.44%.
 5. Pounds per dollar are 1 divided by the last XUDLUSS observation of each month. The
    investment loader drops an incomplete latest month.
 6. Bank of England quarterly levels are the published 2025 Bank Capital Stress Test workbook.
