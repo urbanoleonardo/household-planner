@@ -138,13 +138,25 @@ def test_earlier_saved_set_opens_converted_in_memory(store: Store, config: Confi
 
     loaded, settings = store.load("Old plan")
 
-    assert loaded == config
+    expected = replace(
+        config,
+        household=replace(
+            config.household,
+            shared_events=tuple(
+                replace(event, config=replace(event.config, amount_basis="start_month"))
+                if event.type == "new_home"
+                else event
+                for event in config.household.shared_events
+            ),
+        ),
+    )
+    assert loaded == expected
     assert settings == {"house_budget_target": [1.0]}
     assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
 
     store.save("Old plan", loaded, settings, overwrite=True)
     assert "country:" in (folder / "household.yaml").read_text(encoding="utf-8")
-    assert store.load("Old plan")[0] == config
+    assert store.load("Old plan")[0] == expected
 
 
 def test_unconvertible_saved_set_reports_the_reason(store: Store, config: ConfigSet) -> None:

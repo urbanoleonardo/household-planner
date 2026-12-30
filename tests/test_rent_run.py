@@ -128,8 +128,16 @@ def test_new_home_check_on_a_rent_household_uses_the_market_rate(
     seen = _capture_budget(monkeypatch)
     months = 109
     rate = np.full((months, N_PATHS), 0.048)
+    scenario = _rent_scenario(
+        events=tuple(
+            replace(event, config=replace(event.config, amount_basis="start_month"))
+            if event.type == "new_home"
+            else event
+            for event in SCENARIO.events
+        )
+    )
     result = run_simulation(
-        _rent_scenario(),
+        scenario,
         MARKET,
         n_paths=N_PATHS,
         months=months,
@@ -176,7 +184,7 @@ def test_mortgage_new_home_check_keeps_the_current_loan_rate(
             replace(
                 home,
                 timing=replace(home.timing, start=0),
-                config=replace(home.config, earlier_checks=()),
+                config=replace(home.config, earlier_checks=(), amount_basis="start_month"),
             ),
         ),
     )

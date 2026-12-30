@@ -118,6 +118,12 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
         Group.HOUSING,
     ),
     (
+        "could_not_buy_pct",
+        "Chance the household could not buy the new home",
+        Basis.PERCENTAGE,
+        Group.RISKS,
+    ),
+    (
         "low_cash_pct",
         "Chance cash runs below £{cash:,.0f} at some point",
         Basis.PERCENTAGE,

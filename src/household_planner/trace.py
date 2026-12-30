@@ -179,10 +179,41 @@ class Tracer:
         self._transfers: list[Transfer] = []
         self._funded_saving: dict[str, Amount] = {}
         self._repayment = self._paths(0.0)
+        self._purchase_paid = self._paths(0.0)
+        self._purchase_received = self._paths(0.0)
+        self._before_purchase = None
 
     def home_grown(self) -> None:
         """Record the month's change in home value."""
         self._returns[HOME_VALUE] += self._state.home_value - self._opening[HOME_VALUE]
+
+    def before_plans(self) -> None:
+        """Remember balances before a possible home purchase."""
+        self._before_purchase = self._balances()
+
+    def purchase(self) -> None:
+        """Record a home purchase that changed cash, savings, the loan, and the home."""
+        before = getattr(self, "_before_purchase", None)
+        if before is None:
+            return
+        after = self._balances()
+        drawn = np.zeros(self._state.n_paths)
+        for name in self._state.accounts:
+            key = account_key(name)
+            taken = before[key] - after[key]
+            if np.any(taken):
+                self._transfer(key, CASH, taken)
+                drawn = drawn + taken
+        paid = before[CASH] + drawn - after[CASH]
+        if np.any(paid > 0.0):
+            self._purchase_paid = paid
+        elif np.any(paid < 0.0):
+            self._purchase_received = -paid
+        mortgage_change = before[MORTGAGE] - after[MORTGAGE]
+        if np.any(mortgage_change):
+            self._repayment += mortgage_change
+        self._returns[HOME_VALUE] += after[HOME_VALUE] - before[HOME_VALUE]
+        self._before_purchase = None
 
     def _observed_pay_down(self, amount: np.ndarray, pot: str) -> None:
         """Pay down the mortgage and record the movements."""
@@ -275,7 +306,9 @@ class Tracer:
         for name, amount in savings.items():
             self._transfer(CASH, account_key(name), amount)
         income = {member_key(m): self._paths(channel_total(ledger.net_income, m)) for m in members}
-        income[SPILLOVER] = self._paths(entries_total(ledger.pension_spillover))
+        income[SPILLOVER] = (
+            self._paths(entries_total(ledger.pension_spillover)) + self._purchase_received
+        )
         trace = MonthTrace(
             month=self._month,
             cpi_cum=_frozen(self._paths(cpi_cum)),
@@ -283,7 +316,11 @@ class Tracer:
             closing=_frozen_map(self._balances()),
             income=_frozen_map(income),
             outflows=_frozen_map(
-                {c.value: self._paths(channel_total(ledger.outflow, c)) for c in Outflow}
+                {
+                    c.value: self._paths(channel_total(ledger.outflow, c))
+                    + (self._purchase_paid if c is Outflow.MORTGAGE else 0.0)
+                    for c in Outflow
+                }
             ),
             transfers=tuple(self._transfers),
             contributions=_frozen_map(

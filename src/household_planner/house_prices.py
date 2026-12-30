@@ -100,10 +100,16 @@ class HousePriceProcess:
 
 
 def home_growth(macro: Macro, home: LoanConfig | None) -> HousePriceProcess | None:
-    """Return the run's house price process for this home, or `None` without a home or fit."""
-    if home is None:
-        return None
+    """Return the run's house price process, including a later purchase from rent.
+
+    A rent start follows the default area and property type, so a bought home can grow.
+    `None` means the run has no saved house-price fit.
+    """
     process: HousePriceProcess | None = macro.processes.get(HOUSE_PRICES)
-    if process is not None:
+    if process is None:
+        return None
+    if home is None:
+        process.select(LoanConfig(1.0, 0.0, 0.0, 1, 0.0))
+    else:
         process.select(home)
     return process

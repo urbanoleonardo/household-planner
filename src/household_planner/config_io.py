@@ -68,7 +68,7 @@ def _write_amount_basis(events: object) -> None:
         config = event.get("config")
         if not isinstance(config, dict):
             continue
-        if event.get("type") == "job" or (
+        if event.get("type") in ("job", "new_home") or (
             event.get("type") == "spending_change" and config.get("action") in ("add", "change")
         ):
             config.setdefault("amount_basis", "start_month")
@@ -78,7 +78,7 @@ def event_household_to_mapping(household: EventHousehold) -> dict[str, Any]:
     """Convert household inputs to a plain mapping with the layout of a household file.
 
     A current-month start stays `current`, and the simulation length is always written.
-    Each New job and each Spending change that adds or changes an item writes its
+    Each New job, New home, and Spending change that adds or changes an item writes its
     `amount_basis`.
     """
     raw: dict[str, Any] = {}

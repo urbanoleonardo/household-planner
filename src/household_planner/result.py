@@ -184,7 +184,8 @@ class SimulationResult:
 
     Money outputs are whole pounds, and percentages are on a 0 to 100 scale. `OUTPUT_BASIS`
     labels each output. Remortgage outputs are `None` when the current home does not
-    remortgage, and house budgets are `None` when a scenario has no New home event.
+    remortgage, house budgets are `None` when a scenario has no New home event, and
+    `could_not_buy_pct` is `None` when the New home start falls after the simulation.
     `monthly` holds the monthly metrics by name when the run asked for them.
     `per_path` holds each future's final results when the run asked for them.
     `market_paths` holds the simulated market drivers by name when the run asked for them.
@@ -207,6 +208,7 @@ class SimulationResult:
     home_budget_1: int | None = None
     home_budget_2: int | None = None
     home_budget_3: int | None = None
+    could_not_buy_pct: float | None = None
     monthly: Mapping[str, MonthlyMetric] | None = None
     per_path: PerPathResults | None = None
     market_paths: Mapping[str, MarketOutput] | None = None
@@ -226,13 +228,13 @@ OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(
         "low_cash_pct": OutputBasis.PERCENTAGE,
         "ltv_within_threshold_pct": OutputBasis.PERCENTAGE,
         "remortgage_payment_p50": OutputBasis.NOMINAL,
-        "home_budget_1": OutputBasis.TODAYS_MONEY,
-        "home_budget_2": OutputBasis.TODAYS_MONEY,
-        "home_budget_3": OutputBasis.TODAYS_MONEY,
+        "home_budget_1": OutputBasis.NOMINAL,
+        "home_budget_2": OutputBasis.NOMINAL,
+        "home_budget_3": OutputBasis.NOMINAL,
+        "could_not_buy_pct": OutputBasis.PERCENTAGE,
     }
 )
 """The basis of each output in `SimulationResult`.
 
-The house budgets are labeled as today's money. They currently add an undeflated loan to a
-deflated deposit.
+The house budgets are in the money of the month that checks them.
 """

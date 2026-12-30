@@ -162,6 +162,7 @@ class _LegacyHousingGoal:
     mortgage_term_months: int
     move_fees_gbp: float
     report_offsets_months: tuple[int, ...]
+    price_gbp: float | None = None
 
 
 @dataclass(frozen=True)
@@ -943,6 +944,14 @@ def _converted_remortgage(event: EventConfig[Any], start: int) -> RemortgageConf
 def _new_home(event: EventConfig[Any], start: int) -> EventConfig[Any]:
     """Return the New home event for an earlier housing event."""
     goal = event.config.goal
+    if goal.price_gbp is None:
+        raise located_error(
+            "household",
+            "config.goal.price_gbp",
+            "missing required key.",
+            None,
+            event.id,
+        )
     months = tuple(start + offset for offset in goal.report_offsets_months)
     return EventConfig(
         event.id,
@@ -950,11 +959,13 @@ def _new_home(event: EventConfig[Any], start: int) -> EventConfig[Any]:
         event.name,
         Timing(months[-1], None),
         NewHomeConfig(
-            goal.contingency_gbp,
-            goal.max_monthly_mortgage_gbp,
-            goal.mortgage_term_months,
-            goal.move_fees_gbp,
-            months[:-1],
+            price_gbp=goal.price_gbp,
+            contingency_gbp=goal.contingency_gbp,
+            max_monthly_mortgage_gbp=goal.max_monthly_mortgage_gbp,
+            mortgage_term_months=goal.mortgage_term_months,
+            move_fees_gbp=goal.move_fees_gbp,
+            earlier_checks=months[:-1],
+            amount_basis="start_month",
         ),
     )
 

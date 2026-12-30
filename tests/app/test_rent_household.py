@@ -173,12 +173,17 @@ def test_rent_run_shows_results_without_mortgage_housing(
         await user.should_see("Total wealth")
         await user.should_see("Next-home budget")
         page_text = " ".join(_texts(shell.results))
-        for label in HOUSING_RESULTS:
+        for label in (
+            "Monthly mortgage payment after the current home's first remortgage",
+            "Chance loan-to-value",
+            "First remortgage",
+        ):
             assert label not in page_text
         monthly_keys = {metric.key for metric in monthly.metrics_of(state.results)}
-        assert monthly_keys.isdisjoint(
-            {"mortgage_balance", "mortgage_payment", "home_value", "loan_to_value"}
-        )
+        if rent_runs[0].result.could_not_buy_pct == 100.0:
+            assert monthly_keys.isdisjoint(
+                {"mortgage_balance", "mortgage_payment", "home_value", "loan_to_value"}
+            )
         outputs = {output.key: output.value for output in rent_runs[0].outputs}
         assert outputs["remortgage_payment_p50"] is None
         assert outputs["ltv_within_threshold_pct"] is None
@@ -260,6 +265,7 @@ def test_rent_household_runs_from_the_app(rent: ConfigSet) -> None:
         assert state.error is None
         page_text = " ".join(_texts(shell.results))
         assert "First remortgage" not in page_text
-        assert "Mortgage balance" not in page_text
+        if state.results[0].result.could_not_buy_pct == 100.0:
+            assert "Mortgage balance" not in page_text
 
     _visit(state, page)

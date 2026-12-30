@@ -73,7 +73,7 @@ def _home(state: HouseholdState, ledger: Ledger) -> dict[str, Amount]:
     A rent household has no home, so these metrics stay absent and nothing divides by a home
     value of zero.
     """
-    if not state.owns_home:
+    if not np.any(state.owns_home):
         return {}
     balance = state.mortgage.balance
     home_value = state.home_value

@@ -226,6 +226,8 @@ def new_event(
             free = [m for m in members if m not in busy]
             if free and (settings.member in busy or not busy):
                 settings = replace(settings, member=free[0])
+    if kind == "new_home" and isinstance(settings, NewHomeConfig):
+        settings = replace(settings, amount_basis="today")
     if isinstance(settings, ChildConfig):
         leaves: dict[str, ParentalLeave] = {}
         for leave in settings.parental_leave:

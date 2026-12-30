@@ -20,6 +20,7 @@ from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import MonthContext, Phase, RunContext
 from household_planner.events.child import child_savings
+from household_planner.events.housing import COULD_NOT_BUY
 from household_planner.events.scenario import ResolvedScenario
 from household_planner.events.timeline import Timeline
 from household_planner.house_prices import home_growth
@@ -219,7 +220,8 @@ def run_simulation(
         elif supplied is not None:
             r_cash_isa_m = supplied.cash_isa_rate(r_cash_isa_m)
         if house_prices is not None:
-            state.home_value = state.home_value * (1.0 + house_prices.step(m, inflation))
+            grown = state.home_value * (1.0 + house_prices.step(m, inflation))
+            state.home_value = np.where(state.owns_home, grown, state.home_value)
         context = MonthContext(m, MonthState(ledger, inflation))
 
         timeline.step(Phase.HOME_VALUE, context)
@@ -228,7 +230,11 @@ def run_simulation(
 
         timeline.step(Phase.PAY_GROWTH, context)
         timeline.step(Phase.FINANCING, context)
+        if tracer is not None:
+            tracer.before_plans()
         timeline.step(Phase.PLANS, context)
+        if tracer is not None:
+            tracer.purchase()
         timeline.step(Phase.INCOME, context)
 
         ledger.add_outflow(Outflow.BILLS, spending.bills(m, inflation))
@@ -240,15 +246,18 @@ def run_simulation(
         ledger.add_outflow(Outflow.SHOCK, spending.shock(inflation))
 
         rent = spending.rent()
+        owns = state.owns_home
         if rent is not None:
-            ledger.add_outflow(Outflow.RENT, rent)
-        else:
+            ledger.add_outflow(Outflow.RENT, np.where(owns, 0.0, rent))
+        if rent is None or np.any(owns):
             if tracer is not None:
                 tracer.repay()
             charged = mortgage_cash_payment(loan.balance, loan.rate, loan.payment)
-            loan.balance = mortgage_closing_balance(loan.balance, loan.rate, loan.payment)
-            loan.remaining_months = np.maximum(0.0, loan.remaining_months - 1.0)
-            ledger.add_outflow(Outflow.MORTGAGE, charged)
+            closing = mortgage_closing_balance(loan.balance, loan.rate, loan.payment)
+            remaining = np.maximum(0.0, loan.remaining_months - 1.0)
+            loan.balance = np.where(owns, closing, loan.balance)
+            loan.remaining_months = np.where(owns, remaining, loan.remaining_months)
+            ledger.add_outflow(Outflow.MORTGAGE, np.where(owns, charged, 0.0))
 
         timeline.step(Phase.SAVING, context)
 
@@ -280,7 +289,14 @@ def run_simulation(
         end_wealth_p50=round(float(np.percentile(tot_real, 50))),
         end_wealth_p90=round(float(np.percentile(tot_real, 90))),
         low_cash_pct=round(float(np.mean(state.cash_stress) * 100.0), 2),
-        **_housing_outputs(run.reports),
+        could_not_buy_pct=(
+            None
+            if COULD_NOT_BUY not in run.reports
+            else round(float(run.reports[COULD_NOT_BUY]), 2)
+        ),
+        **_housing_outputs(
+            {name: value for name, value in run.reports.items() if name != COULD_NOT_BUY}
+        ),
         monthly=None if recorder is None else recorder.metrics(),
         per_path=per_path_results(state, cpi_cum, seed, months) if per_path else None,
         market_paths=None if market is None else market.outputs(),

@@ -541,13 +541,23 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         }
     },
     NewHomeConfig: {
+        "Home": {
+            "price_gbp": _money("Price", today=True, above=0),
+            "selling_cost_rate": _share("Selling costs", "% of the sold home"),
+            "amount_basis": _choice(
+                "Amounts are in",
+                {"today": "Today's money", "start_month": "Money of the start month"},
+            ),
+        },
         "Mortgage": {
-            "max_monthly_mortgage_gbp": _monthly("Highest monthly payment for the next home"),
+            "max_monthly_mortgage_gbp": _monthly(
+                "Highest monthly payment for the next home", today=True
+            ),
             "mortgage_term_months": _count("New mortgage term", above=0),
         },
         "Moving costs": {
-            "move_fees_gbp": _money("Moving fees"),
-            "contingency_gbp": _money("Extra savings kept aside"),
+            "move_fees_gbp": _money("Moving fees", today=True),
+            "contingency_gbp": _money("Extra savings kept aside", today=True),
         },
         "Budget checks": {
             "earlier_checks": _month("Earlier budget check", items=("{n}",)),

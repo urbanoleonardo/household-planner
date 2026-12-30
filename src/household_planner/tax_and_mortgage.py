@@ -88,7 +88,7 @@ def mortgage_closing_balance(
     return np.maximum(0.0, balance + interest - charged)
 
 
-def loan_for_payment(payment: float, annual_rate: np.ndarray, term: int) -> np.ndarray:
+def loan_for_payment(payment: float | np.ndarray, annual_rate: np.ndarray, term: int) -> np.ndarray:
     """Return the loan that a monthly `payment` repays over `term` months."""
     r_m = annual_rate / 12.0
     with np.errstate(divide="ignore", invalid="ignore"):

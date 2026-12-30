@@ -246,12 +246,15 @@ shared_events:
       # The optional growth setting replaces CPI for the childcare fees and the costs after
       # childcare.
 
-  # The budget for a planned new home. A scenario can hold at most one.
+  # A planned new home. A scenario can hold at most one. The price is the published
+  # Great Britain former owner-occupier average, £335,551, in today's money.
   - id: home
     type: new_home
     name: Home
     timing: {start: 108, end: null}
     config:
+      price_gbp: 335551.0
+      amount_basis: today
       # Cash kept back from the deposit, on top of the later emergency fund target.
       contingency_gbp: 15000.0
       # Largest monthly mortgage payment and the term of the new mortgage.

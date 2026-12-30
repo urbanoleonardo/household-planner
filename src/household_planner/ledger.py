@@ -103,7 +103,7 @@ class HouseholdState:
         pensions: Starting pension of each member, in member order.
         mortgage: The household's mortgage.
         home_value: Starting value of the home.
-        owns_home: Whether the household starts with a home and a mortgage.
+        owns_home: Whether each path starts with a home, or one flag for every path.
     """
 
     def __init__(
@@ -113,7 +113,7 @@ class HouseholdState:
         pensions: Mapping[str, float],
         mortgage: Mortgage,
         home_value: float,
-        owns_home: bool = True,
+        owns_home: bool | np.ndarray = True,
     ) -> None:
         self.n_paths = n_paths
         self.cash = np.full(n_paths, cash)
@@ -121,7 +121,10 @@ class HouseholdState:
         self.accounts: dict[str, Account] = {}
         self.mortgage = mortgage
         self.home_value = np.full(n_paths, home_value)
-        self.owns_home = owns_home
+        flag = np.asarray(owns_home)
+        self.owns_home = (
+            np.full(n_paths, bool(flag)) if flag.shape == () else flag.astype(bool, copy=True)
+        )
         self.cash_stress = np.zeros(n_paths, dtype=bool)
 
     @property
@@ -190,12 +193,11 @@ class HouseholdState:
     def home_equity(self) -> np.ndarray:
         """Return the home's value minus the mortgage still owed.
 
-        A household that owns no home has zero equity. Equity can be negative when the
+        A path that owns no home has zero equity. Equity can be negative when the
         mortgage is larger than the home's value. Equity is not cash and is not spent.
         """
-        if not self.owns_home:
-            return np.zeros(self.n_paths)
-        return self.home_value - self.mortgage.balance
+        equity = self.home_value - self.mortgage.balance
+        return np.where(self.owns_home, equity, 0.0)
 
     def total_pension(self) -> np.ndarray:
         """Return the pensions of all members added in member order."""
