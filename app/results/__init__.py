@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.outputs import month_label
-from app.results import charts, inspect, monthly, table
+from app.results import charts, inspect, monthly, path, table
 from app.style import box, text
 
 if TYPE_CHECKING:
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 SECTIONS: list[Callable[[Shell], None]] = [
     charts.render_wealth,
+    path.render,
     charts.render_stress_cases,
     monthly.render,
     table.render,

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app.fits import NO_FITS, LoadedFits, engine_fits
 from app.outputs import Output, describe_outputs
+from app.wealth_path import PathCollector
 from household_planner.calendar import CalendarMonth, SimulationPeriod
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
@@ -45,12 +46,14 @@ class ScenarioResult:
         outputs: The same outputs with their labels and bases.
         period: The months of the run that produced the result.
         fits: The saved fits the run used, by driver.
+        wealth_paths: A few simulated futures of total wealth, one series per future.
     """
 
     result: SimulationResult
     outputs: tuple[Output, ...]
     period: SimulationPeriod
     fits: LoadedFits = NO_FITS
+    wealth_paths: tuple[tuple[float, ...], ...] = ()
 
     @property
     def name(self) -> str:
@@ -110,6 +113,7 @@ def _run(
     """Simulate the scenarios one at a time."""
     for scenario in scenarios:
         length = scenario.simulation_months if months is None else months
+        paths = PathCollector(n_paths)
         result = run_simulation(
             scenario,
             market,
@@ -119,11 +123,12 @@ def _run(
             monthly=True,
             per_path=True,
             fits=engine_fits(fits),
+            trace=paths,
         )
         period = SimulationPeriod(scenario.calendar.start, length)
         cpi = engine_fits(fits).get("cpi")
         outputs = describe_outputs(result, scenario, market, length, cpi)
-        yield ScenarioResult(result, outputs, period, fits)
+        yield ScenarioResult(result, outputs, period, fits, paths.paths())
 
 
 def run_scenarios(
