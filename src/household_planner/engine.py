@@ -98,7 +98,7 @@ def run_simulation(
     scenario: ResolvedScenario,
     priors: MarketPriors,
     jurisdiction: Jurisdiction | None = None,
-    use_rpi_estate_charge: bool = False,
+    use_rpi_estate_charge: bool | None = None,
     n_paths: int = 50_000,
     months: int | None = None,
     seed: int = 2026,
@@ -116,6 +116,7 @@ def run_simulation(
         priors: Market assumptions.
         jurisdiction: Country rules that replace those of the household's country.
         use_rpi_estate_charge: Whether to add the estate charge on top of fixed bills.
+            `None` follows `household.estate_charge.enabled`.
         n_paths: Number of simulated paths.
         months: Number of months to simulate. Defaults to the scenario's simulation length.
         seed: Seed for the random draws.
@@ -185,7 +186,7 @@ def run_simulation(
         priors,
         draws,
         n_paths,
-        use_rpi_estate_charge,
+        household.estate_charge.enabled if use_rpi_estate_charge is None else use_rpi_estate_charge,
         rent_monthly,
     )
 

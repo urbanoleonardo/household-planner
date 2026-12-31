@@ -187,12 +187,16 @@ class EmergencyFundConfig:
 
 @dataclass(frozen=True)
 class EstateChargeSettings:
-    """Monthly estate charge and how it rises each year."""
+    """Monthly estate charge and how it rises each year.
+
+    `enabled` turns the charge on in ordinary spending. A missing value is off.
+    """
 
     initial_monthly_gbp: float
     index_type: str
     fixed_annual_pct: float
     annual_reset_month: int
+    enabled: bool = False
 
 
 def _read_yaml_mapping(path: Path) -> dict[Any, Any]:

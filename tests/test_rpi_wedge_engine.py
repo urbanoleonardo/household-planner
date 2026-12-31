@@ -99,6 +99,51 @@ def test_estate_charge_off_skips_step(
     assert charges == {}
 
 
+def test_missing_enabled_leaves_the_estate_charge_off() -> None:
+    """Check that a household file without enabled keeps the estate charge off."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+
+    assert scenario.household.estate_charge.enabled is False
+
+
+def test_ordinary_run_includes_the_estate_charge_when_the_file_turns_it_on(
+    config: tuple[ResolvedScenario, MarketPriors],
+) -> None:
+    """Check that an ordinary run spends the estate charge when the household turns it on."""
+    scenario, market = config
+    off = engine.run_simulation(scenario, market, n_paths=N_PATHS, months=24)
+    household = dataclasses.replace(
+        scenario.household,
+        estate_charge=dataclasses.replace(scenario.household.estate_charge, enabled=True),
+    )
+    on = engine.run_simulation(
+        dataclasses.replace(scenario, household=household), market, n_paths=N_PATHS, months=24
+    )
+    forced_off = engine.run_simulation(
+        dataclasses.replace(scenario, household=household),
+        market,
+        use_rpi_estate_charge=False,
+        n_paths=N_PATHS,
+        months=24,
+    )
+
+    assert on.end_liquid < off.end_liquid
+    assert forced_off == off
+
+
+def test_ordinary_run_leaves_the_estate_charge_off_when_the_file_has_it_off(
+    config: tuple[ResolvedScenario, MarketPriors],
+) -> None:
+    """Check that an ordinary run matches the previous off path when the charge is off."""
+    scenario, market = config
+    ordinary = engine.run_simulation(scenario, market, n_paths=N_PATHS, months=24)
+    explicit = engine.run_simulation(
+        scenario, market, use_rpi_estate_charge=False, n_paths=N_PATHS, months=24
+    )
+
+    assert ordinary == explicit
+
+
 def test_zero_estate_charge_matches_flag_off(
     config: tuple[ResolvedScenario, MarketPriors],
 ) -> None:

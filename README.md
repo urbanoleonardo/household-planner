@@ -210,8 +210,8 @@ The [module map](docs/modules.md) names every module.
   payment stops when the loan is paid off. When the payment is smaller than that month's
   interest, the unpaid interest is added to the balance. Next-home budgets combine a loan in
   future pounds with a deposit in today's money.
-- The estate charge is off by default and is available only from Python. Pension access and
-  state pension ages are not used yet.
+- The estate charge is off by default. A household file turns it on with
+  `estate_charge.enabled`. Pension access and state pension ages are not used yet.
 - Each [modeling note](docs/modeling/) lists the limits of its own model.
 
 ## Run the checks

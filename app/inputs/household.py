@@ -28,7 +28,7 @@ from household_planner.events.job import JobConfig
 if TYPE_CHECKING:
     from app.layout import Shell
 
-ESTATE_NOTE = "The estate charge is currently off, so these values do not affect results."
+ESTATE_NOTE = "Turn the estate charge on to include it in ordinary spending."
 ADVANCED = "Market assumptions (advanced)"
 
 CSS = """
@@ -456,7 +456,11 @@ def setup_summaries(household: Any, calendar: Calendar) -> dict[str, str]:
             f"{_money(household.starting_balances.cash_gbp)} cash · "
             f"{_money(household.starting_balances.isa_gbp)} ISA"
         ),
-        "Estate charge": "Off",
+        "Estate charge": (
+            f"{_money(household.estate_charge.initial_monthly_gbp)} a month"
+            if household.estate_charge.enabled
+            else "Off"
+        ),
     }
 
 

@@ -165,8 +165,7 @@ savings_pots:
     monthly_gbp: 500.0
     target_gbp: 4000.0
 
-# Estate charge, paid on top of fixed bills only when run_simulation is called with
-# use_rpi_estate_charge=True. It is off by default.
+# Estate charge, paid on top of fixed bills when enabled is true. A missing enabled is off.
 estate_charge:
   initial_monthly_gbp: 150.0
   # How the charge rises each year: rpi, cpi, or fixed_pct.

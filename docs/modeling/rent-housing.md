@@ -186,7 +186,7 @@ example config becomes a rent household.
   clause.
 - The mortgage payment stops when the loan is paid off, as [Mortgage payoff](mortgage-payoff.md)
   describes.
-- The estate charge stays off unless the run turns it on.
+- The estate charge stays off unless the household file or the run turns it on.
 
 ## Reproducing
 

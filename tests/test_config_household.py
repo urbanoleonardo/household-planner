@@ -50,6 +50,15 @@ def _as_lists(value: Any) -> Any:
     return value
 
 
+def test_missing_estate_charge_enabled_is_off(tmp_path: Path) -> None:
+    """Check that a household file may leave the estate charge switch out, which is off."""
+    raw = _example_raw()
+    raw["estate_charge"].pop("enabled", None)
+    loaded = load_event_household(_write(tmp_path / "household.yaml", raw), SCHEMA)
+
+    assert loaded.household.estate_charge.enabled is False
+
+
 def test_example_household_loads() -> None:
     """Check that the example file fills every starting household section."""
     household = load_event_household(EXAMPLE_PATH, SCHEMA).household
@@ -86,6 +95,8 @@ def test_example_household_loads() -> None:
         for name in ("start", "end", "growth"):
             if pot.get(name) is None:
                 pot.pop(name, None)
+    if "enabled" not in raw["estate_charge"]:
+        assert sections["estate_charge"].pop("enabled") is False
     assert sections == {name: raw[name] for name in sections}
     assert [member.id for member in household.members] == ["primary", "partner"]
 
@@ -120,6 +131,9 @@ def test_example_uses_only_event_format_sections() -> None:
 def test_household_config_has_no_defaults(cls: type) -> None:
     """Check that every household value must be supplied."""
     for field in dataclasses.fields(cls):
+        if cls is EstateChargeSettings and field.name == "enabled":
+            assert field.default is False
+            continue
         if is_optional(field):
             assert field.default is None, field.name
             continue
