@@ -368,8 +368,9 @@ Builds replay windows and a circular block bootstrap from public monthly market 
 
 ### `src/household_planner/evaluation/whole_engine.py`
 
-Runs the whole-engine checks: historical replay, wealth against resampled history, scenario
-ranking, one-at-a-time sensitivity, and the four stress cases.
+Runs the whole-engine checks: historical replay at 12, 60, and 120 months from 1997-01,
+with independent windows reported separately from overlapping windows, wealth against
+resampled history, scenario ranking, one-at-a-time sensitivity, and the four stress cases.
 
 - **Inputs:** scenarios, market assumptions, a complete saved-fit set, and the historical series.
 - **Outputs:** a scorecard with each check's value, threshold, status, and data version.

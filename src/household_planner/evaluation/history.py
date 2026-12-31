@@ -103,10 +103,16 @@ def window_starts(
 
 
 def independent_starts(history: AlignedHistory, months: int) -> tuple[str, ...]:
-    """Return non-overlapping window starts covering history from the first usable month."""
+    """Return non-overlapping window starts from 1997-01.
+
+    A missing 1997-01 month yields no independent windows. Later gaps stop the
+    sequence, so a window never starts on a shifted grid.
+    """
     lookup = history.by_month()
+    if REFERENCE_START not in lookup:
+        return ()
     starts = []
-    cursor = history.months[0].month
+    cursor = REFERENCE_START
     last = history.months[-1].month
     while True:
         window = _window_months(lookup, cursor, months)

@@ -56,6 +56,7 @@ UK_FITS = REPOSITORY_ROOT / "fits" / "uk"
 MEDIAN_TOLERANCE = 0.10
 WIDTH_TOLERANCE = 0.30
 TOP_DRIVERS = 5
+REPLAY_HORIZONS = (12, 60, 120)
 
 DRIVER_SOURCES: dict[str, str] = {
     CPI: "ONS CPI D7BT, docs/modeling/inflation.md",
@@ -142,6 +143,11 @@ def evaluate(
 
     replay = _replay_check(
         first, priors, fits, history, starts, first_run, n_paths, length, seed, data_version
+    )
+    notes.append(
+        "Replay scores 12, 60, and 120 months from 1997-01. Independent windows are "
+        "non-overlapping. Overlapping January windows share most of their months and are "
+        "reported separately. A shorter-horizon result does not score the 120-month range."
     )
     bootstrap = _bootstrap_runs(scenarios, priors, fits, history, starts, n_paths, length, seed)
     wealth = _wealth_check(first_run, bootstrap[first.name], data_version, notes)
@@ -234,10 +240,48 @@ def _replay_check(
     seed: int,
     data_version: str,
 ) -> CheckResult:
+    parts = []
+    complete = True
+    thin = False
+    for horizon in REPLAY_HORIZONS:
+        band = (
+            ordinary
+            if horizon == months
+            else _ordinary(scenario, priors, fits, n_paths, horizon, seed)
+        )
+        text, has_windows, few_independent = _replay_horizon(
+            scenario, priors, fits, history, starts, band, n_paths, horizon, seed
+        )
+        parts.append(text)
+        complete = complete and has_windows
+        thin = thin or few_independent
+    status = "pass" if complete else "fail"
+    if complete and thin:
+        status = "warn"
+    return CheckResult(
+        "Historical replays inside the simulated p10 to p90",
+        "; ".join(parts),
+        "Reported with the number of independent windows",
+        status,
+        data_version,
+    )
+
+
+def _replay_horizon(
+    scenario: ResolvedScenario,
+    priors: MarketPriors,
+    fits: Fits,
+    history,
+    starts,
+    ordinary: SimulationResult,
+    n_paths: int,
+    months: int,
+    seed: int,
+) -> tuple[str, bool, bool]:
     overlapping = window_starts(history, months)
     independent = independent_starts(history, months)
     wealth_by_start: dict[str, int] = {}
-    for start in dict.fromkeys((*overlapping, *independent)):
+    for start in dict.fromkeys((*independent, *overlapping)):
         wealth_by_start[start] = _replay_median(
             scenario,
             priors,
@@ -252,31 +296,26 @@ def _replay_check(
         wealth = wealth_by_start[start]
         return ordinary.end_wealth_p10 <= wealth <= ordinary.end_wealth_p90
 
-    inside = sum(covered(start) for start in overlapping)
     independent_inside = sum(covered(start) for start in independent)
-    missed = [f"{start} £{wealth_by_start[start]}" for start in overlapping if not covered(start)]
-    share = inside / len(overlapping) if overlapping else math.nan
-    miss_text = f"; outside: {', '.join(missed)}" if missed else ""
+    overlapping_inside = sum(covered(start) for start in overlapping)
     independent_text = ", ".join(
         f"{start} £{wealth_by_start[start]}{' in' if covered(start) else ' out'}"
         for start in independent
     )
+    missed = [f"{start} £{wealth_by_start[start]}" for start in overlapping if not covered(start)]
+    share = overlapping_inside / len(overlapping) if overlapping else math.nan
+    miss_text = f"; outside: {', '.join(missed)}" if missed else ""
+    independent_detail = f"; independent windows: {independent_text}" if independent else ""
     value = (
-        f"{inside}/{len(overlapping)} overlapping windows inside "
-        f"£{ordinary.end_wealth_p10} to £{ordinary.end_wealth_p90} "
-        f"({share:.2%}); {independent_inside}/{len(independent)} independent windows"
-        f"{miss_text}; independent: {independent_text}"
+        f"{months} months: {independent_inside}/{len(independent)} independent windows "
+        f"inside £{ordinary.end_wealth_p10} to £{ordinary.end_wealth_p90}"
+        f"{independent_detail}. "
+        f"{overlapping_inside}/{len(overlapping)} overlapping windows inside ({share:.2%})"
+        f"{miss_text}"
     )
-    status = "pass" if overlapping and independent else "fail"
-    if overlapping and len(independent) < 2:
-        status = "warn"
-    return CheckResult(
-        "Historical replays inside the simulated p10 to p90",
-        value,
-        "Reported with the number of independent windows",
-        status,
-        data_version,
-    )
+    has_windows = bool(overlapping and independent)
+    few_independent = has_windows and len(independent) < 2
+    return value, has_windows, few_independent
 
 
 def _replay_median(
