@@ -126,6 +126,7 @@ class HouseholdState:
             np.full(n_paths, bool(flag)) if flag.shape == () else flag.astype(bool, copy=True)
         )
         self.cash_stress = np.zeros(n_paths, dtype=bool)
+        self.bought_new_home = np.zeros(n_paths, dtype=bool)
 
     @property
     def members(self) -> tuple[str, ...]:

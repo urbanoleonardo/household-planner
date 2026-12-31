@@ -59,7 +59,7 @@ def value_to_plain(value: Any) -> Any:
 
 
 def _write_amount_basis(events: object) -> None:
-    """Write each New job's and Spending change's amount basis, including the default."""
+    """Write each covered event's amount basis, including the default."""
     if not isinstance(events, list):
         return
     for event in events:
@@ -68,7 +68,9 @@ def _write_amount_basis(events: object) -> None:
         config = event.get("config")
         if not isinstance(config, dict):
             continue
-        if event.get("type") in ("job", "new_home") or (
+        if event.get("type") == "new_home":
+            config.setdefault("amount_basis", "today")
+        elif event.get("type") == "job" or (
             event.get("type") == "spending_change" and config.get("action") in ("add", "change")
         ):
             config.setdefault("amount_basis", "start_month")

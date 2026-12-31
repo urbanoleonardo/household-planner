@@ -183,7 +183,7 @@ def summary(
                 )
             return f"Childcare {early}–{late} a month{caps}"
         case "new_home":
-            today = getattr(c, "amount_basis", "start_month") == "today"
+            today = getattr(c, "amount_basis", "today") == "today"
             basis = " in today's money" if today else ""
             return (
                 f"Buys at {_money(c.price_gbp)}{basis}"

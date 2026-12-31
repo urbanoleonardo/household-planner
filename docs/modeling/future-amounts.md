@@ -77,8 +77,9 @@ the current home and mortgage are unchanged by this rule.
 ### Existing configs
 
 Converting an earlier config stores `amount_basis: start_month` on each New job, so a job that
-starts after month 0 keeps its previous results. A config that leaves out `amount_basis` is read
-as `start_month`. Saving a config writes the basis of each covered event.
+starts after month 0 keeps its previous results. A New job or Spending change that leaves out
+`amount_basis` is read as `start_month`. A New home that leaves out `amount_basis` is read as
+`today`. Saving a config writes the basis of each covered event.
 
 New home events carried over from before this rule also store `start_month`.
 
@@ -110,7 +111,7 @@ simulation itself always uses each path's own factor.
 
 | Key | Meaning | If left out |
 | --- | --- | --- |
-| `amount_basis` | `today` or `start_month`, on a New job, Spending change, or New home | `start_month` |
+| `amount_basis` | `today` or `start_month`, on a New job, Spending change, or New home | `start_month` on a New job or Spending change; `today` on a New home |
 
 Any other value is rejected with an error that names the scenario, the event, and the key. The
 factor uses the run's CPI, from the fixed assumptions, a saved fit, or supplied market paths.
