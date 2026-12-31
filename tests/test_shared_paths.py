@@ -198,7 +198,7 @@ def test_skipping_an_earlier_draw_keeps_later_draws(record: Any) -> None:
     job = _event(scenario, "primary_job")
     later = _with(scenario, "primary_job", dataclasses.replace(job, timing=Timing(12, None)))
     _assert_same(
-        _only(record(scenario), "job.bonus", "primary", range(12, 120)),
+        _only(record(scenario), "job.bonus", "primary", range(12, scenario.simulation_months)),
         _only(record(later), "job.bonus", "primary"),
     )
 

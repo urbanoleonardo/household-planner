@@ -58,8 +58,16 @@ def test_engine_returns_all_outputs(index: int) -> None:
     savings = values.pop("savings")
     assert members and savings is not None
     assert set(values) == OUTPUTS
+    later = {"home_budget_1", "home_budget_2", "home_budget_3", "could_not_buy_pct"}
     for key, value in values.items():
-        assert math.isfinite(value), key
+        if key in later:
+            assert value is None, key
+        else:
+            assert math.isfinite(value), key
+
+    longer = run_simulation(scenario, MARKET, n_paths=20, months=120)
+    for key in later:
+        assert math.isfinite(getattr(longer, key)), key
 
 
 def test_engine_is_deterministic() -> None:

@@ -27,8 +27,9 @@ from household_planner.config import ConfigSet
 
 @pytest.fixture(scope="module")
 def config() -> ConfigSet:
-    """Return the synthetic example inputs."""
-    return load_inputs()
+    """Return the synthetic example on a 10-year horizon."""
+    loaded = load_inputs()
+    return replace(loaded, household=replace(loaded.household, simulation_months=120))
 
 
 @pytest.fixture(scope="module")

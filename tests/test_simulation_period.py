@@ -32,7 +32,7 @@ SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 CONFIG = load_config_set(SCHEMA)
 HOUSEHOLD = CONFIG.household
 NOW = CalendarMonth(2031, 4)
-PERIOD = SimulationPeriod(CalendarMonth(2030, 1), 120)
+PERIOD = SimulationPeriod(CalendarMonth(2030, 1), 60)
 
 
 def _raw(**changes: Any) -> dict[str, Any]:
@@ -46,9 +46,9 @@ def _load(raw: dict[str, Any]) -> EventHousehold:
 
 
 def test_example_period_is_pinned() -> None:
-    """Check that the example starts in January 2030 and runs for 120 months."""
+    """Check that the example starts in January 2030 and runs for 60 months."""
     assert resolve_period(HOUSEHOLD, current_month=NOW) == PERIOD
-    assert PERIOD.end == CalendarMonth(2039, 12)
+    assert PERIOD.end == CalendarMonth(2034, 12)
 
 
 @pytest.mark.parametrize(
@@ -90,18 +90,18 @@ def test_end_outside_the_limits_is_rejected(end: CalendarMonth, message: str) ->
 
 
 def test_missing_period_uses_the_defaults() -> None:
-    """Check that a file without a period starts in the current month for 120 months."""
+    """Check that a file without a period starts in the current month for 60 months."""
     raw = _raw()
     del raw["start_month"], raw["simulation_months"]
 
     household = _load(raw)
 
-    assert (household.start_month, household.simulation_months) == (CURRENT_MONTH, 120)
-    assert resolve_period(household, current_month=NOW) == SimulationPeriod(NOW, 120)
+    assert (household.start_month, household.simulation_months) == (CURRENT_MONTH, 60)
+    assert resolve_period(household, current_month=NOW) == SimulationPeriod(NOW, 60)
 
 
 def test_existing_file_without_a_length_loads_unchanged() -> None:
-    """Check that a pinned start without a length keeps 120 months."""
+    """Check that a pinned start without a length keeps 60 months."""
     raw = _raw()
     del raw["simulation_months"]
 
@@ -192,7 +192,7 @@ def test_engine_uses_the_scenario_length_unless_given_one() -> None:
 
     default = run_simulation(scenario, market, n_paths=20)
     longer = run_simulation(scenario, market, n_paths=20, months=132)
-    shorter = run_simulation(scenario, market, n_paths=20, months=120)
+    shorter = run_simulation(scenario, market, n_paths=20, months=60)
 
     assert default == longer
     assert shorter != longer

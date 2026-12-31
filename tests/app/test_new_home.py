@@ -145,7 +145,7 @@ def test_start_month_basis_hides_todays_money() -> None:
 def test_results_compare_the_price_with_the_budget() -> None:
     """Check that each price uses the same check-month money as its budget."""
     state = AppState(CONFIG, "Example", n_paths=5)
-    (run,) = run_scenarios(CONFIG, [FIRST], n_paths=5, fits=state.fits.used)
+    (run,) = run_scenarios(CONFIG, [FIRST], n_paths=5, months=120, fits=state.fits.used)
     outputs = {output.key: output for output in run.outputs}
     fit = state.fits.used["cpi"].fit
     for budget_key, price_key, month in (
@@ -169,8 +169,9 @@ def test_results_compare_the_price_with_the_budget() -> None:
 
 def test_results_show_the_purchase_outcomes() -> None:
     """Check that a run shows the price, the budget, and the could-not-buy chance."""
-    runs = tuple(run_scenarios(CONFIG, n_paths=5))
-    state = AppState(CONFIG, "Example", results=runs, ran_with=CONFIG, n_paths=5)
+    longer = replace(CONFIG, household=replace(CONFIG.household, simulation_months=120))
+    runs = tuple(run_scenarios(longer, n_paths=5))
+    state = AppState(longer, "Example", results=runs, ran_with=longer, n_paths=5)
 
     async def visit() -> None:
         async with user_simulation(lambda: Shell(state)) as user:
@@ -201,7 +202,7 @@ def _start_month_config() -> ConfigSet:
 def test_start_month_results_name_each_figure_money() -> None:
     """Check that start-month prices are not described as the same basis as earlier budgets."""
     config = _start_month_config()
-    (run,) = run_scenarios(config, [FIRST], n_paths=5)
+    (run,) = run_scenarios(config, [FIRST], n_paths=5, months=120)
     outputs = {output.key: output for output in run.outputs}
 
     assert outputs["home_price_1"].value == EXAMPLE_PRICE

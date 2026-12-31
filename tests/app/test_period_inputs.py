@@ -62,15 +62,15 @@ def test_moving_the_start_moves_every_date() -> None:
     """Check that a new start keeps the length and moves the end and the other dates."""
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see("120 months")
+        await user.should_see("60 months")
         await user.should_see("Event dates move with the start")
         before = _find(user, "rpi_reform_month_offset").value
         entry = _find(user, "start_month")
         _set(user, "start_month", "0002-01")
         _set(user, "start_month", "2031-01")
         assert _find(user, "start_month") is entry and not entry.is_deleted
-        assert shell.state.period == SimulationPeriod(CalendarMonth(2031, 1), 120)
-        assert _find(user, "simulation_months").value == "2040-12"
+        assert shell.state.period == SimulationPeriod(CalendarMonth(2031, 1), 60)
+        assert _find(user, "simulation_months").value == "2035-12"
         after = _find(user, "rpi_reform_month_offset").value
         assert after == f"{int(before[:4]) + 1}{before[4:]}"
         user.find(marker="setup-tab:events").click()
@@ -78,7 +78,7 @@ def test_moving_the_start_moves_every_date() -> None:
         user.find(marker="setup-tab:setup").click()
         _set(user, "current-month", True)
         assert shell.state.config.household.start_month == CURRENT_MONTH
-        assert shell.state.period == SimulationPeriod(NOW, 120)
+        assert shell.state.period == SimulationPeriod(NOW, 60)
         _set(user, "current-month", False)
         assert shell.state.config.household.start_month == "2029-05"
 
@@ -101,7 +101,7 @@ def test_invalid_end_blocks_run() -> None:
         _set(user, "simulation_months", "2080-01")
         await user.should_see("at most 600 months")
         user.find(marker="reset:simulation_months").click()
-        assert _find(user, "simulation_months").value == "2039-12"
+        assert _find(user, "simulation_months").value == "2034-12"
         assert period.problems(shell) == {}
 
     _visit(check)
@@ -114,8 +114,8 @@ def test_period_edits_reset_and_mark_results_stale() -> None:
         state = shell.state
         state.results = tuple(run_scenarios(CONFIG, state.scenario_names[:1], n_paths=2))
         state.ran_with = CONFIG
-        _set(user, "simulation_months", "2034-12")
-        await user.should_see("60 months")
+        _set(user, "simulation_months", "2039-12")
+        await user.should_see("120 months")
         await user.should_see("1 edit")
         await user.should_see("Results are out of date.")
         assert "hp-edited" in _find(user, "period:simulation_months").classes

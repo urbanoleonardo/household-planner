@@ -97,7 +97,7 @@ def test_outputs_are_grouped_by_question(runs: tuple[ScenarioResult, ...]) -> No
     assert swing == ["Pessimistic (10th percentile)", "Optimistic (90th percentile)"]
     assert [o.group for o in outputs] == sorted((o.group for o in outputs), key=list(Group).index)
     headings = {o.group: group_heading(o) for o in outputs}
-    assert headings[Group.TYPICAL] == ("Typical outcome in Dec 2039", "median, today's money")
+    assert headings[Group.TYPICAL] == ("Typical outcome in Dec 2034", "median, today's money")
     assert headings[Group.PENSION_PERSON][0] == "Typical pension by person"
     assert headings[Group.SAVINGS_ACCOUNT][0] == "Typical savings, by account"
     assert headings[Group.WEALTH_PERSON][0] == "Typical wealth by person"
@@ -126,7 +126,7 @@ def test_labels_come_from_the_config_of_the_run(config: ConfigSet) -> None:
     a = {o.key: o for o in one.outputs}
     b = {o.key: o for o in two.outputs}
 
-    assert a["end_wealth_p50"].period == ("Mar 2031", "Feb 2041")
+    assert a["end_wealth_p50"].period == ("Mar 2031", "Feb 2036")
     assert a["low_cash_pct"].label == "Chance cash runs below £4,500 at some point"
     assert b["low_cash_pct"].label == "Chance cash runs below £3,000 at some point"
     assert "80.00%" in a["ltv_within_threshold_pct"].label
@@ -138,7 +138,7 @@ def test_results_page_wording(config: ConfigSet, runs: tuple[ScenarioResult, ...
     state = _state(config, runs)
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see(f"Comparing {len(runs)} scenarios from Jan 2030 to Dec 2039")
+        await user.should_see(f"Comparing {len(runs)} scenarios from Jan 2030 to Dec 2034")
         note = next(iter(user.find("Based on 10 simulated futures per scenario").elements))
         assert note.props["title"] == f"Seed {state.seed}"
         await user.should_see(compare.color_note(runs[0].name))
@@ -150,7 +150,7 @@ def test_results_page_wording(config: ConfigSet, runs: tuple[ScenarioResult, ...
         assert "Show all results" in texts
         assert compare.RATE_NOTE in texts
         for topic in (
-            "Wealth in Dec 2039",
+            "Wealth in Dec 2034",
             "Where the wealth sits",
             "Affording the next home",
             "First remortgage",
@@ -200,7 +200,8 @@ def test_wealth_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> N
 
 def test_other_chart_titles(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
     """Check the savings, next-home, remortgage, and low-cash titles."""
-    a, b = charts.series_of(_state(config, runs))[:2]
+    longer = tuple(run_scenarios(config, n_paths=10, months=120))
+    a, b = charts.series_of(_state(config, longer))[:2]
     a = _with(
         a,
         end_liquid=300_000,
@@ -261,8 +262,8 @@ def test_axis_labels(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> Non
     wealth = charts.wealth_chart(rows, 9.0).axes[0]
     split = charts.split_chart(rows, 9.0).axes[0]
 
-    assert wealth.get_xlabel() == "Total wealth in Dec 2039 (£, today's money)"
-    assert split.get_xlabel() == "Typical balance in Dec 2039 (£, today's money)"
+    assert wealth.get_xlabel() == "Total wealth in Dec 2034 (£, today's money)"
+    assert split.get_xlabel() == "Typical balance in Dec 2034 (£, today's money)"
     assert any(" savings · " in t.get_text() for t in split.texts)
     assert all("simulated futures" in label for label in SIZES.values())
 
@@ -320,7 +321,7 @@ def test_csv_keeps_the_group_context(runs: tuple[ScenarioResult, ...]) -> None:
     """Check that each exported result names its group."""
     rows = {row["output"]: row for row in csv.DictReader(io.StringIO(results_csv(runs[:1])))}
 
-    assert rows["end_wealth_p50"]["group"] == "Typical outcome in Dec 2039 (median, today's money)"
+    assert rows["end_wealth_p50"]["group"] == "Typical outcome in Dec 2034 (median, today's money)"
     assert rows["end_wealth_p10"]["group"] == "How far total wealth could swing (today's money)"
     assert rows["remortgage_payment_p50"]["group"] == "Typical housing costs and budget (median)"
     assert rows["low_cash_pct"]["group"] == "Risks and chances (share of simulated futures)"

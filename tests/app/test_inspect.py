@@ -166,11 +166,11 @@ def test_inspect_shows_person_rows_and_reference_differences(
         await user.should_see(note)
         view = next(iter(user.find(marker="inspect").elements))
         texts = _texts(view)
-        assert "Typical outcome in Dec 2039" in texts
+        assert "Typical outcome in Dec 2034" in texts
         assert "How far total wealth could swing" in texts
         assert "Side by side" not in texts
         page = " ".join(texts)
-        assert page.index("Typical outcome in Dec 2039") < page.index("Typical pension by person")
+        assert page.index("Typical outcome in Dec 2034") < page.index("Typical pension by person")
         assert page.index("Typical pension by person") < page.index("Typical savings, by account")
         assert page.index("Typical savings, by account") < page.index("Typical wealth by person")
         headings = {output.group: True for output in other.outputs}

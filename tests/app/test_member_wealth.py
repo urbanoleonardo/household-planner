@@ -186,7 +186,7 @@ def test_side_by_side_shows_the_new_groups(
     gap = compare.format_difference(other_pension, compare.difference(other_pension, base_pension))
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see("Typical outcome in Dec 2039")
+        await user.should_see("Typical outcome in Dec 2034")
         await user.should_see("Typical pension by person")
         await user.should_see("Typical savings, by account")
         await user.should_see("Typical wealth by person")
@@ -202,7 +202,7 @@ def test_side_by_side_shows_the_new_groups(
         await user.should_see(format_value(other_pension))
         await user.should_see(gap)
         page = " ".join(_texts(shell.results))
-        assert page.index("Typical outcome in Dec 2039") < page.index("Typical pension by person")
+        assert page.index("Typical outcome in Dec 2034") < page.index("Typical pension by person")
         assert page.index("Typical pension by person") < page.index("Typical savings, by account")
         assert page.index("Typical savings, by account") < page.index("Typical wealth by person")
         assert page.index("Typical wealth by person") < page.index(

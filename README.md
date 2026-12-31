@@ -64,6 +64,8 @@ It opens at `http://127.0.0.1:8080`. Choose **Run simulation**, or **Run** on mo
 results. The **Models** area shows how the economic models work. The ordinary run uses the UK
 historical saved fits in `fits/uk`. Those files hold parameter draws, not the raw investment
 series. An external config folder with its own complete fit set still runs with those fits.
+A household file without `simulation_months` runs for 60 months. The app can still set a longer
+length, up to 600 months.
 
 To use your own household, pass the folder that holds your config files:
 

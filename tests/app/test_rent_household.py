@@ -256,7 +256,7 @@ def test_rent_inspect_and_expanded_card_hide_remortgage_rows(
 
 def test_rent_purchase_month_by_month_covers_every_month(rent: ConfigSet) -> None:
     """Check that Month by month can show home value after a rent start buys."""
-    runs = tuple(run_scenarios(rent, n_paths=40))
+    runs = tuple(run_scenarios(rent, n_paths=40, months=120))
     state = AppState(rent, "Rent example", results=runs, n_paths=40, ran_with=rent)
     metric = next(item for item in monthly.metrics_of(runs) if item.key == "home_value")
 
