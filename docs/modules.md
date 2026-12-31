@@ -494,7 +494,7 @@ and mobile. It holds no simulation logic.
 | `app/main.py` | Starts the app on localhost |
 | `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs |
 | `app/state.py` | The state of one app session |
-| `app/adapter.py` | Loads config sets and runs their scenarios on the engine |
+| `app/adapter.py` | Loads config sets and runs their scenarios on the engine, keeping each future's final wealth so scenarios can be compared on the same futures |
 | `app/fits.py` | Reads saved fits, including the ordinary UK historical set |
 | `app/run.py` | Run controls, progress, and cancellation |
 | `app/edits.py` | Tracking and resetting edits to config objects |
@@ -530,8 +530,9 @@ and a New job use the same job form. Validation problems appear where they can b
 
 ### `app/results/`
 
-The results column. It compares scenarios side by side and against a reference scenario, and
-shows monthly metrics across the simulation period.
+The results column. It compares scenarios side by side and against a reference scenario,
+shows how often one scenario ends ahead of another on the same futures, and shows monthly
+metrics across the simulation period.
 
 ### `app/models/`
 

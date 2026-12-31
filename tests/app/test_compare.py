@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 pytest.importorskip("nicegui")
@@ -17,7 +18,9 @@ from app.layout import Shell
 from app.outputs import Basis, Group, Output, group_heading
 from app.results import compare
 from app.state import AppState
+from household_planner.comparison import compare_results
 from household_planner.config import ConfigSet
+from household_planner.result import PerPathResults
 
 MONEY = Output("end_wealth_p50", "Median wealth", Basis.TODAYS_MONEY, 100_000)
 RATE = Output("low_cash_pct", "Chance of cash stress", Basis.PERCENTAGE, 10.0)
@@ -195,6 +198,109 @@ def test_mobile_card_expands_to_all_results(
     _visit(state, check)
 
 
+def test_ahead_share_is_rounded_for_a_household() -> None:
+    """Check that the paired share stays coarse enough for a household to use."""
+    assert compare.format_ahead_share(0, 10_000) == "none of them"
+    assert compare.format_ahead_share(40, 10_000) == "under 1% of them"
+    assert compare.format_ahead_share(8_237, 10_000) == "about 82% of them"
+    assert compare.format_ahead_share(9_960, 10_000) == "over 99% of them"
+    assert compare.format_ahead_share(10_000, 10_000) == "every one of them"
+    assert "82.37" not in compare.format_ahead_share(8_237, 10_000)
+
+
+def _invented(template: ScenarioResult, name: str, wealth: np.ndarray) -> ScenarioResult:
+    """Return a scenario whose ending total wealth is the given invented values."""
+    paths = template.result.per_path
+    assert paths is not None
+    zeros = np.zeros(len(wealth))
+    invented = PerPathResults(
+        seed=paths.seed,
+        months=paths.months,
+        total_wealth=wealth,
+        accessible_savings=wealth,
+        pension=zeros,
+        home_equity=zeros,
+        child_savings=zeros,
+        low_cash=np.zeros(len(wealth), dtype=bool),
+    )
+    return replace(template, result=replace(template.result, name=name, per_path=invented))
+
+
+def test_tiny_shares_are_not_none_or_every(runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that 1 win and 49,999 wins out of 50,000 stay distinct from none and every."""
+    n_paths = 50_000
+    reference = np.full(n_paths, 100.0)
+    tiny = reference.copy()
+    tiny[0] = 101.0
+    almost = reference.copy()
+    almost[1:] = 101.0
+    base = _invented(runs[0], "Reference", reference)
+    rare = _invented(runs[1], "Rare win", tiny)
+    nearly = _invented(runs[1], "Nearly always", almost)
+
+    assert compare_results(rare.result, base.result)["total_wealth"].ahead_pct == 0.0
+    assert compare_results(nearly.result, base.result)["total_wealth"].ahead_pct == 100.0
+    assert compare.ahead_wins(rare, base) == (1, n_paths)
+    assert compare.ahead_wins(nearly, base) == (n_paths - 1, n_paths)
+    assert compare.format_ahead_share(1, n_paths) == "under 1% of them"
+    assert compare.format_ahead_share(2, n_paths) == "under 1% of them"
+    assert compare.format_ahead_share(n_paths - 2, n_paths) == "over 99% of them"
+    assert compare.format_ahead_share(n_paths - 1, n_paths) == "over 99% of them"
+
+    rare_sentence = compare.ahead_sentence(rare, base)
+    nearly_sentence = compare.ahead_sentence(nearly, base)
+    assert "under 1% of them" in rare_sentence
+    assert "none of them" not in rare_sentence
+    assert "over 99% of them" in nearly_sentence
+    assert "every one of them" not in nearly_sentence
+    assert "same 50,000 futures" in rare_sentence
+
+
+def test_synthetic_runs_can_be_paired(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that the synthetic example scenarios share futures and quote a share."""
+    base, other = runs[0], runs[1]
+    assert compare.can_pair(other, base)
+    counted = compare.ahead_wins(other, base)
+    assert counted is not None
+    wins, n_paths = counted
+    sentence = compare.ahead_sentence(other, base)
+    assert other.name in sentence
+    assert base.name in sentence
+    assert "same 10 futures" in sentence
+    assert compare.format_ahead_share(wins, n_paths) in sentence
+    assert "82.37" not in sentence
+
+
+def test_unpaired_results_say_so(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that results of different lengths are not given a paired share."""
+    (shorter,) = run_scenarios(config, [runs[1].name], n_paths=10, months=12)
+    assert not compare.can_pair(shorter, runs[0])
+    assert compare.ahead_wins(shorter, runs[0]) is None
+    assert compare.ahead_sentence(shorter, runs[0]) == compare.UNPAIRED_NOTE
+
+
+def test_results_show_how_often_a_scenario_ends_ahead(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check the paired share on the comparison, a phone card, and inspect."""
+    state = _state(config, runs)
+    sentence = compare.ahead_sentence(runs[1], runs[0])
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see(compare.AHEAD_HEADING)
+        await user.should_see(compare.AHEAD_NOTE)
+        await user.should_see(sentence)
+        card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))
+        assert sentence in _texts(card)
+        reference = next(iter(user.find(marker=f"card:{runs[0].name}").elements))
+        assert sentence not in _texts(reference)
+
+        user.find(marker=f"inspect:{runs[1].name}").click()
+        await user.should_see(sentence)
+
+    _visit(state, check)
+
+
 def test_single_scenario_explains_how_to_compare(
     config: ConfigSet, runs: tuple[ScenarioResult, ...]
 ) -> None:
@@ -205,6 +311,7 @@ def test_single_scenario_explains_how_to_compare(
         await user.should_see("Run at least two scenarios to compare them.")
         picker = next(iter(user.find(ui.select, marker="reference").elements))
         assert not picker.enabled
+        assert compare.AHEAD_HEADING not in _texts(shell.results)
 
     _visit(state, check)
 

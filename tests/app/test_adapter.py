@@ -143,8 +143,12 @@ def test_results_equal_engine(config: ConfigSet) -> None:
 
     assert [run.name for run in runs] == [s.name for s in chosen]
     for run, scenario in zip(runs, chosen, strict=True):
-        expected = run_simulation(scenario, config.market, n_paths=20, seed=7, monthly=True)
+        expected = run_simulation(
+            scenario, config.market, n_paths=20, seed=7, monthly=True, per_path=True
+        )
         assert run.result == expected
+        assert run.result.per_path is not None
+        assert len(run.result.per_path.total_wealth) == 20
         for output in run.outputs:
             if output.key.startswith("home_price_"):
                 continue

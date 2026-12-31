@@ -113,7 +113,16 @@ CSS = """
   display: block; font-size: 12px; font-weight: 400; color: var(--muted);
   white-space: normal; max-width: 148px; margin-left: auto;
 }
+.hp-ahead { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hp-ahead h4 { margin: 4px 0 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.hp-ahead p, .hp-ahead .hp-muted, .hp-ahead-line {
+  margin: 0; overflow-wrap: anywhere; max-width: 100%;
+}
+.hp-ahead-line { font-size: 14px; line-height: 1.4; }
 .hp-cards { display: none; }
+@media (max-width: 320px) {
+  .hp-ahead h4, .hp-ahead-line, .hp-ahead .hp-muted { font-size: 13px; }
+}
 @media (max-width: 860px) {
   .hp-ref-pick { flex-direction: column; align-items: stretch; gap: 4px; width: 100%; }
   .hp-ref-pick .q-field { width: 100%; }
@@ -413,6 +422,8 @@ def _card(
         text(assumption_line(run_fit_versions(shell)), "hp-assumption-line").mark(
             f"card-assumptions:{run.name}"
         )
+        if run is not base:
+            text(compare.ahead_sentence(run, base), "hp-ahead-line").mark(f"card-ahead:{run.name}")
         _card_stress(shell, run)
         measures = box("hp-measures")
 
@@ -439,6 +450,19 @@ def _card(
         draw()
 
 
+def _ahead(runs: tuple[ScenarioResult, ...], base: ScenarioResult) -> None:
+    """Draw how often each other scenario ends ahead of the reference."""
+    others = [run for run in runs if run is not base]
+    if not others:
+        return
+    with box("hp-ahead").mark("ahead"):
+        text(compare.AHEAD_HEADING, tag="h4")
+        if all(compare.can_pair(run, base) for run in others):
+            text(compare.AHEAD_NOTE, "hp-muted")
+        for run in others:
+            text(compare.ahead_sentence(run, base), "hp-ahead-line").mark(f"ahead:{run.name}")
+
+
 def _comparison(shell: Shell, expanded: set[str]) -> None:
     """Draw the explanation, the desktop table, and the mobile cards."""
     state = shell.state
@@ -447,6 +471,7 @@ def _comparison(shell: Shell, expanded: set[str]) -> None:
         text("Only one scenario has results. Run at least two scenarios to compare them.")
     else:
         text(compare.color_note(base.name), "hp-muted")
+        _ahead(state.results, base)
     text("Select a scenario to inspect it.", "hp-muted")
     _table(shell, base)
     noted = next((run for run in state.results if run is not base), base)
