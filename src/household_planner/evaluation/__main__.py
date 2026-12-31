@@ -1,6 +1,8 @@
-"""Write the whole-engine scorecard.
+"""Write the evaluation scorecard.
 
-Usage: `uv run python -m household_planner.evaluation --sources DATA_FOLDER`
+Usage:
+  `uv run python -m household_planner.evaluation --sources DATA_FOLDER`
+  `uv run python -m household_planner.evaluation --household-check FOLDER`
 """
 
 from __future__ import annotations
@@ -11,6 +13,13 @@ from pathlib import Path
 
 import yaml
 
+from household_planner.config import load_market_priors
+from household_planner.evaluation.household_check import (
+    check_household,
+    format_household_scorecard,
+    household_file,
+    output_path,
+)
 from household_planner.evaluation.whole_engine import (
     evaluate,
     example_priors,
@@ -19,16 +28,23 @@ from household_planner.evaluation.whole_engine import (
     load_fits,
     load_public_history,
 )
+from household_planner.events.scenario import load_scenarios
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run the whole-engine checks and print or write the scorecard."""
+    """Run the requested checks and print or write the scorecard."""
     parser = argparse.ArgumentParser(prog="python -m household_planner.evaluation")
     parser.add_argument(
         "--sources",
         type=Path,
-        required=True,
+        default=None,
         help="Folder of market series outside the repository.",
+    )
+    parser.add_argument(
+        "--household-check",
+        type=Path,
+        default=None,
+        help="Household folder with household.yaml and household-check.yaml.",
     )
     parser.add_argument(
         "--fits", type=Path, default=None, help="Saved-fit folder. Defaults to fits/uk."
@@ -37,11 +53,43 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args(argv)
+    if args.household_check is None and args.sources is None:
+        parser.error("--sources is required unless --household-check is set")
+
+    texts: list[str] = []
+    if args.household_check is not None:
+        household_card = check_household(args.household_check)
+        texts.append(format_household_scorecard(household_card))
+    if args.sources is not None:
+        texts.append(_whole_engine(args))
+    text = "\n".join(texts)
+
+    destination = args.out
+    if args.household_check is not None:
+        destination = output_path(args.household_check, args.out)
+    if destination is None:
+        print(text, end="")
+    else:
+        destination.write_text(text, encoding="utf-8")
+
+
+def _whole_engine(args: argparse.Namespace) -> str:
+    """Run the whole-engine checks and return the scorecard."""
     series, bank = load_public_history(args.sources)
+    if args.household_check is None:
+        scenarios = example_scenarios()
+        priors = example_priors()
+        fits = load_fits() if args.fits is None else load_fits(args.fits)
+    else:
+        folder = args.household_check.expanduser()
+        scenarios = load_scenarios(household_file(folder))
+        priors = load_market_priors(_market_file(folder))
+        fits_folder = args.fits if args.fits is not None else folder / "fits"
+        fits = load_fits(fits_folder) if Path(fits_folder).is_dir() else load_fits()
     scorecard = evaluate(
-        example_scenarios(),
-        example_priors(),
-        load_fits() if args.fits is None else load_fits(args.fits),
+        scenarios,
+        priors,
+        fits,
         series,
         bank,
         n_paths=args.paths,
@@ -49,11 +97,17 @@ def main(argv: list[str] | None = None) -> None:
         data_version=_data_version(args.sources),
         engine=_engine_id(),
     )
-    text = format_scorecard(scorecard)
-    if args.out is None:
-        print(text, end="")
-    else:
-        args.out.write_text(text, encoding="utf-8")
+    return format_scorecard(scorecard)
+
+
+def _market_file(folder: Path) -> Path:
+    candidates = [folder / "market.yaml", folder / "example_market.yaml"]
+    found = [path for path in candidates if path.exists()]
+    if len(found) > 1:
+        raise SystemExit(f"{folder}: keep only one of market.yaml and example_market.yaml.")
+    if not found:
+        raise SystemExit(f"{folder}: no market.yaml or example_market.yaml file.")
+    return found[0]
 
 
 def _engine_id() -> str:

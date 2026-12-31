@@ -1,0 +1,83 @@
+# Household checks
+
+These checks ask whether an entered household matches that household today. They do not
+change a simulation. A pass shows that the run starts from the household as recorded. It
+does not show that a later wealth range will land inside the quoted percentiles.
+
+The public repository holds only synthetic examples. A household's own config, statements,
+payslips, spending, and scorecard stay in a folder outside the repository, such as
+`~/household-planner-data`. Nothing from that folder is committed.
+
+## Command
+
+```bash
+uv run python -m household_planner.evaluation --household-check ~/household-planner-data
+```
+
+The folder holds `household.yaml`, or `example_household.yaml`, and `household-check.yaml`.
+The command reads those files and writes `household-check-scorecard.md` in the same folder.
+It refuses to write that scorecard inside the repository. Each row shows the value, the
+band, and `pass`, `miss`, `skip`, or `reported`. A miss is reported. It does not change the
+engine.
+
+`--sources` can be added to rerun the whole-engine checks on the same household. That
+scorecard is also written in the household folder. The historical replay in that command
+is unchanged by these household checks.
+
+## Records
+
+`household-check.yaml` holds the comparison figures. Use synthetic values in the repository.
+Keep a real household's figures in the private folder only.
+
+| Key | Meaning |
+| --- | --- |
+| `data_version` | Label for the statements and payslips used |
+| `statements` | Cash, ISA, each pension, other savings, home value, and mortgage balance |
+| `payslips` | Each current job's monthly net pay, and optionally annual tax, National Insurance, and employee pension |
+| `spending_12m_gbp` | Recorded spending over the last 12 months |
+| `mortgage_balance_after_12m_gbp` | Lender balance 12 months after the statement used as the start |
+| `holdings` | ISA and pension mix, yearly fee, and whether each holding is currency-hedged |
+| `home` | A current valuation, and optionally the local index level |
+| `childcare` | Survey or local-quote monthly fees, when a child event has childcare |
+
+An omitted ISA or pension mix is read as the run's default mix: the ISA holds developed-market
+equity, and each pension holds 70% developed-market equity and 30% bonds, with no fee and no
+currency hedge.
+
+## Bands
+
+| Check | Compare | Band |
+| --- | --- | --- |
+| Starting balances | Each entered cash, ISA, pension, other savings, home value, and mortgage balance, against the statements | Exact to the penny |
+| Net pay | Modeled monthly net pay from base salary and the employee pension, against the payslip | Within 2% |
+| Spending | Twelve months of the entered living costs, bills, discretionary spending, named items still active, and the mortgage or rent, against recorded spending | Within 10% |
+| Mortgage | Modeled balance after 12 months at the current rate and payment, against the lender | Within 0.10% |
+| Holdings | ISA and pension mix, fees, and hedge | Same mix, fee, and hedge |
+| Home | Entered home value against a valuation or the local index | Gap is reported |
+| Tax, NI, pension, and stamp duty | Modeled amounts against published examples, and payslip tax, National Insurance, and pension when those figures are given | Within £1 |
+| Childcare | Entered fees, against the survey or a local quote | Within 25%, or backed by that quote |
+
+Other savings have no opening balance in the household file, so the entered amount is zero.
+Spending uses the amounts entered today. It does not rebuild last year's inflation. One-off
+costs and later childcare are left out of the 12-month spending total. A mortgage whose
+fixed rate ends inside those 12 months is reported as a miss, because the simple roll-forward
+does not cover a remortgage.
+
+Published examples used by the tax check:
+
+- Take-home pay on £20,000, £30,000, and £70,000, from the GOV.UK personal-allowance
+  examples and the 2026 to 2027 employee National Insurance rates. The modeled net pay
+  must stay within £1 of that published result.
+- Stamp duty of £4,750 on a £295,000 home, from the GOV.UK residential rates example.
+- The pension annual allowance of £60,000.
+
+The synthetic fixture for these checks is
+`tests/evaluation/fixtures/household_check.yaml`, compared with
+`configs/example_household.yaml`.
+
+## What a pass does not show
+
+Matching today's records does not calibrate the next decade. Whole-engine replay applies
+today's household to past markets. It is not a record of that household's past wealth.
+A personal reading of the range still needs the independent-window counts, and a saved
+forecast compared with later actual balances.
