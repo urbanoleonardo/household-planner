@@ -157,7 +157,9 @@ def test_runs_use_and_record_saved_fits(folder: Path) -> None:
     config = load_inputs(folder)
     scenario = resolve_scenarios(config.household)[0]
     (run,) = run_scenarios(config, [scenario.name], n_paths=5, seed=7, fits=loaded.used)
-    expected = run_simulation(scenario, config.market, n_paths=5, seed=7, monthly=True, fits=fits)
+    expected = run_simulation(
+        scenario, config.market, n_paths=5, seed=7, monthly=True, per_path=True, fits=fits
+    )
     assert run.result == expected
     assert run.fits[macro.CPI].file == "cpi.json"
     assert run.fits[macro.CPI].fit == fits[macro.CPI]

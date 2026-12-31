@@ -195,6 +195,60 @@ def test_mobile_card_expands_to_all_results(
     _visit(state, check)
 
 
+def test_ahead_share_is_rounded_for_a_household() -> None:
+    """Check that the paired share stays coarse enough for a household to use."""
+    assert compare.format_ahead_share(0.0) == "none of them"
+    assert compare.format_ahead_share(0.4) == "under 1% of them"
+    assert compare.format_ahead_share(82.37) == "about 82% of them"
+    assert compare.format_ahead_share(99.6) == "over 99% of them"
+    assert compare.format_ahead_share(100.0) == "every one of them"
+    assert "82.37" not in compare.format_ahead_share(82.37)
+
+
+def test_synthetic_runs_can_be_paired(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that the synthetic example scenarios share futures and quote a share."""
+    base, other = runs[0], runs[1]
+    assert compare.can_pair(other, base)
+    share = compare.ahead_pct(other, base)
+    assert share is not None
+    sentence = compare.ahead_sentence(other, base)
+    assert other.name in sentence
+    assert base.name in sentence
+    assert "same 10 futures" in sentence
+    assert compare.format_ahead_share(share) in sentence
+    assert "82.37" not in sentence
+
+
+def test_unpaired_results_say_so(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that results of different lengths are not given a paired share."""
+    (shorter,) = run_scenarios(config, [runs[1].name], n_paths=10, months=12)
+    assert not compare.can_pair(shorter, runs[0])
+    assert compare.ahead_pct(shorter, runs[0]) is None
+    assert compare.ahead_sentence(shorter, runs[0]) == compare.UNPAIRED_NOTE
+
+
+def test_results_show_how_often_a_scenario_ends_ahead(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check the paired share on the comparison, a phone card, and inspect."""
+    state = _state(config, runs)
+    sentence = compare.ahead_sentence(runs[1], runs[0])
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see(compare.AHEAD_HEADING)
+        await user.should_see(compare.AHEAD_NOTE)
+        await user.should_see(sentence)
+        card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))
+        assert sentence in _texts(card)
+        reference = next(iter(user.find(marker=f"card:{runs[0].name}").elements))
+        assert sentence not in _texts(reference)
+
+        user.find(marker=f"inspect:{runs[1].name}").click()
+        await user.should_see(sentence)
+
+    _visit(state, check)
+
+
 def test_single_scenario_explains_how_to_compare(
     config: ConfigSet, runs: tuple[ScenarioResult, ...]
 ) -> None:
@@ -205,6 +259,7 @@ def test_single_scenario_explains_how_to_compare(
         await user.should_see("Run at least two scenarios to compare them.")
         picker = next(iter(user.find(ui.select, marker="reference").elements))
         assert not picker.enabled
+        assert compare.AHEAD_HEADING not in _texts(shell.results)
 
     _visit(state, check)
 

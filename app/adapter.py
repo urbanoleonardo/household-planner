@@ -117,6 +117,7 @@ def _run(
             months=length,
             seed=seed,
             monthly=True,
+            per_path=True,
             fits=engine_fits(fits),
         )
         period = SimulationPeriod(scenario.calendar.start, length)
@@ -149,7 +150,8 @@ def run_scenarios(
         fits: Saved fits by driver. A run needs a complete set.
 
     Returns:
-        An iterator that yields each scenario's result, with its monthly metrics, as it finishes.
+        An iterator that yields each scenario's result, with its monthly metrics and each
+        future's final wealth, as it finishes.
 
     Raises:
         ConfigError: If a name is unknown or repeated, or a scenario is invalid. Errors found

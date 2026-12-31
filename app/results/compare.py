@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from app.adapter import ScenarioResult
 from app.outputs import Basis, Output
+from household_planner.comparison import compare_results
 
 if TYPE_CHECKING:
     from app.state import AppState
@@ -34,6 +35,22 @@ RATE_NOTE = (
     "Differences in chances are in percentage points (pp): "
     "a rise from 10.00% to 12.00% is +2.00 pp."
 )
+
+AHEAD_HEADING = "How often one scenario ends ahead"
+"""The heading of the paired share of futures."""
+
+AHEAD_NOTE = (
+    "Each scenario is run on the same simulated futures. "
+    "The share is rounded to the nearest percent. "
+    "It counts those futures. It is not a forecast to the last decimal."
+)
+"""What the paired share means, without claiming extra precision."""
+
+UNPAIRED_NOTE = (
+    "These results cannot be paired future by future, so there is no share of the same "
+    "futures in which one scenario ends ahead."
+)
+"""Shown when two runs do not share the same seed, path count, and length."""
 
 
 def color_note(reference_name: str) -> str:
@@ -103,3 +120,53 @@ def is_better(output: Output, gap: float | None) -> bool | None:
     if not gap:
         return None
     return gap < 0 if output.key in LOWER_IS_BETTER else gap > 0
+
+
+def can_pair(run: ScenarioResult, base: ScenarioResult) -> bool:
+    """Return whether two results share the same simulated futures."""
+    ours, theirs = run.result.per_path, base.result.per_path
+    if ours is None or theirs is None:
+        return False
+    return (
+        ours.seed == theirs.seed
+        and ours.months == theirs.months
+        and len(ours.total_wealth) == len(theirs.total_wealth)
+    )
+
+
+def ahead_pct(run: ScenarioResult, base: ScenarioResult) -> float | None:
+    """Return the share of paired futures in which `run` ends with more total wealth.
+
+    Returns `None` when the two results cannot be paired, including a comparison of a
+    scenario with itself.
+    """
+    if run is base or run.name == base.name or not can_pair(run, base):
+        return None
+    return compare_results(run.result, base.result)["total_wealth"].ahead_pct
+
+
+def format_ahead_share(share: float) -> str:
+    """Round a paired share to a household phrase, without extra decimals."""
+    if share <= 0:
+        return "none of them"
+    if share >= 100:
+        return "every one of them"
+    shown = round(share)
+    if shown <= 0:
+        return "under 1% of them"
+    if shown >= 100:
+        return "over 99% of them"
+    return f"about {shown}% of them"
+
+
+def ahead_sentence(run: ScenarioResult, base: ScenarioResult) -> str:
+    """Say how often `run` ends ahead of the reference on the same futures."""
+    share = ahead_pct(run, base)
+    paths = run.result.per_path
+    if share is None or paths is None:
+        return UNPAIRED_NOTE
+    n_paths = len(paths.total_wealth)
+    return (
+        f"On the same {n_paths:,} futures, {run.name} ends with more total wealth than "
+        f"{base.name} in {format_ahead_share(share)}."
+    )

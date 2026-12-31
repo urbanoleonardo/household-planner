@@ -19,7 +19,7 @@ _OPEN: WeakKeyDictionary[Shell, str] = WeakKeyDictionary()
 CSS = """
 .hp-inspect { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .hp-inspect > .hp-btn { align-self: flex-start; }
-.hp-inspect > .hp-muted { overflow-wrap: anywhere; }
+.hp-inspect > .hp-muted, .hp-inspect .hp-ahead-line { overflow-wrap: anywhere; }
 .hp-inspect-head {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
 }
@@ -111,6 +111,9 @@ def render(shell: Shell) -> None:
         else:
             text(f"Differences are against {base.name}.", "hp-muted")
             text(compare.color_note(base.name), "hp-muted")
+            text(compare.ahead_sentence(run, base), "hp-ahead-line").mark(
+                f"inspect-ahead:{run.name}"
+            )
         ui.html(charts.CSS, sanitize=False, tag="style")
         charts.render_assumptions(shell)
         shown = frozenset(
