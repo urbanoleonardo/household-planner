@@ -77,9 +77,26 @@ def test_window_counts_include_independent_starts() -> None:
     assert overlapping[0] == "1997-01"
     assert "1998-01" in overlapping
     assert overlapping[-1] == "2022-01"
-    assert independent[0] == history.months[0].month
+    assert independent[0] == "1997-01"
     assert len(independent) >= 1
     assert len(overlapping) >= len(independent)
+
+
+def test_replay_horizons_start_at_1997_and_stay_independent() -> None:
+    """Independent 12, 60, and 120 month windows start at 1997-01 and do not overlap."""
+    history = aligned_history(_series())
+    expected = {
+        12: tuple(f"{year:04d}-01" for year in range(1997, 2024)),
+        60: ("1997-01", "2002-01", "2007-01", "2012-01", "2017-01"),
+        120: ("1997-01", "2007-01"),
+    }
+    for months, starts in expected.items():
+        independent = independent_starts(history, months)
+        overlapping = window_starts(history, months)
+        assert independent == starts
+        assert overlapping[0] == "1997-01"
+        assert set(independent) <= set(overlapping)
+        assert all(start >= "1997-01" for start in overlapping)
 
 
 def test_bootstrap_paths_are_finite_and_shared_in_shape() -> None:
@@ -114,15 +131,25 @@ def test_scorecard_reports_every_whole_engine_check() -> None:
         "Stress cases",
     ]
     text = format_scorecard(scorecard)
+    replay = scorecard.checks[0].value
     assert "synthetic-history" in text
-    assert "independent windows" in text
+    assert "12 months:" in replay
+    assert "60 months:" in replay
+    assert "120 months:" in replay
+    assert "36 months:" not in replay
+    assert " | " not in replay
+    assert replay.index("independent windows") < replay.index("overlapping windows")
+    for horizon in ("12 months:", "60 months:", "120 months:"):
+        section = replay.split(horizon, 1)[1]
+        assert section.index("independent windows") < section.index("overlapping windows")
     for check in scorecard.checks:
         assert check.threshold
         assert check.status in {"pass", "warn", "fail"}
         assert check.data_version == "synthetic-history"
     assert scorecard.checks[3].status == "pass"
     assert "ONS CPI D7BT" in scorecard.checks[3].value
-    assert "independent:" in scorecard.checks[0].value
+    assert "independent windows:" in replay
+    assert "reported separately" in text
 
 
 def _bank():
