@@ -14,9 +14,10 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs, run_scenarios
 from app.edits import edited_paths, reset_at
-from app.inputs.household import ESTATE_NOTE
+from app.inputs.household import ESTATE_NOTE, setup_summaries
 from app.layout import Shell
 from app.state import AppState
+from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import ConfigSet
 
 
@@ -86,11 +87,25 @@ def test_shared_setup_shows_sections(config: ConfigSet) -> None:
         await user.should_see("Savings pots")
         await user.should_not_see("Shared life events")
         await user.should_see(ESTATE_NOTE)
+        await user.should_see("Include in spending")
         await user.should_see("Jan 2030 to Dec 2034")
         await user.should_not_see(marker="members.0.id")
         await user.should_see("CPI inflation, year 4 on")
 
     _visit(state, check)
+
+
+def test_estate_charge_summary_follows_the_household_switch(config: ConfigSet) -> None:
+    """Check that the Estate charge summary is off until the household turns it on."""
+    household = config.household.household
+    calendar = Calendar(CalendarMonth(2030, 1))
+    on = replace(
+        household,
+        estate_charge=replace(household.estate_charge, enabled=True),
+    )
+
+    assert setup_summaries(household, calendar)["Estate charge"] == "Off"
+    assert setup_summaries(on, calendar)["Estate charge"] == "£150 a month"
 
 
 def test_cpi_path_renders_at_any_length(config: ConfigSet) -> None:

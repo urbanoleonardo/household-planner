@@ -333,6 +333,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     },
     config.EstateChargeSettings: {
         "": {
+            "enabled": _switch("Include in spending"),
             "initial_monthly_gbp": _monthly("Monthly charge"),
             "index_type": _choice(
                 "Rises with", {"rpi": "RPI", "cpi": "CPI", "fixed_pct": "A fixed rate"}
@@ -850,7 +851,7 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (config.SavingsPot, "monthly_gbp"): ("", "growth", ""),
     (config.EmergencyFundConfig, "initial_target_gbp"): ("cpi", "", ""),
     (config.EmergencyFundConfig, "later_target_gbp"): ("cpi", "", ""),
-    (config.EstateChargeSettings, "index_type"): ("", "", "Estate charge (currently off)"),
+    (config.EstateChargeSettings, "index_type"): ("", "", "Estate charge"),
     (ChildConfig, "childcare_early_monthly_gbp"): ("cpi", "growth", "Early childcare fee"),
     (ChildConfig, "childcare_late_monthly_gbp"): ("cpi", "growth", "Later childcare fee"),
     (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),

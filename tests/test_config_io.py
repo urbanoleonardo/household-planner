@@ -138,6 +138,24 @@ def test_mappings_match_the_files_and_round_trip() -> None:
     assert market_priors_from_mapping(market) == CONFIG.market
 
 
+def test_enabled_estate_charge_round_trips(tmp_path: Path) -> None:
+    """Check that turning the estate charge on is written and reloaded."""
+    household = dataclasses.replace(
+        CONFIG.household,
+        household=dataclasses.replace(
+            CONFIG.household.household,
+            estate_charge=dataclasses.replace(
+                CONFIG.household.household.estate_charge, enabled=True
+            ),
+        ),
+    )
+    mapping = event_household_to_mapping(household)
+
+    assert mapping["estate_charge"]["enabled"] is True
+    loaded = event_household_from_mapping(mapping, SCHEMA)
+    assert loaded.household.estate_charge.enabled is True
+
+
 def test_mapping_conversion_does_not_change_its_input() -> None:
     """Check that reading a mapping leaves it as it was."""
     raw = event_household_to_mapping(CONFIG.household)

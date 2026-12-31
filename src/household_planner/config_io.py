@@ -48,7 +48,7 @@ def _to_plain(value: Any) -> Any:
         }
     if isinstance(value, tuple | list):
         return [_to_plain(item) for item in value]
-    if value is None or isinstance(value, str | int | float):
+    if value is None or isinstance(value, str | int | float | bool):
         return value
     raise TypeError(f"Cannot export config value of type {type(value).__name__}.")
 
