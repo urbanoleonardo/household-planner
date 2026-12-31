@@ -94,6 +94,7 @@ CSS = """
 .hp-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
 .hp-legend > span { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .hp-swatch { width: 14px; height: 12px; flex: none; display: inline-block; background: #8b97a6; }
+.hp-swatch.hp-sample { height: 1px; width: 16px; opacity: .45; }
 .hp-swatch.hp-hatched {
   background: repeating-linear-gradient(45deg, #8b97a6 0 2px, #fff 2px 4px);
   border: 1px solid #8b97a6;

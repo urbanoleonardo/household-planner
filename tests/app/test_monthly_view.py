@@ -17,7 +17,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app import adapter, layout, results
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.results import charts, monthly, monthly_table, table
+from app.results import charts, monthly, monthly_table, path, table
 from app.results.monthly import Line, View
 from app.state import AppState
 from household_planner.calendar import CalendarMonth, SimulationPeriod
@@ -97,8 +97,9 @@ def test_runs_return_monthly_metrics(runs: tuple[ScenarioResult, ...]) -> None:
 
 def test_section_follows_the_wealth_chart() -> None:
     """Check that Month by month sits between the wealth chart and the table."""
-    assert results.SECTIONS[:4] == [
+    assert results.SECTIONS[:5] == [
         charts.render_wealth,
+        path.render,
         charts.render_stress_cases,
         monthly.render,
         table.render,

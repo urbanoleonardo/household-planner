@@ -19,6 +19,7 @@ The current examples cover a UK household and its UK taxes. In the local web app
   scenario or for all of them.
 - Choose which scenarios to run and simulate 10,000 or 50,000 futures for each.
 - Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
+- See total wealth over the simulated months, with the typical line, the pessimistic and optimistic lines, and a few simulated futures.
 - Follow wealth and other measures month by month, with a shaded range of outcomes.
 - See which economic drivers a run used and inspect the economic models in the Models area.
 - Save and reload sets of inputs, and export inputs as YAML and results as CSV.
