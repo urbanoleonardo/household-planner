@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from app.adapter import ScenarioResult
 from app.outputs import Basis, Output
-from household_planner.comparison import compare_results
 
 if TYPE_CHECKING:
     from app.state import AppState
@@ -134,24 +135,33 @@ def can_pair(run: ScenarioResult, base: ScenarioResult) -> bool:
     )
 
 
-def ahead_pct(run: ScenarioResult, base: ScenarioResult) -> float | None:
-    """Return the share of paired futures in which `run` ends with more total wealth.
+def ahead_wins(run: ScenarioResult, base: ScenarioResult) -> tuple[int, int] | None:
+    """Return how many paired futures `run` ends ahead on, and how many futures there are.
 
-    Returns `None` when the two results cannot be paired, including a comparison of a
-    scenario with itself.
+    The count uses each future's unrounded total wealth. Returns `None` when the two results
+    cannot be paired, including a comparison of a scenario with itself.
     """
     if run is base or run.name == base.name or not can_pair(run, base):
         return None
-    return compare_results(run.result, base.result)["total_wealth"].ahead_pct
+    ours, theirs = run.result.per_path, base.result.per_path
+    if ours is None or theirs is None:
+        return None
+    wins = int(np.count_nonzero(ours.total_wealth > theirs.total_wealth))
+    return wins, len(ours.total_wealth)
 
 
-def format_ahead_share(share: float) -> str:
-    """Round a paired share to a household phrase, without extra decimals."""
-    if share <= 0:
+def format_ahead_share(wins: int, n_paths: int) -> str:
+    """Round a paired win count to a household phrase, without extra decimals.
+
+    "None" and "every" are used only when the count is exactly 0 or exactly every future.
+    """
+    if n_paths <= 0:
+        raise ValueError("A paired share needs at least one future.")
+    if wins <= 0:
         return "none of them"
-    if share >= 100:
+    if wins >= n_paths:
         return "every one of them"
-    shown = round(share)
+    shown = round(wins / n_paths * 100.0)
     if shown <= 0:
         return "under 1% of them"
     if shown >= 100:
@@ -161,12 +171,11 @@ def format_ahead_share(share: float) -> str:
 
 def ahead_sentence(run: ScenarioResult, base: ScenarioResult) -> str:
     """Say how often `run` ends ahead of the reference on the same futures."""
-    share = ahead_pct(run, base)
-    paths = run.result.per_path
-    if share is None or paths is None:
+    counted = ahead_wins(run, base)
+    if counted is None:
         return UNPAIRED_NOTE
-    n_paths = len(paths.total_wealth)
+    wins, n_paths = counted
     return (
         f"On the same {n_paths:,} futures, {run.name} ends with more total wealth than "
-        f"{base.name} in {format_ahead_share(share)}."
+        f"{base.name} in {format_ahead_share(wins, n_paths)}."
     )
