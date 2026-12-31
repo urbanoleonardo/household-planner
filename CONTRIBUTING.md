@@ -53,8 +53,11 @@ that the default checks skip.
 ## Make a change
 
 - Keep each pull request to one concern, include its tests, and leave `main` working.
-- Keep pull requests small. Around 100 lines is a good target; split larger changes into
-  independently reviewable parts.
+- Size a pull request by that concern and a reviewable diff. A coherent change may be a few
+  hundred lines when splitting it would only add handoffs. Split a change well before 1,000
+  lines.
+- Keep pull requests separate unless combining them makes the change easier to review. Stack
+  dependent pull requests so each one stays independently reviewable.
 - Update the documentation that your change affects.
 - For a new or changed modeling assumption, write a modeling note in `docs/modeling/` first.
 - Check app changes on both desktop and mobile widths.
