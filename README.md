@@ -228,9 +228,12 @@ App tests are skipped without the `app` extra, and the PyMC tests are skipped wi
 
 ## How it's built
 
-Household Planner is developed with AI coding agents. Changes land as small pull requests that
-each cover one concern, and dependent changes are stacked so each one can be reviewed on its
-own. Separate review agents check each pull request before it merges.
+Household Planner is developed with AI coding agents. Changes land as pull requests that each
+cover one concern and stay reviewable, and dependent changes are stacked so each one can be
+reviewed on its own. A pull request is reviewed before it merges. Routine app and documentation
+changes get one combined product and code review, with a further review when a screen changes.
+Engine, modeling, tax, tooling, and dependency changes get separate product and code reviews
+and an independent check of behavior.
 
 ## Documentation
 
