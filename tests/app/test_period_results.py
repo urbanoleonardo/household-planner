@@ -39,6 +39,19 @@ def runs(config: ConfigSet) -> tuple[ScenarioResult, ...]:
     return tuple(run_scenarios(config, names, n_paths=5))
 
 
+@pytest.fixture(scope="module")
+def long_config(config: ConfigSet) -> ConfigSet:
+    """Return the example on a 10-year horizon, so the New home falls inside the run."""
+    return replace(config, household=replace(config.household, simulation_months=120))
+
+
+@pytest.fixture(scope="module")
+def long_runs(long_config: ConfigSet) -> tuple[ScenarioResult, ...]:
+    """Return a 10-year run of two synthetic scenarios."""
+    names = [s.name for s in long_config.household.scenarios[:2]]
+    return tuple(run_scenarios(long_config, names, n_paths=5))
+
+
 def _shortened(
     config: ConfigSet, run: ScenarioResult, months: int, monkeypatch: pytest.MonkeyPatch
 ) -> ScenarioResult:
@@ -88,7 +101,7 @@ def _texts(user: User, marker: str) -> list[str]:
 
 def test_results_record_their_period(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
     """Check that a result records the start and last month of its run."""
-    assert runs[0].period == SimulationPeriod(CalendarMonth(2030, 1), 120)
+    assert runs[0].period == SimulationPeriod(CalendarMonth(2030, 1), 60)
     (longer,) = run_scenarios(config, [runs[0].name], n_paths=2, months=150)
     assert longer.period.end == CalendarMonth(2042, 6)
 
@@ -104,8 +117,8 @@ def test_header_keeps_the_period_of_out_of_date_results(
     assert state.stale
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see("Comparing 2 scenarios from Jan 2030 to Dec 2039")
-        await user.should_see("Wealth in Dec 2039")
+        await user.should_see("Comparing 2 scenarios from Jan 2030 to Dec 2034")
+        await user.should_see("Wealth in Dec 2034")
 
     _visit(state, check)
 
@@ -113,17 +126,19 @@ def test_header_keeps_the_period_of_out_of_date_results(
 def test_csv_identifies_the_period(runs: tuple[ScenarioResult, ...]) -> None:
     """Check that every exported row names the run's period."""
     rows = list(csv.DictReader(io.StringIO(results_csv(runs))))
-    assert {(row["start_month"], row["end_month"]) for row in rows} == {("2030-01", "2039-12")}
+    assert {(row["start_month"], row["end_month"]) for row in rows} == {("2030-01", "2034-12")}
 
 
 def test_outputs_after_the_end_are_marked(
-    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+    long_config: ConfigSet,
+    long_runs: tuple[ScenarioResult, ...],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Check that only housing outputs after the end are marked."""
-    short = _shortened(config, runs[0], 80, monkeypatch)
+    short = _shortened(long_config, long_runs[0], 80, monkeypatch)
     late = {o.key for o in short.outputs if o.after_end}
     assert late == {"home_budget_2", "home_budget_3", "home_price_2", "home_price_3"}
-    assert not any(o.after_end for o in runs[0].outputs)
+    assert not any(o.after_end for o in long_runs[0].outputs)
 
 
 def test_remortgage_without_budget_checks(
@@ -185,15 +200,15 @@ def test_budget_checks_without_remortgage(
 
 @pytest.mark.parametrize(("months", "checks"), [(80, 1), (90, 2)])
 def test_house_chart_with_fewer_checks(
-    config: ConfigSet,
-    runs: tuple[ScenarioResult, ...],
+    long_config: ConfigSet,
+    long_runs: tuple[ScenarioResult, ...],
     monkeypatch: pytest.MonkeyPatch,
     months: int,
     checks: int,
 ) -> None:
     """Check that one or two budget checks render."""
-    short = tuple(_shortened(config, run, months, monkeypatch) for run in runs)
-    rows = charts.series_of(_state(config, short))
+    short = tuple(_shortened(long_config, run, months, monkeypatch) for run in long_runs)
+    rows = charts.series_of(_state(long_config, short))
     figure = charts.house_chart(rows, (700_000, 800_000), 5.0)
     figure.draw_without_rendering()
     axes = figure.axes[0]
@@ -264,9 +279,10 @@ def test_remortgage_without_a_new_home(config: ConfigSet) -> None:
 
 
 def test_budget_checks_are_dated(
-    config: ConfigSet,
+    long_config: ConfigSet,
 ) -> None:
     """Check that one to three budget checks each appear with their dates."""
+    config = long_config
     household = config.household
     events = tuple(
         replace(e, config=replace(e.config, earlier_checks=(72,))) if e.type == "new_home" else e
@@ -293,8 +309,9 @@ def test_budget_checks_are_dated(
     }
 
 
-def test_card_dates_budget_checks_without_a_new_home(config: ConfigSet) -> None:
+def test_card_dates_budget_checks_without_a_new_home(long_config: ConfigSet) -> None:
     """Check that a card dates budget checks even when that scenario has no New home."""
+    config = long_config
     household = config.household
     first, second = household.scenarios[:2]
     bare = replace(second, remove_events=("home",))
@@ -314,10 +331,12 @@ def test_card_dates_budget_checks_without_a_new_home(config: ConfigSet) -> None:
 
 
 def test_title_without_a_shared_check(
-    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+    long_config: ConfigSet,
+    long_runs: tuple[ScenarioResult, ...],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Check that the budget title copes when scenarios share no check."""
-    a, b = charts.series_of(_state(config, runs))
+    a, b = charts.series_of(_state(long_config, long_runs))
 
     def only(row: charts.Series, keep: str) -> charts.Series:
         outputs: dict[str, Any] = dict(row.outputs)

@@ -44,8 +44,8 @@
 # A file without it uses the current month. Every scenario shares it.
 start_month: "2030-01"
 
-# Number of simulated months, from 1 to 600. A file without it simulates 120 months.
-simulation_months: 120
+# Number of simulated months, from 1 to 600. A file without it simulates 60 months.
+simulation_months: 60
 
 # Country whose tax and pension rules apply for the whole simulation. Only uk is available.
 country: uk

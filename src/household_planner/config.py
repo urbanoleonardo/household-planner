@@ -648,7 +648,7 @@ class EventScenario:
 
 CURRENT_MONTH = "current"
 """The `start_month` value that starts the simulation in the current month."""
-DEFAULT_SIMULATION_MONTHS = 120
+DEFAULT_SIMULATION_MONTHS = 60
 """Length of the simulation when a household file gives none."""
 MAX_SIMULATION_MONTHS = 600
 """Longest simulation a household file can ask for."""

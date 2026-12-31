@@ -308,7 +308,7 @@ def test_unused_shared_event_keeps_its_resolved_month() -> None:
     [
         ([_country(end=120), _country("later", start=120)], "later", "type"),
         ([_country(start=1)], "country", "timing.start"),
-        ([_country(end=60)], "country", "timing.end"),
+        ([_country(end=30)], "country", "timing.end"),
         ([_country(key="fr")], "country", "config.jurisdiction"),
         ([_country(start=_ref("start", event="missing"))], "country", "timing.start"),
         ([], "country", "type"),

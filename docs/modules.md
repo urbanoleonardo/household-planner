@@ -75,7 +75,8 @@ simulation logic and no personal defaults, and it receives the event config type
 caller. The household holds the starting setup: country, current jobs, the current home and
 mortgage, spending items, and savings pots. Optional `GrowthSetting` values set how pay and
 spending grow, and optional `isa_mix` and `pension_mix` lists of `Holding` set each account's
-investments.
+investments. A file without `simulation_months` simulates 60 months. A file can still set a
+length from 1 to 600 months.
 
 - **Inputs:** a path to a YAML file or folder in `configs/` or outside the repository.
 - **Outputs:** frozen config objects, such as `EventHousehold`, `MarketPriors`, and `ConfigSet`.

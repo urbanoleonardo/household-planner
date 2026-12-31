@@ -87,9 +87,10 @@ mortgage payment after payoff. Accessible savings rise by those unpaid amounts a
 returns that cash can earn. Reported total wealth rises with accessible savings. Home equity
 is still left out.
 
-The synthetic example starts with 300 months left and simulates 120 months, so its loan does
-not pay off inside the recorded horizon. `tests/golden_baseline.json` is expected to stay
-unchanged.
+The synthetic example starts with 300 months left and simulates 60 months, so its loan does
+not pay off inside that run. `tests/golden_baseline.json` still records a 120-month run, and
+the loan does not pay off inside that recorded horizon either. The baseline is expected to
+stay unchanged.
 
 ## Limits
 
