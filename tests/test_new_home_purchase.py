@@ -107,18 +107,36 @@ def test_missing_price_is_rejected(tmp_path: Path) -> None:
         load_event_household(_write(tmp_path / "household.yaml", raw), SCHEMA)
 
 
-def test_missing_amount_basis_is_start_month(tmp_path: Path) -> None:
-    """Check that a New home without amount_basis keeps start-month amounts."""
+def test_missing_amount_basis_is_today(tmp_path: Path) -> None:
+    """Check that a New home without amount_basis treats amounts as start-month money."""
     raw = _example_raw()
     home = next(event for event in raw["shared_events"] if event["type"] == "new_home")
     home["config"].pop("amount_basis")
     loaded = load_event_household(_write(tmp_path / "household.yaml", raw), SCHEMA)
     event = next(item for item in loaded.shared_events if item.type == "new_home")
 
-    assert event.config.amount_basis == "start_month"
+    assert event.config.amount_basis == "today"
     written = event_household_to_mapping(loaded)
     exported = next(item for item in written["shared_events"] if item["type"] == "new_home")
-    assert exported["config"]["amount_basis"] == "start_month"
+    assert exported["config"]["amount_basis"] == "today"
+    month_108 = _inflation(108)
+    assert scaled_amount(event.config.price_gbp, event.config.amount_basis, month_108)[
+        0
+    ] == pytest.approx(437_817.95, abs=0.01)
+
+
+def test_named_start_month_basis_keeps_the_entered_price(tmp_path: Path) -> None:
+    """Check that a New home that names start_month keeps the entered purchase price."""
+    raw = _example_raw()
+    home = next(event for event in raw["shared_events"] if event["type"] == "new_home")
+    home["config"]["amount_basis"] = "start_month"
+    loaded = load_event_household(_write(tmp_path / "household.yaml", raw), SCHEMA)
+    event = next(item for item in loaded.shared_events if item.type == "new_home")
+
+    assert event.config.amount_basis == "start_month"
+    assert scaled_amount(event.config.price_gbp, event.config.amount_basis, _inflation(108))[
+        0
+    ] == pytest.approx(335_551.0)
 
 
 def test_example_price_is_the_published_mover_average() -> None:
@@ -345,6 +363,21 @@ def test_whole_price_loan_uses_the_top_spread() -> None:
     assert loan[0] == pytest.approx(400_000.0)
     assert rate[0] == pytest.approx(0.0515, abs=1e-9)
     assert monthly_pmt(loan, rate, np.full(N_PATHS, 300.0))[0] == pytest.approx(2_373.45, abs=0.01)
+
+
+def test_cash_after_the_example_purchase_returns_to_the_emergency_target() -> None:
+    """Check that cash left by the synthetic sale and purchase is saved to the ISA."""
+    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+    result = run_simulation(scenario, market, n_paths=32, months=110, monthly=True)
+    assert result.monthly is not None
+    cash = result.monthly["emergency_cash"]
+    cash_before = cash.p50[107]
+    cash_after = cash.p50[108]
+    target = scenario.household.emergency_fund.later_target_gbp
+
+    assert cash_before == pytest.approx(target, abs=1.0)
+    assert cash_after == pytest.approx(target, abs=50.0)
 
 
 def test_start_after_the_horizon_does_not_count_as_unable_to_buy() -> None:

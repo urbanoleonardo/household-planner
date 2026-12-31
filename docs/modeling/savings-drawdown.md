@@ -32,7 +32,8 @@ covers the month. A month whose surplus is smaller than the requested saving add
 surplus. A month that cannot cover its spending adds no pot saving, so a drawn pot is not
 refilled in the same month. The draw happens before that month's growth, so money spent this
 month does not earn this month's return. A later surplus can fill the pots, cash, and the
-ISA again, in the existing order.
+ISA again, in the existing order. After a New home purchase, cash above the emergency-fund
+target is saved to the ISA the same way leftover surplus is saved.
 
 Rent, a later home purchase, reported total wealth, and the market drivers are unchanged.
 Total wealth is still accessible savings plus pensions.

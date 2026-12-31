@@ -54,6 +54,29 @@ def _settle(
     settle(state, ledger, month, np.ones(1), EMERGENCY, returns or _FixedReturns(), cash_isa_rate)
 
 
+def test_cash_above_the_emergency_target_goes_to_the_isa_after_a_purchase() -> None:
+    """Check that cash left above the emergency-fund target after a purchase goes to the ISA."""
+    state = _state(cash=5_000.0)
+    state.bought_new_home[:] = True
+    ledger = Ledger()
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [1_000.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [4_000.0])
+
+
+def test_cash_above_the_target_stays_when_no_home_was_bought() -> None:
+    """Check that cash above the target stays cash when the household has not bought."""
+    state = _state(cash=5_000.0)
+    ledger = Ledger()
+
+    _settle(state, ledger)
+
+    np.testing.assert_allclose(state.cash, [5_000.0])
+    np.testing.assert_allclose(state.account(ISA).balance, [0.0])
+
+
 def test_surplus_fills_emergency_fund_then_isa() -> None:
     """Check that income less outflows fills cash up to its target and the rest goes to the ISA."""
     state = _state()

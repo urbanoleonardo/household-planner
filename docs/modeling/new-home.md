@@ -33,8 +33,10 @@ carry it into the month that uses them by that month's CPI factor, the same fact
 the New home amounts. The reserve is then in the same money as that month's balances.
 
 A New home newly created in the app stores `amount_basis: today` and enters the price in
-today's money. A config that leaves out `amount_basis` is read as `start_month`. New home
-events carried over from before the future-amounts rule store `amount_basis: start_month`.
+today's money. A config that leaves out `amount_basis` is read as `today`, so the entered
+price is start-month money and is converted to the purchase month. A file that already names
+`today` or `start_month` keeps that basis. New home events carried over from before the
+future-amounts rule store `amount_basis: start_month`.
 
 A New home with no price is rejected before the run, with an error that names the scenario, the
 event, and the key. When the price field is added, the synthetic example uses the published
@@ -106,6 +108,9 @@ If the path buys:
   That month charges the new payment.
 - Home equity becomes the new home's value minus the new mortgage. Total wealth includes that
   equity. Accessible savings stay a separate line, as [Home equity](home-equity.md) describes.
+- Cash left above the emergency-fund target after the sale and purchase is saved the same way
+  as a normal monthly surplus: the emergency fund keeps its target, and the extra cash goes to
+  the ISA.
 
 If the starting setup has remortgage settings, later remortgage months apply those settings to
 the new loan. The remortgage pot stays for that purpose. A rent start has no remortgage
@@ -173,7 +178,7 @@ The event type is `new_home`.
 | `mortgage_term_months` | Term of the new mortgage, in months, greater than 0 | Required |
 | `move_fees_gbp` | Moving costs other than property transaction tax, 0 or more | Required |
 | `contingency_gbp` | Extra savings kept aside, 0 or more | Required |
-| `amount_basis` | `today` or `start_month` | `start_month` |
+| `amount_basis` | `today` or `start_month` | `today` |
 | `earlier_checks` | Up to two earlier budget-check months | Required, and may be empty |
 
 A rate outside 0 to 1, a missing price, or a second New home is rejected with an error that

@@ -207,7 +207,7 @@ class NewHomeConfig:
     move_fees_gbp: float
     earlier_checks: tuple[Month, ...]
     selling_cost_rate: float = DEFAULT_SELLING_COST_RATE
-    amount_basis: str = "start_month"
+    amount_basis: str = "today"
 
 
 def budget_months(event: ResolvedEvent[NewHomeConfig], scenario: ScenarioView) -> tuple[int, ...]:
@@ -498,6 +498,7 @@ class NewHomeInstance:
         )
         state.home_value = np.where(bought, price, state.home_value)
         state.owns_home = state.owns_home | bought
+        state.bought_new_home = state.bought_new_home | bought
         state.home_value = np.where(state.owns_home, state.home_value, 0.0)
         mortgage.balance = np.where(state.owns_home, mortgage.balance, 0.0)
 

@@ -141,9 +141,10 @@ def settle(
 ) -> None:
     """Apply one month's ledger to the household's balances.
 
-    Surplus first fills surplus savings, then the emergency fund, then the ISA. When cash
-    cannot cover the month, savings pots are spent first, then the ISA. Each account and
-    pension then grows and receives its contributions.
+    Surplus first fills surplus savings, then the emergency fund, then the ISA. After a New
+    home purchase, cash above the emergency-fund target is saved to the ISA the same way.
+    When cash cannot cover the month, savings pots are spent first, then the ISA. Each
+    account and pension then grows and receives its contributions.
 
     Args:
         state: Household balances, updated in place.
@@ -182,6 +183,13 @@ def settle(
     drawn = _draw_shortfall(state, shortfall, trace)
     unfloored = unfloored + drawn
     state.cash = np.maximum(0.0, unfloored)
+    # After a purchase, cash above the emergency-fund target is saved like leftover surplus.
+    excess = np.where(state.bought_new_home, np.maximum(0.0, state.cash - emergency_cap), 0.0)
+    isa = state.account(ISA)
+    if isa.cap is not None:
+        excess = np.minimum(excess, np.maximum(0.0, isa.cap - isa.balance))
+    state.cash = state.cash - excess
+    to_isa = to_isa + excess
     if trace is not None:
         trace.cash(to_isa, unfloored)
 
