@@ -355,6 +355,29 @@ returns ending typical total wealth in today's money.
   folder of market series outside the repository.
 - **Outputs:** each case's name and ending typical total wealth.
 
+### `src/household_planner/evaluation/__init__.py`
+
+The whole-engine evaluation package. It re-exports the scorecard types and the check runner.
+
+### `src/household_planner/evaluation/history.py`
+
+Builds replay windows and a circular block bootstrap from public monthly market series.
+
+- **Inputs:** monthly inflation, rate, house-price, equity, and exchange-rate series.
+- **Outputs:** supplied market paths for one historical window or for resampled futures.
+
+### `src/household_planner/evaluation/whole_engine.py`
+
+Runs the whole-engine checks: historical replay, wealth against resampled history, scenario
+ranking, one-at-a-time sensitivity, and the four stress cases.
+
+- **Inputs:** scenarios, market assumptions, a complete saved-fit set, and the historical series.
+- **Outputs:** a scorecard with each check's value, threshold, status, and data version.
+
+### `src/household_planner/evaluation/__main__.py`
+
+Writes the whole-engine scorecard. The market series folder must sit outside the repository.
+
 ### `src/household_planner/trace.py`
 
 Hands each month's ledger for every future to a callback. The run does not keep earlier months.
