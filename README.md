@@ -1,6 +1,6 @@
 # Household Planner
 
-[![Project Status: Active – The project has reached a stable, usable state and is being actively developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
+[![Project Status: WIP – Initial development is in progress, but there has not yet been a stable, usable release suitable for the public.](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
 
 Household Planner is a general household wealth simulator for running and comparing scenarios
 built from life events. The starting setup describes the household today: its country, each
@@ -26,13 +26,14 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Use the same features on desktop and on mobile.
 
 <p>
-  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side compares the example scenarios' wealth ranges and shows total wealth month by month.">
+  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side compares the example scenarios' wealth ranges from January 2030 to December 2034 and shows total wealth over that 5-year run.">
   <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Inputs view shows Partner's current job form, with salary, yearly growth, and annual bonus, and Inputs, Results, Models, and Run buttons along the bottom.">
 </p>
 
 *Desktop and mobile views of the synthetic example household. Starting setup describes the
-household today, including each current job. The desktop view also compares the scenarios'
-wealth ranges. On mobile, the Inputs, Results, Models, and Run buttons sit along the bottom.*
+household today, including each current job. The desktop view compares the scenarios over the
+default 5-year run, from January 2030 to December 2034. On mobile, the Inputs, Results, Models,
+and Run buttons sit along the bottom.*
 
 > Household Planner is an experimental simulation tool. Its results are not financial advice.
 
@@ -82,19 +83,24 @@ port or `--no-browser` to start without opening a browser.
 Save this as `example.py` in the repository root and run `uv run python example.py`:
 
 ```python
+from pathlib import Path
+
 from household_planner.config import load_market_priors
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import load_scenarios
+from household_planner.fits import read_fit
 
 market = load_market_priors("configs/example_market.yaml")
+fits = {fit.driver: fit for fit in map(read_fit, Path("fits/uk").glob("*.json"))}
 
 for scenario in load_scenarios("configs/example_household.yaml"):
-    result = run_simulation(scenario, market, n_paths=10_000)
+    result = run_simulation(scenario, market, n_paths=10_000, fits=fits)
     print(scenario.name, result.end_wealth_p10, result.end_wealth_p50, result.end_wealth_p90)
 ```
 
 This prints each scenario's 10th, 50th, and 90th percentile wealth at the end of the simulation,
-in today's money. Without `n_paths`, the engine simulates 50,000 futures.
+in today's money. A run needs a complete saved-fit set. This example uses the UK historical
+fits in `fits/uk`. Without `n_paths`, the engine simulates 50,000 futures.
 
 ## Private data
 
