@@ -374,9 +374,19 @@ ranking, one-at-a-time sensitivity, and the four stress cases.
 - **Inputs:** scenarios, market assumptions, a complete saved-fit set, and the historical series.
 - **Outputs:** a scorecard with each check's value, threshold, status, and data version.
 
+### `src/household_planner/evaluation/household_check.py`
+
+Compares an entered household with statements, payslips, spending, a mortgage, holdings,
+and published tax examples. See [Household checks](household-checks.md).
+
+- **Inputs:** a household folder with the household file and `household-check.yaml`.
+- **Outputs:** a scorecard with each check's value, band, status, and data version.
+
 ### `src/household_planner/evaluation/__main__.py`
 
-Writes the whole-engine scorecard. The market series folder must sit outside the repository.
+Writes the whole-engine scorecard, the household-check scorecard, or both. A household
+folder outside the repository keeps its scorecard in that folder. The market series folder
+must sit outside the repository.
 
 ### `src/household_planner/trace.py`
 

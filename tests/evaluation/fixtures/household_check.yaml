@@ -1,0 +1,47 @@
+# Synthetic comparison figures for configs/example_household.yaml.
+# These amounts follow that example. They are not a real household.
+
+data_version: synthetic-example-2026
+
+statements:
+  cash_gbp: 10400.0
+  isa_gbp: 0.0
+  pensions_gbp:
+    primary: 19700.0
+    partner: 19700.0
+  other_savings_gbp: 0.0
+  home_value_gbp: 272566.0
+  mortgage_balance_gbp: 175655.0
+
+payslips:
+  - member: partner
+    monthly_net_gbp: 2674.32
+    annual_tax_gbp: 5422.73
+    annual_ni_gbp: 2169.09
+    annual_pension_gbp: 1227.33
+
+# Living costs, bills, discretionary spending, named items, and the mortgage, for 12 months.
+spending_12m_gbp: 40258.86
+
+# Balance after 12 months at 4.04% and £931.06, from £175,655.
+mortgage_balance_after_12m_gbp: 171502.41
+
+holdings:
+  isa:
+    - {index: equity_developed, weight: 1.0, annual_fee: 0.0, hedged: false}
+  pensions:
+    primary:
+      - {index: equity_developed, weight: 0.7, annual_fee: 0.0, hedged: false}
+      - {index: bond_returns, weight: 0.3, annual_fee: 0.0, hedged: false}
+    partner:
+      - {index: equity_developed, weight: 0.7, annual_fee: 0.0, hedged: false}
+      - {index: bond_returns, weight: 0.3, annual_fee: 0.0, hedged: false}
+
+home:
+  valuation_gbp: 272566.0
+  local_index_gbp: 272566.0
+
+childcare:
+  early_benchmark_monthly_gbp: 644.89
+  late_benchmark_monthly_gbp: 575.12
+  local_quote: false
