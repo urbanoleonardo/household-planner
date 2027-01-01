@@ -289,18 +289,39 @@ def test_fitted_ltv_premium_applies_to_a_supplied_mortgage_rate(
     np.testing.assert_array_equal(result.market_paths["mortgage_rate"].values, 0.06)
 
 
-@pytest.mark.parametrize("driver", ["mortgage_rate", "reference_mortgage_rate", None])
-def test_floored_fitted_mortgage_rate_replays(
-    monkeypatch: pytest.MonkeyPatch, driver: str | None
-) -> None:
-    """Check that replaying a mortgage rate below the floor keeps the original loan rate."""
-    fits = _fits(
+WEALTH = (*PER_PATH_WEALTH, "home_equity")
+
+
+def _assert_replays(replay: SimulationResult, original: SimulationResult) -> None:
+    """Check that per-path wealth agrees within a penny and everything else agrees exactly."""
+    assert replace(replay, per_path=None) == replace(original, per_path=None, market_paths=None)
+    a, b = replay.per_path, original.per_path
+    assert (a.seed, a.months) == (b.seed, b.months)
+    np.testing.assert_array_equal(a.low_cash, b.low_cash)
+    for name in WEALTH:
+        # Rebuilding the log exchange rate from a supplied level can round differently by CPU.
+        np.testing.assert_allclose(
+            getattr(a, name), getattr(b, name), rtol=0.0, atol=0.01, err_msg=name, strict=True
+        )
+
+
+def _floored_fits() -> dict[str, SavedFit]:
+    """Return fits whose reference mortgage rate is below the floor."""
+    return _fits(
         **{
             BANK_RATE: _yearly(BANK_RATE, 0.005, 0.0),
             MORTGAGE_SPREAD: _yearly(MORTGAGE_SPREAD, -0.02, 0.005),
             LTV_PREMIUM: _yearly(LTV_PREMIUM, 0.02, 0.0, profile=np.ones((1, 5))),
         }
     )
+
+
+@pytest.mark.parametrize("driver", ["mortgage_rate", "reference_mortgage_rate", None])
+def test_floored_fitted_mortgage_rate_replays(
+    monkeypatch: pytest.MonkeyPatch, driver: str | None
+) -> None:
+    """Check that replaying a mortgage rate below the floor keeps the original loan rate."""
+    fits = _floored_fits()
     seen = _watch(monkeypatch)
     original = _run(fits=fits, market_paths="paths")
     paths = original.market_paths
@@ -312,7 +333,30 @@ def test_floored_fitted_mortgage_rate_replays(
     supplied = paths if driver is None else {driver: paths[driver]}
     replay = _run(fits=fits, supplied_paths=supplied)
     np.testing.assert_array_equal(seen[24]["rate"], np.maximum(reference[24] + 0.02, 0.0))
-    assert replay == replace(original, market_paths=None)
+    _assert_replays(replay, original)
+
+
+def test_replay_check_catches_a_mismatch() -> None:
+    """Check that the replay comparison fails on a small error in one future's wealth."""
+    fits = _floored_fits()
+    original = _run(fits=fits, market_paths="paths")
+    replay = replace(original, market_paths=None)
+    _assert_replays(replay, original)
+
+    for name in WEALTH:
+        values = getattr(replay.per_path, name).copy()
+        values[3] += 0.02
+        changed = replace(replay, per_path=replace(replay.per_path, **{name: values}))
+        with pytest.raises(AssertionError, match=name):
+            _assert_replays(changed, original)
+
+    paths = original.market_paths
+    rate = paths["usd_to_gbp"].values.copy()
+    rate[:, 3] *= 1.001
+    wrong = _run(fits=fits, supplied_paths={**paths, "usd_to_gbp": rate})
+    # Keep the other results equal so that only the per-path comparison can fail.
+    with pytest.raises(AssertionError, match="Not equal to tolerance"):
+        _assert_replays(replace(replay, per_path=wrong.per_path), original)
 
 
 def test_other_drivers_are_still_simulated() -> None:
