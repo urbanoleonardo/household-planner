@@ -302,7 +302,9 @@ def test_form_hides_empty_units_and_nests_surprises(config: ConfigSet) -> None:
     _form(config.household.household, check)
 
 
-def test_home_value_growth_is_a_percentage(config: ConfigSet) -> None:
+def test_home_value_growth_is_a_percentage(
+    config: ConfigSet, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Check that growth shows as a percentage and is stored as a factor."""
 
     def check(user: User, form: Form) -> None:
@@ -314,6 +316,7 @@ def test_home_value_growth_is_a_percentage(config: ConfigSet) -> None:
         widget.set_value("-1")
         assert form.value.home_value_growth_mean == 0.99
 
+    monkeypatch.setattr("app.inputs.fields.UNUSED_MARKET_FIELDS", frozenset())
     _form(config.market, check)
 
 
