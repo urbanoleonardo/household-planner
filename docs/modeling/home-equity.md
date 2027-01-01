@@ -21,7 +21,8 @@ savings. Equity is not spent to cover a month.
 - Equity can be negative when the mortgage is larger than the home's value. It is not floored
   at zero.
 - A rent start owns no home. It adds zero home equity. Total wealth on a rent start is still
-  accessible savings plus pensions.
+  accessible savings plus pensions. **Superseded:** in part: a rent start that buys a New home counts
+  that home's equity. See [New home purchase](new-home.md).
 - Results stay in the money basis the app already uses. Total wealth, accessible savings,
   pensions, and home equity are in today's money: the nominal amount divided by that month's
   cumulative CPI. Home value, the mortgage balance, and the mortgage payment stay in future
@@ -36,6 +37,9 @@ A later purchase or sale is not part of this rule. New home still reports a budg
 not buy a home, sell a home, or change selling costs. Rent, market models, and the savings-draw
 rule are unchanged. A mortgage payment smaller than the interest still leaves the balance
 unchanged. That shortfall is left for later work and is not added to the loan by this rule.
+
+**Superseded:** a New home now buys a home and sells the current one, as [New home purchase](new-home.md) describes. Unpaid interest
+is now added to the balance, as [Mortgage interest shortfall](mortgage-interest-shortfall.md) describes.
 
 ## Sources
 
@@ -154,16 +158,20 @@ Gaps against Offer A with income cap:
 
 Every other gap stays at its recorded value.
 
+**Superseded:** `tests/golden_baseline.json` now holds later figures, recorded after [New home purchase](new-home.md) was built.
+
 ## Limits
 
 - Equity is not cash. It is not drawn when cash cannot cover a month.
 - The New home budget still floors usable equity at zero. That budget check is separate from
-  reported wealth.
-- New home still reports a budget. It does not buy or sell a home.
+  reported wealth. **Superseded:** net sale proceeds in the budget can now be negative. See [New home purchase](new-home.md).
+- New home still reports a budget. It does not buy or sell a home. **Superseded:** a New home now buys
+  and sells. See [New home purchase](new-home.md).
 - Wealth by person splits home equity equally among the adults. It does not give children a
   share.
 - A remaining mortgage at term end stays in place, as [Mortgage payoff](mortgage-payoff.md)
-  describes. A payment smaller than the interest is unchanged.
+  describes. A payment smaller than the interest is unchanged. **Superseded:** for that payment: unpaid
+  interest is now added to the balance. See [Mortgage interest shortfall](mortgage-interest-shortfall.md).
 - Home value and the mortgage in the monthly Home group stay in future pounds. Home equity in
   the Wealth group is in today's money.
 - Earlier notes that described total wealth as accessible savings plus pensions recorded the

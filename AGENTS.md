@@ -24,7 +24,8 @@ Fitting economic models and simulating households are separate stages.
    fitting, such as the fat-tailed comparison for inflation.
 2. **Simulation.** `engine.py` runs a vectorized NumPy forward Monte Carlo with a deterministic
    seed. It defaults to 50,000 paths and seed `2026`, and takes the simulation period from the
-   scenario. It uses the fixed market assumptions in config unless saved fits are supplied.
+   scenario. Every run needs a complete set of saved fits, and a missing, incomplete, or
+   invalid set stops it. The app uses the UK historical fits in `fits/uk` by default.
    Discontinuous rules, such as tax cliffs and loan-to-value gates, belong in this stage.
 
 Each simulated month, the engine advances the market processes, lets life events act in the
@@ -43,6 +44,7 @@ The web app in `app/` runs locally with NiceGUI. It loads configs and runs the e
 | `src/household_planner/` | The simulator and the economic models |
 | `app/` | The local web app |
 | `configs/` | Synthetic example configs and an example fit |
+| `fits/uk/` | UK historical saved fits that the app uses by default |
 | `data/` | Openly licensed historical series with their provenance |
 | `docs/modeling/` | Modeling notes for the assumptions |
 | `tests/` | Simulator tests, with app tests in `tests/app/` and evaluation checks in `tests/evaluation/` |
@@ -56,10 +58,13 @@ fall into these groups:
   and savings pots, the ledger, and settlement.
 - **Life events:** the primitives in `events/`, with their registry, timing, timeline, and
   scenario resolution. Current jobs use the job primitive. New job, Child, New home, and
-  Spending change describe later changes.
+  Spending change describe later changes. A New home buys a home at a set price.
 - **Country rules and mortgages:** the `Jurisdiction` protocol and country rules in
   `jurisdictions/`, and mortgage and house-budget calculations.
-- **Results:** the typed result, month-by-month summaries, and per-path comparisons.
+- **Results:** the typed result, month-by-month summaries, per-path comparisons, and stress
+  cases. Total wealth is accessible savings plus pensions plus home equity.
+- **Evaluation:** the checks in `evaluation/`, run with
+  `uv run python -m household_planner.evaluation`.
 - **Economic models:** the saved-fit format and the models that fit and validate economic
   drivers.
 

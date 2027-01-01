@@ -14,25 +14,33 @@ release yet.
 ### What you can do
 
 - Run the local web app, on desktop or mobile, to edit the starting setup, add life events on
-  a timeline, and compare scenarios side by side and month by month.
+  a timeline, and compare scenarios side by side and month by month, including how often one
+  scenario ends ahead of another on the same futures.
+- See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
+  loss, and a Bank of England stress path.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the
   README uses the UK historical fits in `fits/uk`.
 - Model life events with reusable building blocks: a New job that replaces one person's
-  current job, a Child with childcare and income caps, a New home that checks the budget for a
-  planned move, and a Spending change that adds, changes, or stops a named spending item.
+  current job, a Child with childcare and income caps, a New home that buys a home at a set
+  price in each future that can afford it, and a Spending change that adds, changes, or stops a named spending item.
   Country, current jobs, the current home, spending items, and savings pots belong in the
   starting setup.
 - Keep a value fixed, or let pay, spending, childcare costs, and one-off costs grow at a fixed
-  rate or follow inflation, with optional personal variation. Amounts for a later New job or
-  Spending change are entered in today's money and carried forward with inflation.
+  rate or follow inflation, with optional personal variation. Amounts for a later New job,
+  New home, or Spending change are entered in today's money and carried forward with inflation.
 - Fit the economic models to historical data for inflation, house prices, interest rates, share
   and bond returns, the US dollar exchange rate, and the correlations between these drivers.
   Every quoted wealth range uses a complete saved-fit set. The ordinary app run uses the UK
-  historical fits stored in `fits/uk`.
-- With saved investment fits, value share awards with the stock market and the exchange rate,
+  historical fits stored in `fits/uk`. An external config folder with no `fits/` folder, or an
+  empty one, uses the same set. A complete set in that folder replaces it.
+- Value share awards with the stock market and the exchange rate,
   and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.
-- Save and reload sets of inputs, and export inputs as YAML and results as CSV.
+- Save and reload sets of inputs, and export inputs as YAML and results as CSV. Saved sets go
+  in `~/.household-planner/saved-sets`, or in the folder named by
+  `HOUSEHOLD_PLANNER_SAVED_SETS`.
+- Check the simulator against historical market data with
+  `uv run python -m household_planner.evaluation --sources DATA_FOLDER`.
 - Keep personal data in a folder outside the repository. The repository contains only synthetic
   examples. A household file without `simulation_months` runs for 60 months.
 
@@ -44,15 +52,18 @@ The [README](README.md) explains how to install the tool, run the app, and fit t
   leaves out the 12% band above £1.5m, and the pension annual allowance is applied month by
   month.
 - Total wealth is accessible savings plus pensions plus home equity. Home equity is the home's
-  value minus the mortgage still owed. It is not cash. A rent start adds zero home equity.
-  Child savings stay separate.
+  value minus the mortgage still owed. It is not cash. A rent start adds zero home equity
+  until a New home buys. Child savings stay separate.
 - When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
   The remortgage pot, pensions, and child savings are not drawn.
-- A household starts with either a mortgage or rent. A rent start pays the entered rent as
-  housing spending, with no mortgage, no home-value growth, and no home equity. The mortgage
-  payment stops when the loan is paid off. When the payment is smaller than that month's
-  interest, the unpaid interest is added to the balance. Next-home budgets combine a loan in
-  future pounds with a deposit in today's money.
+- A household starts with either a mortgage or rent. Until a New home buys, a rent start pays
+  the entered rent as housing spending, with no mortgage, no home-value growth, and no home
+  equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
+  than that month's interest, the unpaid interest is added to the balance.
+- A scenario holds at most one New home, and each future tries to buy once, in its start
+  month. The highest monthly mortgage payment is the only limit on borrowing. A New home
+  budget compares the loan, the deposit, and the costs on one price basis: the money of the
+  month in which the budget is checked.
 - The estate charge is off by default. A household file turns it on with
   `estate_charge.enabled`. Pension access and state pension ages are not used yet.
 - The results are not financial advice.

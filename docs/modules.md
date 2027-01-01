@@ -27,7 +27,7 @@ Income caps belong to the Child event.
 | Starting setup, including country, current jobs, the current home and mortgage, spending items, and savings pots | `config.py` loads it. `events/job.py` applies each current job. `events/housing.py` remortgages the current home. `spending.py` applies spending items and savings pots. |
 | New job | `events/job.py` |
 | Child and its income caps | `events/child.py` |
-| New home budget | `events/housing.py` |
+| New home purchase and budget | `events/housing.py` |
 | Spending change | `events/spending_change.py` |
 
 `configs/` holds only synthetic examples. Personal data is loaded from a folder outside the
@@ -248,8 +248,8 @@ pension, the mortgage, and the home value. `Ledger` records one month's flows, f
 
 Settles one month's ledger into the household's balances. Surplus fills surplus savings, then
 the emergency fund, then the ISA. When cash cannot cover the month, savings pots are spent
-first, then the ISA. Each account and pension then grows. With saved investment fits, each
-pension grows with its own mix.
+first, then the ISA. Each account and pension then grows. Each pension grows with its own
+mix.
 
 - **Inputs:** the household state, the month's ledger, emergency fund settings, and returns.
 - **Outputs:** updated balances and the cash stress flag.
@@ -272,7 +272,7 @@ different configs.
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
 | `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job |
 | `src/household_planner/events/child.py` | Parental leave, childcare, income caps, and child savings |
-| `src/household_planner/events/housing.py` | Current-home remortgaging and the New home budget |
+| `src/household_planner/events/housing.py` | Current-home remortgaging, the New home purchase, and its budget checks |
 | `src/household_planner/events/spending_change.py` | Adding, changing, or stopping a named spending item |
 
 ## Country rules and mortgages
@@ -292,7 +292,8 @@ different configs.
 ### `src/household_planner/tax_and_mortgage.py`
 
 Mortgage payment, the cash charged in a month, the loan a payment repays, LTV spreads, and
-house budget. Payments and loans handle a 0% rate. The cash charged in a month is capped at
+house budget. The budget takes the loan, savings, and fees in the same month's money.
+Payments and loans handle a 0% rate. The cash charged in a month is capped at
 the amount still owed, so a paid-off loan charges nothing. A payment smaller than that
 month's interest adds the unpaid interest to the balance.
 
@@ -309,8 +310,9 @@ The typed result of a run. `OUTPUT_BASIS` labels each summary output as nominal,
 or a percentage.
 
 - **Inputs:** summary values and optional detailed outputs from the engine.
-- **Outputs:** a `SimulationResult` with wealth percentiles, liquid and pension balances, ending home equity,
-  mortgage outcomes, cash stress, and house budgets. `members` holds each adult's pension,
+- **Outputs:** a `SimulationResult` with percentiles of total wealth (accessible savings,
+  pensions, and home equity), liquid and pension balances, ending home equity, mortgage
+  outcomes, cash stress, house budgets, and the share of futures that could not buy. `members` holds each adult's pension,
   savings share, and wealth. `savings` splits accessible savings into cash, the ISA, and other
   savings. When the run asks for them, `monthly` holds monthly metrics, including each member's
   pension and home equity, `per_path` holds each future's final results, and `market_paths`
@@ -334,7 +336,8 @@ Builds each future's final results and compares two runs future by future with
 share of home equity, and splits accessible savings into cash, the ISA, and other savings.
 
 - **Inputs:** the final household state, or two results run with `per_path=True`.
-- **Outputs:** `PerPathResults`, a `PairedDifference` for each wealth metric, each adult's
+- **Outputs:** `PerPathResults`, a `PairedDifference` for each wealth metric, including `ahead_pct`, the share
+  of futures in which the scenario ends ahead; each adult's
   reporting figures, or the savings breakdown.
 
 ### `src/household_planner/market_paths.py`
@@ -386,7 +389,9 @@ and published tax examples. See [Household checks](household-checks.md).
 
 ### `src/household_planner/evaluation/__main__.py`
 
-Writes the whole-engine scorecard, the household-check scorecard, or both. A household
+Writes the whole-engine scorecard, the household-check scorecard, or both. The command
+`python -m household_planner.evaluation --sources DATA_FOLDER` runs the whole-engine checks,
+and `--household-check FOLDER` runs the household checks. A household
 folder outside the repository keeps its scorecard in that folder. The market series folder
 must sit outside the repository.
 
@@ -495,12 +500,12 @@ and mobile. It holds no simulation logic.
 | `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs |
 | `app/state.py` | The state of one app session |
 | `app/adapter.py` | Loads config sets and runs their scenarios on the engine, keeping each future's final wealth so scenarios can be compared on the same futures, and a few futures of total wealth for the wealth-over-time chart |
-| `app/fits.py` | Reads saved fits, including the ordinary UK historical set |
+| `app/fits.py` | Reads saved fits, including the UK historical set in `fits/uk`, which the app also uses for an external config folder with no `fits/` folder or an empty one |
 | `app/run.py` | Run controls, progress, and cancellation |
 | `app/edits.py` | Tracking and resetting edits to config objects |
 | `app/outputs.py` | Labels, groups, and money bases for the engine's outputs |
 | `app/wealth_path.py` | Keeps a few simulated futures of total wealth for the wealth-over-time chart |
-| `app/storage.py` | Saved sets outside the repository, and YAML and CSV exports |
+| `app/storage.py` | Saved sets in `~/.household-planner/saved-sets` or the folder named by `HOUSEHOLD_PLANNER_SAVED_SETS`, and YAML and CSV exports |
 | `app/save_dialog.py` | The Save & export dialog |
 | `app/style.py` | The palette and styles |
 
@@ -520,7 +525,7 @@ and a New job use the same job form. Validation problems appear where they can b
 | `app/inputs/editor.py` | The editor of one life event |
 | `app/inputs/events.py` | Adding and removing life events |
 | `app/inputs/timeline.py` | The life-event timeline |
-| `app/inputs/amounts.py` | Today's-money tags for later New job and Spending change amounts |
+| `app/inputs/amounts.py` | Today's-money tags for later New job, New home, and Spending change amounts |
 | `app/inputs/fields.py` | Labels, units, groups, and visibility of input fields |
 | `app/inputs/form.py` | Form controls driven by the config dataclasses |
 | `app/inputs/growth.py` | Growth and personal variation controls |
@@ -534,7 +539,8 @@ and a New job use the same job form. Validation problems appear where they can b
 The results column. It compares scenarios side by side and against a reference scenario,
 shows how often one scenario ends ahead of another on the same futures, draws total wealth
 over time with the typical line, the 10th and 90th percentile lines, and a few simulated
-futures, and shows monthly metrics across the simulation period.
+futures, shows the four stress cases beside the wealth range, and shows monthly metrics
+across the simulation period.
 
 ### `app/models/`
 
@@ -542,7 +548,7 @@ The read-only Models area. It shows how each economic driver is modeled, with an
 for inflation, investments, and rates and housing, and a Links and checks tab. It never fits a
 model.
 
-- **Inputs:** the saved fits in the `fits/` folder of the config folder, the public series in
+- **Inputs:** the saved fits chosen for the run, the public series in
   `data/`, and the engine's fitted processes. `app/models/example/` holds synthetic example fits.
 - **Outputs:** driver pages and links from the inputs that follow each driver.
 
@@ -552,7 +558,7 @@ model.
 | --- | --- |
 | `configs/` | Synthetic example household, market assumptions, and an example of the saved-fit format |
 | `data/` | Openly licensed historical series with their provenance, listed in [Data sources](../data/README.md) |
-| `fits/uk/` | UK historical saved fits for the ordinary app run. Parameter draws only; raw investment series stay outside the repository |
+| `fits/uk/` | UK historical saved fits that the app uses by default. Parameter draws only; raw investment series stay outside the repository |
 | `docs/modeling/` | Modeling notes, indexed in the [modeling notes index](modeling/README.md) |
 | `docs/screenshots/` | Screenshots of the app used in the README |
-| `tests/` | Simulator tests, with app tests in `tests/app/` and data checks in `tests/evaluation/` |
+| `tests/` | Simulator tests, with app tests in `tests/app/` and evaluation checks in `tests/evaluation/` |
