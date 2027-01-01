@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from app.adapter import ScenarioResult
+from app.adapter import ScenarioResult, wealth_gap
 from app.outputs import Basis, Output
 
 if TYPE_CHECKING:
     from app.state import AppState
+    from household_planner.comparison import PairedDifference
 
 REFERENCE_KEY = "reference"
 """The display setting that holds the name of the reference scenario."""
@@ -41,11 +42,16 @@ AHEAD_HEADING = "How often one scenario ends ahead"
 """The heading of the paired share of futures."""
 
 AHEAD_NOTE = (
-    "Each scenario is run on the same simulated futures. "
-    "The share is rounded to the nearest percent. "
-    "It counts those futures. It is not a forecast to the last decimal."
+    "Each scenario is run on the same simulated futures, and the share is rounded to the "
+    "nearest percent."
 )
 """What the paired share means, without claiming extra precision."""
+
+GAP_NOTE = (
+    "Gaps in total wealth are in today's money: the typical gap is the median, and the range "
+    "runs from the 10th to the 90th percentile."
+)
+"""How to read the paired gap in total wealth."""
 
 UNPAIRED_NOTE = (
     "These results cannot be paired future by future, so there is no share of the same "
@@ -135,19 +141,30 @@ def can_pair(run: ScenarioResult, base: ScenarioResult) -> bool:
     )
 
 
+def paired_gap(run: ScenarioResult, base: ScenarioResult) -> PairedDifference | None:
+    """Return the engine's paired difference in total wealth.
+
+    Returns `None` when the two results cannot be paired, including a comparison of a
+    scenario with itself.
+    """
+    if run is base or run.name == base.name or not can_pair(run, base):
+        return None
+    return wealth_gap(run, base)
+
+
+def _wins(gap: PairedDifference) -> tuple[int, int]:
+    """Count the futures ahead exactly, since the engine rounds its share."""
+    return int(np.count_nonzero(gap.values > 0)), len(gap.values)
+
+
 def ahead_wins(run: ScenarioResult, base: ScenarioResult) -> tuple[int, int] | None:
     """Return how many paired futures `run` ends ahead on, and how many futures there are.
 
     The count uses each future's unrounded total wealth. Returns `None` when the two results
     cannot be paired, including a comparison of a scenario with itself.
     """
-    if run is base or run.name == base.name or not can_pair(run, base):
-        return None
-    ours, theirs = run.result.per_path, base.result.per_path
-    if ours is None or theirs is None:
-        return None
-    wins = int(np.count_nonzero(ours.total_wealth > theirs.total_wealth))
-    return wins, len(ours.total_wealth)
+    gap = paired_gap(run, base)
+    return None if gap is None else _wins(gap)
 
 
 def format_ahead_share(wins: int, n_paths: int) -> str:
@@ -169,13 +186,30 @@ def format_ahead_share(wins: int, n_paths: int) -> str:
     return f"about {shown}% of them"
 
 
-def ahead_sentence(run: ScenarioResult, base: ScenarioResult) -> str:
+def ahead_sentence(
+    run: ScenarioResult, base: ScenarioResult, gap: PairedDifference | None = None
+) -> str:
     """Say how often `run` ends ahead of the reference on the same futures."""
-    counted = ahead_wins(run, base)
-    if counted is None:
+    gap = paired_gap(run, base) if gap is None else gap
+    if gap is None:
         return UNPAIRED_NOTE
-    wins, n_paths = counted
+    wins, n_paths = _wins(gap)
     return (
         f"On the same {n_paths:,} futures, {run.name} ends with more total wealth than "
         f"{base.name} in {format_ahead_share(wins, n_paths)}."
+    )
+
+
+def format_gap(value: int) -> str:
+    """Format a paired gap as signed whole pounds."""
+    if value == 0:
+        return "£0"
+    return f"{'+' if value > 0 else '−'}£{abs(value):,}"
+
+
+def gap_sentence(gap: PairedDifference) -> str:
+    """Say the typical paired gap and its 10th to 90th percentile range."""
+    return (
+        f"Typical gap {format_gap(gap.p50)}, "
+        f"with 8 in 10 gaps between {format_gap(gap.p10)} and {format_gap(gap.p90)}."
     )

@@ -93,6 +93,18 @@ def clear(shell: Shell) -> None:
     _entries(shell).invalid.clear()
 
 
+def set_length(shell: Shell, months: int) -> None:
+    """Set the length of the simulation period and redraw the inputs."""
+    state = shell.state
+    config = state.config
+    assert config is not None
+    _entries(shell).invalid.pop(END, None)
+    state.config = replace(config, household=replace(config.household, simulation_months=months))
+    state.error = None
+    shell.refresh_inputs()
+    shell.refresh_banner()
+
+
 def field_of(shell: Shell, key: str) -> ui.element | None:
     """Return the drawn field of a period entry."""
     element = _entries(shell).fields.get(key)
