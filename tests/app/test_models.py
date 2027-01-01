@@ -305,8 +305,11 @@ def test_users_of_inflation(config: ConfigSet) -> None:
     ]
 
 
-def test_no_saved_fits_shows_fixed_values(config: ConfigSet, folder: Path) -> None:
+def test_no_saved_fits_shows_fixed_values(
+    config: ConfigSet, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Check the empty state and the Overview cards."""
+    monkeypatch.setattr("app.state.load_run_fits", load_fits)  # Reach the empty state.
 
     async def check(user: User, shell: Shell) -> None:
         user.find(marker="area:models").click()
