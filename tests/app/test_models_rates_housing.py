@@ -218,7 +218,7 @@ def test_example_fits_and_replaced_source(config: ConfigSet) -> None:
 def test_used_by(config: ConfigSet) -> None:
     """Check which inputs follow each driver."""
     labels = {name: [user.label for user in links.users_of(config, name)] for name in IDS}
-    assert labels["housing"] == ["Home value (Purchase price)"]
+    assert labels["housing"] == ["Home value today"]
     assert labels["mortgage"] and all(
         x.endswith("Remortgage rate (Refinance every)") for x in labels["mortgage"]
     )

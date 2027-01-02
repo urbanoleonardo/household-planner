@@ -11,6 +11,7 @@ from nicegui import ui
 
 from app import results
 from app.edits import Path, replace_at, value_at
+from app.fits import engine_fits
 from app.inputs.fields import (
     FIELDS,
     FLAT_WITH_GROWTH,
@@ -37,6 +38,8 @@ from household_planner.config import (
 from household_planner.events.child import ChildConfig
 from household_planner.events.job import JobConfig
 from household_planner.events.spending_change import SpendingChangeConfig
+from household_planner.fits import SavedFit
+from household_planner.growth import typical_carry_forward_factor
 
 if TYPE_CHECKING:
     from app.inputs.household import EditableForm
@@ -86,11 +89,14 @@ _SPEND_VARIATION = "Each month's amount moves above and below its level without 
 _SWITCH_ON = 1.0
 
 
-def _cpi(market: MarketPriors, months: int) -> float:
-    """Return the average CPI assumption over the simulation period."""
-    years = max(1, -(-months // MONTHS_PER_YEAR))
-    path = market.cpi_path
-    return sum(path[min(year, len(path) - 1)] for year in range(years)) / years
+def _cpi(market: MarketPriors, months: int, fits: Mapping[str, SavedFit]) -> float | None:
+    """Return the typical yearly CPI of the saved fit over the period, if there is a fit."""
+    fit = fits.get("cpi")
+    if fit is None:
+        return None
+    months = max(1, months)
+    factor = typical_carry_forward_factor(market, months, fit)
+    return factor ** (MONTHS_PER_YEAR / months) - 1.0
 
 
 @dataclass(frozen=True)
@@ -99,7 +105,7 @@ class Driver:
 
     name: str
     label: str
-    typical: Callable[[MarketPriors, int], float]
+    typical: Callable[[MarketPriors, int, Mapping[str, SavedFit]], float | None]
 
 
 DRIVERS: Mapping[str, Driver] = {"cpi": Driver("CPI", "CPI inflation", _cpi)}
@@ -221,18 +227,21 @@ def driver_name(driver: str) -> str:
     return known.name if known else driver.upper()
 
 
-def estimate(setting: GrowthSetting, market: MarketPriors, months: int) -> str:
+def estimate(
+    setting: GrowthSetting, market: MarketPriors, months: int, fits: Mapping[str, SavedFit]
+) -> str:
     """Describe the yearly growth a linked setting is likely to give."""
     if limit_problem(field_def(setting, "rate"), setting.rate) is not None:
         return "Fix the margin to see the estimated growth."
     driver = DRIVERS.get(setting.driver)
     if driver is None:
         return f"No estimate is available for {driver_name(setting.driver)} yet."
-    typical = driver.typical(market, months)
+    typical = driver.typical(market, months, fits)
+    if typical is None:
+        return f"It varies with each simulated future's {driver.name}."
     return (
-        f"About {_percent(typical + setting.rate)} per year, from an average {driver.name} "
-        f"assumption of {_percent(typical)}. It varies with each simulated future's "
-        f"{driver.name}."
+        f"About {_percent(typical + setting.rate)} per year, from typical fitted {driver.name} "
+        f"of {_percent(typical)}. It varies with each simulated future's {driver.name}."
     )
 
 
@@ -332,7 +341,10 @@ class _Panel:
             driver.problem.set_text("Choose what this follows.")
             driver.element.classes("hp-invalid")
         if linked:
-            self.estimate.set_text(estimate(setting, state.config.market, state.period.months))
+            fits = engine_fits(state.fits.used)
+            self.estimate.set_text(
+                estimate(setting, state.config.market, state.period.months, fits)
+            )
         self.link.set_visibility(linked and setting.driver in DRIVER_PAGES)
         if setting.variation_std != 0:
             self.varying = True
@@ -366,7 +378,9 @@ class _Panel:
         state = self.form.shell.state
         if driver is None or state.config is None:
             return 0.0
-        return round(driver.typical(state.config.market, state.period.months) + setting.rate, 4)
+        fits = engine_fits(state.fits.used)
+        typical = driver.typical(state.config.market, state.period.months, fits)
+        return 0.0 if typical is None else round(typical + setting.rate, 4)
 
     def toggle_variation(self, on: bool) -> None:
         """Turn personal variation on or off."""
