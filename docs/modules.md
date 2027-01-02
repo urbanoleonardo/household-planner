@@ -20,7 +20,8 @@ produces. Add a module here when you add it to `src/household_planner/`.
 
 A scenario starts from that setup and adds configured life events. Each event has a type, a
 timing, and its own config. New job, Child, New home, and Spending change describe changes.
-Income caps belong to the Child event.
+Income caps belong to the Child event. Childcare support depends on each adult's adjusted net
+income and on the income limit in the country rules.
 
 | Part | Owner |
 | --- | --- |
@@ -274,7 +275,7 @@ different configs.
 | `src/household_planner/events/timeline.py` | Scenario validation and the monthly `Timeline` |
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
 | `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job, each member's yearly tax totals, and the adjusted net income published for later events |
-| `src/household_planner/events/child.py` | Parental leave, childcare, income caps, and child savings |
+| `src/household_planner/events/child.py` | Parental leave, childcare and its income-tested support, income caps, and child savings |
 | `src/household_planner/events/housing.py` | Current-home remortgaging, the New home purchase, and its budget checks, with funds net of the unpaid balance |
 | `src/household_planner/events/spending_change.py` | Adding, changing, or stopping a named spending item |
 
@@ -290,7 +291,7 @@ different configs.
 | --- | --- |
 | `src/household_planner/jurisdictions/__init__.py` | `load_jurisdiction`, which creates the rules registered under a key such as `uk` |
 | `src/household_planner/jurisdictions/base.py` | The `Jurisdiction` protocol |
-| `src/household_planner/jurisdictions/uk.py` | UK income tax, National Insurance, stamp duty, and pension rules |
+| `src/household_planner/jurisdictions/uk.py` | UK income tax, National Insurance, stamp duty, pension rules, and the childcare income limit |
 
 ### `src/household_planner/tax_and_mortgage.py`
 

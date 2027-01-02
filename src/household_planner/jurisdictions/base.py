@@ -25,6 +25,11 @@ class Jurisdiction(Protocol):
     @property
     def annual_pension_allowance(self) -> float: ...
 
+    @property
+    def childcare_income_limit(self) -> float:
+        """Highest annual adjusted net income per adult that keeps childcare support."""
+        ...
+
     def net_pay(
         self,
         gross: np.ndarray,

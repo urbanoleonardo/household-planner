@@ -16,6 +16,7 @@ class UKJurisdiction:
     pension_access_age: int = 57
     state_pension_age: int = 68
     annual_pension_allowance: float = 60_000.0
+    childcare_income_limit: float = 100_000.0
 
     def net_pay(
         self,

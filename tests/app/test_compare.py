@@ -258,7 +258,7 @@ def test_tiny_shares_are_not_none_or_every(runs: tuple[ScenarioResult, ...]) -> 
 
 def test_synthetic_runs_can_be_paired(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
     """Check that the synthetic example scenarios share futures and quote a share."""
-    base, other = runs[0], runs[1]
+    base, other = runs[0], runs[2]
     assert compare.can_pair(other, base)
     counted = compare.ahead_wins(other, base)
     assert counted is not None

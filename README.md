@@ -237,7 +237,8 @@ scenario's life events, and settles the household's balances.
 
 `config.py` loads the starting setup. `events/job.py` applies a current job and a New job,
 including an optional sign-on bonus, marginal tax on bonuses and share awards, and the yearly
-pension allowance. `events/child.py` applies a Child and its income caps.
+pension allowance. `events/child.py` applies a Child, its income caps, and childcare support based on each
+adult's income.
 `events/housing.py` remortgages the current home, buys a New home, and reports its budget.
 `events/spending_change.py` adds, changes, or stops a named spending item. `spending.py` applies
 the named spending items and savings pots. The web app in `app/` runs this engine locally.

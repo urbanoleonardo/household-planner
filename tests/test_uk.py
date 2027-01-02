@@ -20,6 +20,7 @@ def test_uk_defaults(uk: Jurisdiction) -> None:
     assert uk.pension_access_age == 57
     assert uk.state_pension_age == 68
     assert uk.annual_pension_allowance == 60_000.0
+    assert uk.childcare_income_limit == 100_000.0
 
 
 def test_net_pay_without_pension(uk: Jurisdiction) -> None:

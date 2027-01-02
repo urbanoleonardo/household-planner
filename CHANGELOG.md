@@ -55,6 +55,8 @@ release yet.
 - Tax bonuses and share awards at the marginal Income Tax and National Insurance rates. An
   income cap moves only income above the cap into the pension, and the pension allowance
   applies per simulation year. The retired `spillover_tax_rate` market key is ignored.
+- Pay childcare support while every adult holds a job and has adjusted net income at or
+  below the country's limit, £100,000 in the UK, with or without an income cap.
 - Value share awards with the stock market and the exchange rate,
   and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.
