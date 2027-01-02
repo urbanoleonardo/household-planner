@@ -1,7 +1,8 @@
 """Tests for the app shell and the baseline run."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import threading
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -10,15 +11,18 @@ import pytest
 
 pytest.importorskip("nicegui")
 
+from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app import layout, main
-from app.adapter import load_inputs, run_scenarios
+from app.adapter import ScenarioResult, StressOutcome, load_inputs, run_scenarios
+from app.inputs import scenarios
 from app.layout import Shell
 from app.outputs import Basis, Group, Output, group_heading
 from app.results.table import EMPTY, format_value, row_label
 from app.state import AppState
+from app.storage import Store
 from app.style import CB_SOFT
 from household_planner.config import ConfigError, ConfigSet
 
@@ -155,3 +159,221 @@ def test_row_label_handles_differing_check_months() -> None:
 
     assert row_label([empty, budget], 1) == "Next-home budget at month 72"
     assert row_label([budget, other], 1) == "Next-home budget (check 1)"
+
+
+def _revisit(state: AppState, check: Callable[[User, list[Shell]], Awaitable[None]]) -> None:
+    """Open the shell in a simulated browser that can reload it."""
+    shells: list[Shell] = []
+
+    async def visit() -> None:
+        async with user_simulation(lambda: shells.append(Shell(state))) as user:
+            await user.open("/")
+            await check(user, shells)
+
+    asyncio.run(visit())
+
+
+async def _until(done: Callable[[], bool]) -> None:
+    """Wait until a condition holds."""
+    for _ in range(500):
+        if done():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("The condition did not hold in time.")
+
+
+def _unsaved(shell: Shell) -> bool:
+    """Return whether leaving the page warns about unsaved edits."""
+    return shell.root.props["data-unsaved"] == "true"
+
+
+@pytest.fixture
+def no_stress(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the stress cases after a run."""
+    monkeypatch.setattr(
+        "app.run.run_one_stress",
+        lambda _config, name, case, **_kwargs: StressOutcome(case, name, 1),
+    )
+
+
+@pytest.mark.usefixtures("no_stress")
+def test_reload_keeps_edits_and_results(config: ConfigSet) -> None:
+    """Check that a duplicated scenario, its results, and run settings survive a reload."""
+    state = _state(config)
+    first, second = state.scenario_names[:2]
+    copy = f"{first} copy"
+
+    async def check(user: User, shells: list[Shell]) -> None:
+        assert "beforeunload" in user.client.head_html
+        assert not _unsaved(shells[-1])
+        user.find(marker="duplicate-scenario").click()
+        assert _unsaved(shells[-1])
+        with user:
+            shells[-1].runner.include(second, False)
+        user.find("Run simulation").click()
+        await _until(lambda: bool(state.results) and not state.running)
+        results = state.results
+
+        await user.open("/")
+        shell = shells[-1]
+        assert len(shells) == 2
+        await user.should_see(marker=copy)
+        await user.should_see("Side by side")
+        assert state.selected == copy and state.results is results
+        assert copy in [run.name for run in results]
+        assert shell.runner.excluded == {second} and shell.runner.ran_paths == 10
+        assert shell.root.props["data-pane"] == "results"
+        assert _unsaved(shell)
+
+        user.find(marker="reset-all").click()
+        assert not _unsaved(shell)
+
+    _revisit(state, check)
+
+
+def test_reload_keeps_discard_prompt_and_baseline(config: ConfigSet) -> None:
+    """Check that saving and loading behave the same after a reload."""
+    state = _state(config)
+    Store().save("Other plan", config, {})
+
+    async def check(user: User, shells: list[Shell]) -> None:
+        user.find(marker="duplicate-scenario").click()
+        await user.open("/")
+        user.find("Save & export").click()
+        user.find(marker="load-0").click()
+        await user.should_see("Your unsaved changes will be lost.")
+        user.find("Cancel").click()
+
+        user.find(marker="save-set").click()
+        assert state.set_name == "My plan" and not _unsaved(shells[-1])
+
+        await user.open("/")
+        shell = shells[-1]
+        assert not _unsaved(shell)
+        assert shell.saver.baseline == config and shell.saver.baseline_name == "Baseline example"
+        user.find("Save & export").click()
+        index = [entry.name for entry in Store().sets()].index("My plan")
+        user.find(marker=f"delete-{index}").click()
+        user.find(marker="confirm").click()
+        assert _unsaved(shell)
+
+        await user.open("/")
+        assert _unsaved(shells[-1])
+        user.find("Save & export").click()
+        user.find(marker="load-baseline").click()
+        await user.should_see("Your unsaved changes will be lost.")
+        user.find(marker="confirm").click()
+        assert state.config == config and not _unsaved(shells[-1])
+
+    _revisit(state, check)
+
+
+def test_reload_keeps_renamed_scenario_origin(config: ConfigSet) -> None:
+    """Check that Reset all edits undoes a rename made before a reload."""
+    state = _state(config)
+    first = state.scenario_names[0]
+
+    async def check(user: User, shells: list[Shell]) -> None:
+        with user:
+            scenarios.rename(shells[-1], first, "Renamed")
+        await user.open("/")
+        user.find(marker="reset-all").click()
+        assert state.selected == first and state.config == config
+
+    _revisit(state, check)
+
+
+@pytest.mark.usefixtures("no_stress")
+@pytest.mark.parametrize("cancel", [False, True])
+def test_reload_during_a_run(
+    config: ConfigSet, monkeypatch: pytest.MonkeyPatch, cancel: bool
+) -> None:
+    """Check that a run goes on, and can be cancelled, after a reload."""
+    state = _state(config)
+    gate = threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> Iterator[ScenarioResult]:
+        assert gate.wait(10)
+        yield from run_scenarios(*args, **kwargs)
+
+    monkeypatch.setattr(layout, "run_scenarios", slow)
+
+    async def check(user: User, shells: list[Shell]) -> None:
+        user.find("Run simulation").click()
+        await _until(lambda: state.running)
+        await user.open("/")
+        await user.open("/")
+        shell = shells[-1]
+        await user.should_see("Overall progress")
+        shells[0].root.client.delete()
+        if cancel:
+            user.find("Cancel").click()
+        gate.set()
+        await _until(lambda: not state.running)
+        assert state.error is None
+        await user.should_not_see("Overall progress")
+        if cancel:
+            assert not state.results
+        else:
+            await user.should_see("Side by side")
+            assert shell.runner.ran_paths == 10
+
+    _revisit(state, check)
+
+
+def test_main_shares_one_state_across_pages(
+    config: ConfigSet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that every page the server opens shows the same state."""
+    pages: list[Callable[[], None]] = []
+    shown: list[AppState] = []
+    monkeypatch.setattr(main.ui, "run", lambda page, **_: pages.append(page))
+    monkeypatch.setattr(main, "load_state", lambda _: _state(config))
+    monkeypatch.setattr(main, "Shell", shown.append)
+
+    main.main(["--no-browser"])
+    pages[0]()
+    pages[0]()
+
+    assert shown[0] is shown[1]
+
+
+@pytest.mark.usefixtures("no_stress")
+@pytest.mark.parametrize("starter", [0, 1])
+def test_second_live_page_replaces_the_first(
+    config: ConfigSet, monkeypatch: pytest.MonkeyPatch, starter: int
+) -> None:
+    """Check that an older open page steps aside and a run shows on the newer one."""
+    state = _state(config)
+    gate = threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> Iterator[ScenarioResult]:
+        assert gate.wait(10)
+        yield from run_scenarios(*args, **kwargs)
+
+    monkeypatch.setattr(layout, "run_scenarios", slow)
+
+    async def check(user: User, shells: list[Shell]) -> None:
+        user.find(marker="duplicate-scenario").click()
+        await user.open("/")
+        older, newer = shells
+        assert not older.root.is_deleted and not _unsaved(older)
+        labels = [e.text for e in older.root.descendants() if isinstance(e, ui.label)]
+        assert "Household Planner is open in another tab" in labels and "Use here" in labels
+        assert older.inputs.is_deleted
+
+        task = asyncio.ensure_future(shells[starter].start_run())
+        await _until(lambda: state.running)
+        total = len(state.scenario_names)
+        await user.should_see(f"(1 of {total})")
+        with user:
+            older.refresh()
+        await user.should_see(f"(1 of {total})")
+        gate.set()
+        await task
+        assert state.error is None and len(state.results) == total
+        await user.should_see("Side by side")
+        await user.should_not_see("Overall progress")
+        assert newer.runner.ran_paths == 10
+
+    _revisit(state, check)

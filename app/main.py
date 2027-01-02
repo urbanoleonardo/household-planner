@@ -4,6 +4,9 @@ Usage: `./scripts/run-app.sh [CONFIG_FOLDER]`
 
 A checkout with no folder uses the UK historical fits in `fits/uk`. An external config folder
 with its own complete `fits` set runs with those fits.
+
+The server keeps one workspace in memory, so reloading the page keeps edits and results.
+Restarting the app starts again from the config folder.
 """
 
 from __future__ import annotations
@@ -43,8 +46,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser")
     args = parser.parse_args(argv)
 
+    state = load_state(args.folder)
+
     def page() -> None:
-        Shell(load_state(args.folder))
+        Shell(state)
 
     ui.run(
         page,

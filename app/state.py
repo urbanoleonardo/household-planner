@@ -1,4 +1,4 @@
-"""The state of one app session."""
+"""The state of one app session, which outlives the pages that show it."""
 
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ class AppState:
             are used.
         fits: The saved fits for the next run.
         stress: Named stress cases from the last run, beside the Monte Carlo range.
+        page: The newest page that shows this state, which the next page takes over from.
     """
 
     config: ConfigSet | None
@@ -63,6 +64,7 @@ class AppState:
     config_folder: Path | None = None
     fits: FitSet = field(default_factory=FitSet, init=False)
     stress: tuple[StressOutcome, ...] = ()
+    page: Any = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.baseline is None:

@@ -3,23 +3,66 @@
 from __future__ import annotations
 
 from functools import partial
+from typing import Any
 
 from nicegui import ui
 
 from app import inputs, results
 from app.adapter import run_scenarios
+from app.inputs import editor, events, job, mixes, period, scenarios
 from app.models import ModelsArea
 from app.models.links import add_links, register_pages
 from app.models.style import CSS as MODELS_CSS
+from app.results import inspect
 from app.results.charts import CSS as CHARTS_CSS
 from app.run import RunControls
 from app.save_dialog import SaveDialog
 from app.state import AppState
 from app.style import ACCENT, CSS, box, button, text
 
+_KEPT: tuple[Any, ...] = (
+    inputs._TABS,
+    editor.ORIGINS,
+    editor._OPEN,
+    events._CREATED,
+    events._BASELINES,
+    job._OPEN,
+    mixes._PAYDOWN,
+    mixes._REMORTGAGE,
+    scenarios._PENDING,
+    scenarios._BASELINES,
+    inspect._OPEN,
+)
+"""What inputs and results remember per page, handed to the next page of the same state."""
+
+_WARN_BEFORE_LEAVING = """
+<script>
+window.addEventListener("beforeunload", (event) => {
+  // NiceGUI reloads the page by itself to reconnect, and the server keeps the edits.
+  const lost = document.getElementById("popup")?.getAttribute("aria-hidden") === "false";
+  if (lost || (window.socket && !window.socket.connected)) return;
+  if (document.querySelector('.hp[data-unsaved="true"]')) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+</script>
+"""
+
+
+class _SaveDialog(SaveDialog):
+    """A Save & export dialog that updates the leave warning after a deletion."""
+
+    def _delete(self, name: str) -> None:
+        super()._delete(name)
+        self.shell.mark_unsaved()
+
 
 class Shell:
     """The page for one app session.
+
+    A new page for the same state takes over from the page before it, including a run in
+    progress. The older page then only offers to take the workspace back.
 
     In the top bar, `SaveDialog` fills `save_export` and `RunControls` fills `run_controls`.
     The two planner columns draw the sections in `inputs.SECTIONS` and `results.SECTIONS`.
@@ -30,8 +73,14 @@ class Shell:
         register_pages()
         ui.colors(primary=ACCENT)
         ui.add_css(CSS + CHARTS_CSS + MODELS_CSS)
+        ui.add_head_html(_WARN_BEFORE_LEAVING)
         self._run_buttons: list[ui.element] = []
-        self.runner = RunControls(self)
+        previous: Shell | None = state.page
+        if previous is None:
+            self.runner = RunControls(self)
+        else:
+            self.runner = previous.runner
+            self._take_over(previous)
         self.root = box("hp")
         with self.root:
             with box("hp-top", "header"):
@@ -47,7 +96,12 @@ class Shell:
                             for area, label in (("inputs", "Planner"), ("models", "Models"))
                         }
                     self.save_export = box("hp-slot")
-                    self.saver = SaveDialog(self)
+                    self.saver = _SaveDialog(self)
+                    if previous is not None:
+                        self.saver.baseline = previous.saver.baseline
+                        self.saver.baseline_name = previous.saver.baseline_name
+                        self.saver._baseline_settings = previous.saver._baseline_settings
+                        self.saver._deleted = previous.saver._deleted
                     self.run_controls = box("hp-slot")
                     self.runner.render_controls()
                     self._run_buttons.append(self.run_button("hp-desktop"))
@@ -66,8 +120,42 @@ class Shell:
                     )
                 }
                 self._run_buttons.append(self.run_button(label="Run"))
-        self.show("inputs")
+        state.page = self
+        if previous is not None:
+            previous._retire()
+        self.show("inputs" if previous is None else previous.root.props["data-pane"])
         self.refresh()
+
+    def _take_over(self, previous: Shell) -> None:
+        """Take the run controls and remembered edits from the page before this one."""
+        self.runner.move_to(self)
+        for kept in _KEPT:
+            if previous in kept:
+                kept[self] = kept[previous]
+        period._entries(self).invalid = period._entries(previous).invalid
+
+    def _retire(self) -> None:
+        """Replace this page's content once a newer page has taken over."""
+        if self.root.is_deleted:
+            return
+        self.root.props["data-unsaved"] = "false"
+        self.root.clear()
+        with self.root, box("hp-card hp-empty").style("margin: 24px 16px"):
+            text("Household Planner is open in another tab", tag="h2")
+            text("Your edits and results are kept. Use it in one tab at a time.", "hp-muted")
+            button(
+                "Use here",
+                lambda: self.root.client.run_javascript("location.reload()"),
+                "hp-primary",
+            )
+
+    def _newer(self) -> Shell | None:
+        """Return the newer page that took over from this one, if any."""
+        return None if self.state.page is self else self.state.page
+
+    def mark_unsaved(self) -> None:
+        """Record on the page whether leaving it should warn about unsaved edits."""
+        self.root.props["data-unsaved"] = "true" if self.saver.unsaved else "false"
 
     def run_button(self, classes: str = "", label: str = "Run simulation") -> ui.element:
         """Create a button that starts a run."""
@@ -108,6 +196,10 @@ class Shell:
 
     def refresh_banner(self) -> None:
         """Redraw the status banner and update the Run buttons."""
+        if (newer := self._newer()) is not None:
+            newer.refresh_banner()
+            return
+        self.mark_unsaved()
         for element in self._run_buttons:
             self.runner.enable(element)
         self.runner.render_banner()
@@ -117,6 +209,10 @@ class Shell:
 
     def refresh_inputs(self) -> None:
         """Redraw the inputs column."""
+        if (newer := self._newer()) is not None:
+            newer.refresh_inputs()
+            return
+        self.mark_unsaved()
         self.inputs.clear()
         with self.inputs:
             inputs.render(self)
@@ -125,6 +221,9 @@ class Shell:
 
     def refresh_results(self) -> None:
         """Redraw the results column."""
+        if (newer := self._newer()) is not None:
+            newer.refresh_results()
+            return
         self.results.clear()
         with self.results:
             results.render(self)
