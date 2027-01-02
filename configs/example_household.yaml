@@ -227,7 +227,7 @@ shared_events:
       childcare_early_monthly_gbp: 644.89
       childcare_late_monthly_gbp: 575.12
       childcare_fee_change_age_months: 36
-      # Monthly childcare support received while an income cap is active.
+      # Monthly childcare support received while every adult works and is within the income limit.
       childcare_support_monthly_gbp: 150.0
       # Members who pay extra into the pension to keep their annual income at or below
       # cap_gbp from start until end. A cap applies to whichever job the member holds. start

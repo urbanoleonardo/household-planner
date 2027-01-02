@@ -513,7 +513,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "childcare_fee_change_age_months": _age("Later fee from age"),
             "growth": _section("Childcare cost growth"),
             "childcare_support_monthly_gbp": _monthly(
-                "Childcare support while an income cap applies", fixed_figure=True
+                "Childcare support within the income limit", fixed_figure=True
             ),
             "income_caps": _section("Income caps", items=("Income cap {n}",)),
         },

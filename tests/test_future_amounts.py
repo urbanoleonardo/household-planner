@@ -253,7 +253,8 @@ def test_childcare_support_stays_at_the_figure_entered() -> None:
         Timing(0, None),
         dataclasses.replace(CHILD, income_caps=(IncomeCap("primary", 80_000.0, 0, None),)),
     )
-    ledgers = _run(_job("offer", job), cap, months=25)
+    partner = _job("partner_job", dataclasses.replace(PLAIN, member="partner"))
+    ledgers = _run(_job("offer", job), partner, cap, months=25)
     fee = 1_000.0 * float((1.03) ** (25 / 12))
 
     assert fee == pytest.approx(1_063.52, abs=0.005)

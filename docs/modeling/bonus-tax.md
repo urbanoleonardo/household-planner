@@ -139,7 +139,7 @@ wealth rises. A job with no variable pay and contributions within the allowance 
 The figures below come from a prototype of this rule on the example configs, with 50,000
 paths, 120 months, seed 2026, NumPy 2.5.5, and the estate charge off. They compare the rule
 with the engine before any other proposed change, and childcare support still depends on an
-active cap. Each figure is the change in a median at the end of the run, in today's money.
+active cap. Each figure is the change in a median at the end of the run, in today's money. **Superseded:** childcare support now depends on income. See [Childcare support based on income](childcare-support.md).
 
 | Scenario, UK fits in `fits/uk` | `end_liquid` | `end_pension` | `end_wealth_p50` |
 | --- | --- | --- | --- |
@@ -153,7 +153,7 @@ With the synthetic fits in `app/models/example/fits` (version `synthetic-1`),
 
 With the UK fits, the median paired lead of the capped scenario falls from £25,889 to £9,159
 for Offer A and from £21,939 to £9,149 for Offer B. The remaining lead is childcare support.
-Offer B's lead over Offer A, both capped, rises from £10,364 to £14,844.
+Offer B's lead over Offer A, both capped, rises from £10,364 to £14,844. **Superseded:** the uncapped scenarios now also receive childcare support. See [Childcare support based on income](childcare-support.md).
 
 To show a higher earner, the same run was repeated with a £98,000 starting salary for the
 primary earner and a £100,000 cap. `end_wealth_p50` then changes by +£9,502, −£16,567,

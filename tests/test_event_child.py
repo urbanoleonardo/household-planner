@@ -2,6 +2,7 @@
 
 import dataclasses
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import (
     EventConfig,
+    JobPause,
     MonthContext,
     Phase,
     RunContext,
@@ -20,12 +22,14 @@ from household_planner.events.base import (
 )
 from household_planner.events.child import ChildConfig, IncomeCap, ParentalLeave, child_savings
 from household_planner.events.job import (
+    ADJUSTED_NET_INCOME,
     INCOME_CAP_ACTIVE,
     PARENTAL_LEAVE,
     JobConfig,
     LeaveFact,
 )
 from household_planner.events.timeline import Timeline, resolve_scenario
+from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import (
     Growth,
     HouseholdState,
@@ -80,25 +84,33 @@ def _resolve(*events: EventConfig) -> ScenarioView:
     return resolve_scenario(events, HORIZON, "Example", ("primary", "partner"), REGISTRY)
 
 
-def _bind(*events: EventConfig) -> tuple[HouseholdState, Timeline]:
-    """Bind events to a one-path household."""
-    zero = np.zeros(1)
-    state = HouseholdState(
-        1, 0.0, {"primary": 0.0, "partner": 0.0}, Mortgage(zero, zero, zero, zero), 0.0
-    )
+def _timeline(
+    view: ScenarioView, n_paths: int = 1, uk: UKJurisdiction | None = None
+) -> tuple[HouseholdState, Timeline]:
+    """Bind a resolved scenario to a household."""
+    zero = np.zeros(n_paths)
+    pensions = dict.fromkeys(view.members, 0.0)
+    state = HouseholdState(n_paths, 0.0, pensions, Mortgage(zero, zero, zero, zero), 0.0)
     run = SimpleNamespace(
         household=state,
         priors=load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml"),
-        draws=DrawSource(1, 1),
+        draws=DrawSource(1, n_paths),
+        jurisdiction=UKJurisdiction() if uk is None else uk,
     )
-    return state, Timeline(RunContext(_resolve(*events), 1, run), REGISTRY)
+    return state, Timeline(RunContext(view, n_paths, run), REGISTRY)
 
 
-def _month(timeline: Timeline, month: int, cpi_cum: float = 1.0, cap: bool = False) -> Ledger:
+def _bind(*events: EventConfig) -> tuple[HouseholdState, Timeline]:
+    """Bind events to a one-path household."""
+    return _timeline(_resolve(*events))
+
+
+def _month(timeline: Timeline, month: int, cpi_cum: float = 1.0, supported: bool = False) -> Ledger:
     """Run one month's child phases and return the ledger."""
     ledger = Ledger()
-    if cap:
-        ledger.facts[INCOME_CAP_ACTIVE] = {"primary"}
+    if supported:
+        income = np.array([40_000.0])
+        ledger.facts[ADJUSTED_NET_INCOME] = {"primary": income, "partner": income}
     context = MonthContext(
         month,
         SimpleNamespace(ledger=ledger, inflation=SimpleNamespace(cumulative=np.array([cpi_cum]))),
@@ -129,10 +141,10 @@ def test_child_timing_example() -> None:
 
 
 def test_childcare_example() -> None:
-    """Check childcare in month 24 with cumulative CPI of 1.05, with and without the cap."""
+    """Check childcare in month 24 with cumulative CPI of 1.05, with and without support."""
     _, timeline = _bind(_child())
 
-    assert _cost(_month(timeline, 24, 1.05, cap=True)) == pytest.approx(900.0)
+    assert _cost(_month(timeline, 24, 1.05, supported=True)) == pytest.approx(900.0)
     assert _cost(_month(timeline, 24, 1.05)) == pytest.approx(1_050.0)
 
 
@@ -185,16 +197,154 @@ def test_income_cap_can_end_at_childcare_end() -> None:
     assert INCOME_CAP_ACTIVE not in _month(timeline, 72).facts
 
 
-def test_any_members_cap_brings_childcare_support() -> None:
-    """Check that childcare support applies while another member's cap is active."""
-    job = EventConfig(
-        "partner_job", "job", "Partner", Timing(0, None), dataclasses.replace(JOB, member="partner")
-    )
-    cap = IncomeCap("partner", 50_000.0, 0, 30)
-    _, timeline = _bind(job, _capped(cap))
+FROM_BIRTH = dataclasses.replace(
+    CHILD, parental_leave=(), childcare_start_age_months=0, childcare_fee_change_age_months=60
+)
 
-    assert _cost(_month(timeline, 29)) == pytest.approx(850.0)
-    assert _cost(_month(timeline, 30)) == pytest.approx(1_000.0)
+
+def _job(
+    salary: float,
+    member: str = "primary",
+    start: int = 0,
+    end: int | None = None,
+    **changes: Any,
+) -> EventConfig:
+    """Return a job without pension contributions."""
+    config = dataclasses.replace(
+        JOB,
+        member=member,
+        base_salary_gbp=salary,
+        employee_pension_pct=0.0,
+        employer_pension_pct=0.0,
+    )
+    config = dataclasses.replace(config, **changes)
+    return EventConfig(f"{member}_job", "job", member, Timing(start, end), config)
+
+
+def _newborn(*caps: float, **changes: Any) -> EventConfig:
+    """Return a child born in month 0 with childcare from birth and caps on the primary."""
+    held = tuple(IncomeCap("primary", cap, 0, None) for cap in caps)
+    return _child(config=dataclasses.replace(FROM_BIRTH, income_caps=held, **changes), start=0)
+
+
+def _run(timeline: Timeline, months: int = 1, n_paths: int = 1) -> np.ndarray:
+    """Run consecutive months with income and return child costs by month and path."""
+    costs = []
+    for month in range(months):
+        ledger = Ledger()
+        inflation = SimpleNamespace(cumulative=np.ones(n_paths))
+        context = MonthContext(month, SimpleNamespace(ledger=ledger, inflation=inflation))
+        for phase in (Phase.PAY_GROWTH, Phase.PLANS, Phase.INCOME, Phase.SPENDING):
+            timeline.step(phase, context)
+        costs.append(np.broadcast_to(channel_total(ledger.outflow, Outflow.CHILD), (n_paths,)))
+    return np.array(costs)
+
+
+def _costs(*events: EventConfig, months: int = 1) -> list[float]:
+    """Return the monthly child costs of a two-member household."""
+    return _run(_bind(*events)[1], months)[:, 0].tolist()
+
+
+@pytest.mark.parametrize(
+    ("events", "cost"),
+    [
+        ((_job(40_000.0), _job(40_000.0, "partner"), _newborn()), 850.0),
+        ((_job(100_000.0), _job(40_000.0, "partner"), _newborn()), 850.0),
+        ((_job(100_000.004), _job(40_000.0, "partner"), _newborn()), 850.0),
+        ((_job(100_000.01), _job(40_000.0, "partner"), _newborn()), 1_000.0),
+        ((_job(100_001.0), _job(40_000.0, "partner"), _newborn()), 1_000.0),
+        ((_job(60_000.0), _job(110_000.0, "partner"), _newborn()), 1_000.0),
+        ((_job(90_000.0), _job(90_000.0, "partner"), _newborn()), 850.0),
+        (
+            (_job(104_000.0, employee_pension_pct=0.05), _job(40_000.0, "partner"), _newborn()),
+            850.0,
+        ),
+        ((_job(120_000.0), _job(40_000.0, "partner"), _newborn(100_000.0)), 850.0),
+        ((_job(120_000.0), _job(40_000.0, "partner"), _newborn(110_000.0)), 1_000.0),
+        ((_job(50_000.0), _newborn()), 1_000.0),
+        ((_job(50_000.0), _newborn(100_000.0)), 1_000.0),
+        ((_job(0.0, pay_rules="flat_salary"), _job(40_000.0, "partner"), _newborn()), 850.0),
+        (
+            (
+                _job(40_000.0, paid_parental_leave_weeks=0),
+                _job(40_000.0, "partner"),
+                _newborn(parental_leave=(ParentalLeave("primary", 6, 0.0),)),
+            ),
+            850.0,
+        ),
+        (
+            (
+                _job(40_000.0),
+                _job(40_000.0, "partner"),
+                _newborn(childcare_early_monthly_gbp=100.0),
+            ),
+            0.0,
+        ),
+        (
+            (
+                _job(40_000.0),
+                _job(40_000.0, "partner"),
+                _newborn(),
+                _child("child_2", FROM_BIRTH, start=0),
+            ),
+            1_700.0,
+        ),
+    ],
+)
+def test_childcare_support_examples(events: tuple[EventConfig, ...], cost: float) -> None:
+    """Check that support needs every adult to work within the income limit."""
+    assert _costs(*events) == [pytest.approx(cost)]
+
+
+def test_bonus_removes_support_until_the_next_year() -> None:
+    """Check that a bonus over the limit stops support for the rest of the year."""
+    share = 10_000.0 / 95_000.0
+    job = _job(95_000.0, bonus_target_pct=share, bonus_max_pct=share, bonus_month_of_year=3)
+    partner = _job(40_000.0, "partner")
+
+    expected = [850.0] * 3 + [1_000.0] * 9 + [850.0]
+    assert _costs(job, partner, _newborn(), months=13) == expected
+    assert _costs(job, partner, _newborn(100_000.0), months=13) == [850.0] * 13
+
+
+def test_support_follows_job_start_and_end() -> None:
+    """Check that support starts and stops with the second adult's job."""
+    job = _job(50_000.0)
+
+    started = _costs(job, _job(40_000.0, "partner", start=6), _newborn(), months=8)
+    ended = _costs(job, _job(40_000.0, "partner", end=20), _newborn(), months=22)
+
+    assert started == [1_000.0] * 6 + [850.0] * 2
+    assert ended == [850.0] * 20 + [1_000.0] * 2
+
+
+def test_support_stops_during_job_loss() -> None:
+    """Check that a paused job does not count."""
+    view = _resolve(_job(50_000.0), _job(40_000.0, "partner"), _newborn())
+    paused = dataclasses.replace(view, job_pause=JobPause("primary_job", 6))
+
+    assert _run(_timeline(paused)[1], 7)[:, 0].tolist() == [1_000.0] * 6 + [850.0]
+
+
+def test_single_adult_receives_support() -> None:
+    """Check that the only adult of a household qualifies alone."""
+    view = resolve_scenario(
+        (_job(50_000.0), _newborn()), HORIZON, "Example", ("primary",), REGISTRY
+    )
+
+    assert _run(_timeline(view)[1]).tolist() == [[850.0]]
+
+
+def test_support_is_tested_in_each_path_against_the_country_limit() -> None:
+    """Check that paths are tested separately and the limit comes from the country rules."""
+    job = _job(80_000.0, bonus_target_pct=0.25, bonus_std=0.2, bonus_max_pct=1.0)
+    view = _resolve(job, _job(40_000.0, "partner"), _newborn())
+
+    costs = _run(_timeline(view, 200)[1], 4, 200)[3]
+    lower = UKJurisdiction(childcare_income_limit=70_000.0)
+
+    assert set(costs.tolist()) == {850.0, 1_000.0}
+    assert _run(_timeline(view, 2, lower)[1], 1, 2).tolist() == [[1_000.0, 1_000.0]]
 
 
 def test_caps_that_do_not_overlap_are_accepted() -> None:

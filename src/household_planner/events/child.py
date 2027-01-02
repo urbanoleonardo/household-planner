@@ -26,14 +26,21 @@ from household_planner.events.base import (
     RunContext,
     ScenarioView,
 )
-from household_planner.events.job import INCOME_CAP_ACTIVE, PARENTAL_LEAVE, JobConfig, LeaveFact
+from household_planner.events.job import (
+    ADJUSTED_NET_INCOME,
+    PARENTAL_LEAVE,
+    JobConfig,
+    LeaveFact,
+)
 from household_planner.growth import spending_index
-from household_planner.ledger import Growth, HouseholdState, Outflow, entries_total
+from household_planner.ledger import Growth, HouseholdState, Ledger, Outflow, entries_total
 
 if TYPE_CHECKING:
     from household_planner.engine import MonthState, RunState
 
 ACCOUNT_PREFIX = "child:"
+ROUNDING_TOLERANCE = 0.005
+"""Income over the limit that still counts as at the limit, so cap rounding keeps support."""
 AGES = (
     "childcare_start_age_months",
     "childcare_end_age_months",
@@ -72,6 +79,8 @@ class IncomeCap:
 class ChildConfig:
     """Settings of a `child` event. Ages are months from birth.
 
+    `childcare_support_monthly_gbp` is received while every member holds a job and has adjusted
+    net income within the country's limit.
     `growth` optionally replaces CPI for the childcare fees and the costs after childcare.
     """
 
@@ -103,12 +112,28 @@ class ChildInstance:
     """A `child` event bound to a run."""
 
     def __init__(
-        self, event: ResolvedEvent[ChildConfig], account: str, draws: DrawSource | None = None
+        self,
+        event: ResolvedEvent[ChildConfig],
+        account: str,
+        members: tuple[str, ...],
+        income_limit: float,
+        draws: DrawSource | None = None,
     ) -> None:
         self._config = event.config
         self._birth = event.timing.start
         self._account = account
+        self._members = members
+        self._income_limit = income_limit
         self._draws = draws
+
+    def _support(self, ledger: Ledger) -> np.ndarray | float:
+        """Return this month's childcare support in each path."""
+        incomes = ledger.facts.get(ADJUSTED_NET_INCOME, {})
+        if any(member not in incomes for member in self._members):
+            return 0.0
+        limit = self._income_limit + ROUNDING_TOLERANCE
+        eligible = np.logical_and.reduce([incomes[member] <= limit for member in self._members])
+        return np.where(eligible, self._config.childcare_support_monthly_gbp, 0.0)
 
     def step(self, phase: Phase, month: MonthContext) -> None:
         """Publish parental leave, record child costs, or add child savings."""
@@ -138,11 +163,7 @@ class ChildInstance:
                     if age < config.childcare_fee_change_age_months
                     else config.childcare_late_monthly_gbp
                 )
-                support = (
-                    config.childcare_support_monthly_gbp
-                    if ledger.facts.get(INCOME_CAP_ACTIVE)
-                    else 0.0
-                )
+                support = self._support(ledger)
                 ledger.add_outflow(Outflow.CHILD, np.maximum(0.0, fee * cpi_cum - support))
             elif age >= config.childcare_end_age_months:
                 ledger.add_outflow(Outflow.CHILD, config.after_childcare_monthly_gbp * cpi_cum)
@@ -260,4 +281,5 @@ class ChildPrimitive:
         name = f"{ACCOUNT_PREFIX}{event.id}"
         state.household.declare_account(name, Growth.ISA, liquid=False)
         draws = state.draws if event.config.growth is not None else None
-        return ChildInstance(event, name, draws)
+        limit = state.jurisdiction.childcare_income_limit
+        return ChildInstance(event, name, run.scenario.members, limit, draws)
