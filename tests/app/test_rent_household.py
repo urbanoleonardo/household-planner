@@ -157,6 +157,7 @@ def test_mortgage_setup_still_edits_the_loan(mortgage: ConfigSet) -> None:
     _visit(state, page)
 
 
+@pytest.mark.slow
 def test_rent_run_shows_results_without_mortgage_housing(
     rent: ConfigSet, mortgage: ConfigSet
 ) -> None:

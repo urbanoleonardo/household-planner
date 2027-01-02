@@ -244,6 +244,7 @@ def test_charts_render_and_target_is_editable(
     _visit(state, check)
 
 
+@pytest.mark.slow
 def test_missing_housing_shows_empty_states(
     config: ConfigSet, runs: tuple[ScenarioResult, ...]
 ) -> None:
@@ -274,6 +275,7 @@ def test_missing_housing_shows_empty_states(
     _visit(_state(config, bare), none)
 
 
+@pytest.mark.slow
 def test_identical_charts_fold(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
     """Check that charts shared by every scenario fold and keep their takeaway."""
     twin = replace(runs[1], outputs=runs[0].outputs)

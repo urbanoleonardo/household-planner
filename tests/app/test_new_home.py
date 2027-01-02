@@ -79,6 +79,7 @@ def test_timeline_names_the_price() -> None:
     assert summary(home, members).startswith("Buys at £335,551 in today's money")
 
 
+@pytest.mark.slow
 def test_price_is_labeled_edited_reset_and_saved(tmp_path: Path) -> None:
     """Check today's-money labels, edits, reset, stale results, and a saved set."""
     store = Store(tmp_path / "saved")
@@ -202,6 +203,7 @@ def test_results_compare_the_price_with_the_budget() -> None:
     assert any(line.get_linestyle() == "--" for line in axes.lines)
 
 
+@pytest.mark.slow
 def test_results_show_the_purchase_outcomes() -> None:
     """Check that a run shows the price, the budget, and the could-not-buy chance."""
     longer = replace(CONFIG, household=replace(CONFIG.household, simulation_months=120))

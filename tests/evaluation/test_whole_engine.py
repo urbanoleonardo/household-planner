@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from household_planner.evaluation.history import (
     aligned_history,
     bootstrap_paths,
@@ -107,6 +109,7 @@ def test_bootstrap_paths_are_finite_and_shared_in_shape() -> None:
     assert paths["equity_developed"].shape == (12, 4)
 
 
+@pytest.mark.slow
 def test_scorecard_reports_every_whole_engine_check() -> None:
     """A short synthetic run writes the five approved checks."""
     scenarios = example_scenarios()[:2]

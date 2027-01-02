@@ -156,6 +156,7 @@ def test_edits_are_tracked_and_reset(config: ConfigSet) -> None:
     _visit(state, check)
 
 
+@pytest.mark.slow
 def test_edits_mark_results_stale_and_feed_the_next_run(config: ConfigSet) -> None:
     """Check that editing after a run marks results out of date and the next run uses it."""
     state = AppState(config, "Example", n_paths=5)

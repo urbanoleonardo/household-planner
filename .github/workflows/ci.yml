@@ -37,7 +37,7 @@ jobs:
         run: uv run --locked --extra dev --extra app pyright
 
       - name: Test
-        run: uv run --locked --extra dev --extra app pytest
+        run: uv run --locked --extra dev --extra app python -m tests.run_parallel
 
   calibration:
     runs-on: ubuntu-latest

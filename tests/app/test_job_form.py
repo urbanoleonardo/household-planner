@@ -149,6 +149,7 @@ def test_empty_pension_and_growth_controls() -> None:
     _visit(visit, config)
 
 
+@pytest.mark.slow
 def test_current_job_edits_reset_save_and_run(tmp_path: Path) -> None:
     """Check edits, Reset, saved sets, and a later run."""
 

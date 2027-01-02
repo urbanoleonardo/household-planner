@@ -303,6 +303,7 @@ def test_shading_choices(config: ConfigSet, runs: tuple[ScenarioResult, ...]) ->
     assert monthly.build_view(state, metric, a, monthly.NO_RANGE).shaded == ()
 
 
+@pytest.mark.slow
 def test_switching_metrics_does_not_rerun(
     config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:

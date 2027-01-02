@@ -284,7 +284,7 @@ def _visit(
     shells: list[Shell] = []
 
     async def visit() -> None:
-        state = AppState(config, "Baseline example", n_paths=200, config_folder=folder)
+        state = AppState(config, "Baseline example", n_paths=20, config_folder=folder)
         async with user_simulation(lambda: shells.append(Shell(state))) as user:
             await user.open("/")
             await check(user, shells[-1])
@@ -340,7 +340,7 @@ def test_inflation_tab(config: ConfigSet, folder: Path) -> None:
         user.find(marker="tab:inflation").click()
         await user.should_see("Long-run average")
         await user.should_see("Pessimistic")
-        await user.should_see("Based on 200 simulated futures.")
+        await user.should_see("Based on 20 simulated futures.")
         await user.should_see("The planner's simulation uses this same inflation process")
         for section in SECTIONS:
             user.find(marker=f"section:{section}")

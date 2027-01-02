@@ -190,7 +190,13 @@ def test_months_are_released_as_they_are_processed() -> None:
             trace.closing[CASH][0] = 0.0
         seen.append(weakref.ref(trace))
 
-    _run(months=5, trace=process)
+    # Leave objects from earlier tests out of each collection.
+    gc.collect()
+    gc.freeze()
+    try:
+        _run(months=5, trace=process)
+    finally:
+        gc.unfreeze()
 
     assert len(seen) == 5
 

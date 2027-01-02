@@ -237,7 +237,7 @@ def _visit(
     shells: list[Shell] = []
 
     async def visit() -> None:
-        state = AppState(config, "Baseline example", n_paths=100, config_folder=folder)
+        state = AppState(config, "Baseline example", n_paths=20, config_folder=folder)
         async with user_simulation(lambda: shells.append(Shell(state))) as user:
             await user.open("/")
             await check(user, shells[-1])

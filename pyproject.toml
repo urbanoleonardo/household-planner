@@ -40,6 +40,9 @@ target-version = "py312"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "slow: a test that takes a few seconds; skip these with -m 'not slow'",
+]
 
 [tool.pyright]
 include = ["src/household_planner", "app"]

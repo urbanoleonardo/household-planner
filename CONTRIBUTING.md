@@ -45,7 +45,12 @@ uv run pytest
 ```
 
 Use `uv run ruff format .` to apply formatting. `pyright` checks the types in
-`src/household_planner/` and `app/`. CI runs the same checks on every pull request.
+`src/household_planner/` and `app/`. CI runs the same checks on every pull request,
+including the slow tests, and splits the test files over several processes with
+`uv run python -m tests.run_parallel`.
+
+Tests that take a few seconds are marked `slow`. For a quicker run, skip them with
+`uv run pytest -m "not slow"`.
 
 A separate `calibration` CI job also installs the `calibration` extra and runs the PyMC tests
 that the default checks skip.

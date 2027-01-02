@@ -196,6 +196,7 @@ def test_item_and_pot_problems_name_the_entry() -> None:
     _visit(visit, broken_item)
 
 
+@pytest.mark.slow
 def test_item_edits_reset_stale_and_saved_sets(tmp_path: Any) -> None:
     """Check item edits highlight, reset, mark results out of date, and save."""
     state = AppState(CONFIG, "Example", n_paths=5)
