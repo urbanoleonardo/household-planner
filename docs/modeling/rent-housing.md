@@ -58,7 +58,7 @@ purchase price is known, so the check adds no loan-to-value premium.
 The fitted reference is 75% and the fixed reference is 85%, matching the two market paths the
 run already uses. Usable savings are the household's accessible savings, less the later
 emergency-fund target and the event's extra savings kept aside. Current home equity adds
-nothing.
+nothing. **Superseded:** usable savings now also deduct the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 New home still only reports a budget. It does not buy the home, sell a home, or start a new
 loan. Buying stays later work. A mortgage household keeps today's New home check, which uses
@@ -176,7 +176,7 @@ example config becomes a rent household.
 ## Limits
 
 - Reported total wealth is accessible savings plus pensions. It still leaves out home equity,
-  including equity a mortgage household already has.
+  including equity a mortgage household already has. **Superseded:** total wealth now subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - New home still reports a budget. It does not complete a purchase. The budget still combines a
   loan in future pounds with savings in today's money.
 - One housing type applies at the start. Paying rent and holding a mortgaged home in the same

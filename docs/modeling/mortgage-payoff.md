@@ -24,7 +24,7 @@ A payment smaller than the interest still leaves the balance unchanged, as it do
 shortfall is not added to the loan. **Superseded:** unpaid interest is now added to the balance. See [Mortgage interest shortfall](mortgage-interest-shortfall.md).
 
 Rent, a later home purchase, and reported total wealth are unchanged. Total wealth is still
-accessible savings plus pensions. **Superseded:** total wealth now includes home equity. See [Home equity](home-equity.md).
+accessible savings plus pensions. **Superseded:** total wealth now includes home equity. See [Home equity](home-equity.md). **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 ## Sources
 

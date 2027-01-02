@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from household_planner.events.child import ACCOUNT_PREFIX
-from household_planner.trace import CASH, HOME_VALUE, MORTGAGE, MonthTrace
+from household_planner.trace import CASH, HOME_VALUE, MORTGAGE, UNPAID, MonthTrace
 
 SAMPLE_COUNT = 8
 """How many simulated futures the wealth path chart draws."""
@@ -28,7 +28,8 @@ def sample_indices(n_paths: int, count: int = SAMPLE_COUNT) -> tuple[int, ...]:
 def total_wealth(trace: MonthTrace) -> np.ndarray:
     """Return each future's total wealth at the month's end, in today's money.
 
-    Total wealth is accessible savings, pension, and home equity. Child savings stay out,
+    Total wealth is accessible savings, pension, and home equity less the unpaid balance. Child
+    savings stay out,
     matching the monthly total-wealth metric.
     """
     closing = trace.closing
@@ -42,7 +43,7 @@ def total_wealth(trace: MonthTrace) -> np.ndarray:
         if name.startswith("pension."):
             pension += values
     equity = closing[HOME_VALUE] - closing[MORTGAGE]
-    return (liquid + pension + equity) / trace.cpi_cum
+    return (liquid + pension + equity - closing[UNPAID]) / trace.cpi_cum
 
 
 class PathCollector:

@@ -232,12 +232,14 @@ The [module map](docs/modules.md) names every module.
 
 - Only UK tax, National Insurance, pension, and stamp duty rules are implemented. Stamp duty
   omits the 12% band above £1.5m, and the pension annual allowance is applied month by month.
-- Total wealth is accessible savings plus pensions plus home equity. Home equity is the
+- Total wealth is accessible savings plus pensions plus home equity, minus any unpaid balance. Home equity is the
   home's value minus the mortgage still owed. It is not cash. A rent start adds zero home
   equity until a New home buys. Child savings stay separate.
 - By default, living costs vary from month to month around a level that follows CPI.
 - When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
-  The remortgage pot, pensions, and child savings are not drawn.
+  The remortgage pot, pensions, and child savings are not drawn. Spending they cannot cover is
+  carried as an interest-free unpaid balance. Later surplus repays it first, fixed transfers
+  pause while it is owed, and a New home purchase deducts it from available funds.
 - A household starts with either a mortgage or rent. Until a New home buys, a rent start pays
   the entered rent, adjusted for CPI, as housing spending, with no mortgage, no home-value
   growth, and no home equity. The mortgage payment stops when the loan is paid off. When the payment is smaller

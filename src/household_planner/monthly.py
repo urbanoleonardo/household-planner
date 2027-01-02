@@ -36,6 +36,7 @@ WEALTH_METRICS = (
     "pension",
     "home_equity",
     "child_savings",
+    "unpaid",
 )
 FLOW_METRICS = ("take_home_income", "spending", "left_over", "pension_contributions")
 LOAN_TO_VALUE = "loan_to_value"
@@ -109,13 +110,15 @@ class MonthlyRecorder:
         liquid = state.liquid_wealth() / cpi_cum
         pension = state.total_pension() / cpi_cum
         equity = state.home_equity() / cpi_cum
+        unpaid = state.unpaid / cpi_cum
         metrics: dict[str, Amount] = {
-            "total_wealth": liquid + pension + equity,
+            "total_wealth": liquid + pension + equity - unpaid,
             "accessible_savings": liquid,
             "emergency_cash": state.cash / cpi_cum,
             "pension": pension,
             "home_equity": equity,
             "child_savings": child_savings(state) / cpi_cum,
+            "unpaid": unpaid,
             **_flows(ledger, cpi_cum),
             **self._home_metrics(state, ledger),
         }

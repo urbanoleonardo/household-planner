@@ -13,7 +13,7 @@ full house value.
 
 Total wealth is accessible savings, plus pensions, plus that equity. Accessible savings stay
 their own line. Equity stays separate from cash. A month is covered from cash and accessible
-savings. Equity is not spent to cover a month.
+savings. Equity is not spent to cover a month. **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 - A household that owns a home counts equity from the first month. Equity is the simulated
   home value at the end of the month, minus the mortgage balance still owed at the end of
@@ -22,7 +22,7 @@ savings. Equity is not spent to cover a month.
   at zero.
 - A rent start owns no home. It adds zero home equity. Total wealth on a rent start is still
   accessible savings plus pensions. **Superseded:** in part: a rent start that buys a New home counts
-  that home's equity. See [New home purchase](new-home.md).
+  that home's equity. See [New home purchase](new-home.md). **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - Results stay in the money basis the app already uses. Total wealth, accessible savings,
   pensions, and home equity are in today's money: the nominal amount divided by that month's
   cumulative CPI. Home value, the mortgage balance, and the mortgage payment stay in future
@@ -33,7 +33,7 @@ savings. Equity is not spent to cover a month.
   share of home equity, in today's money. A rent start adds zero equity to each adult.
   Negative equity is shared the same way. **Superseded** in part: when a rent start buys a
   New home, each adult gets an equal share of that home's equity. See
-  [New home purchase](new-home.md).
+  [New home purchase](new-home.md). **Superseded:** each adult's wealth now also subtracts an equal share of the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 A later purchase or sale is not part of this rule. New home still reports a budget. It does
 not buy a home, sell a home, or change selling costs. Rent, market models, and the savings-draw
@@ -90,7 +90,7 @@ In month 0, without a saved house-price fit, the home value is still £272,566.0
 - Today's money divides that equity by the month's cumulative CPI. On the synthetic example
   with the synthetic fit set, 50,000 paths, 120 months, and seed 2026, the median equity in
   month 0 is £97,347.
-- Total wealth is accessible savings plus pensions plus that equity, all in today's money.
+- Total wealth is accessible savings plus pensions plus that equity, all in today's money. **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - Accessible savings stay the liquid pots. They do not include the £97,250.69.
 
 The full house value is not added. Adding £272,566.00 would count the unpaid mortgage as
@@ -120,7 +120,7 @@ share is £0.
 Cash is £50.00, the ISA holds £20.00, and spending exceeds income by £200.00. Cash and the
 ISA cover £70.00. The unpaid remainder is handled by the existing cash and savings-draw
 rules. Home value, the mortgage balance, and home equity stay unchanged. Equity does not
-become cash.
+become cash. **Superseded:** the unpaid remainder is now carried as a balance and lowers total wealth. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 ## Expected effect
 
