@@ -205,7 +205,7 @@ class _Choice:
 
     results: tuple[ScenarioResult, ...]
     month: int
-    open: bool = True
+    open: bool = False
 
 
 _CHOICES: WeakKeyDictionary[Shell, _Choice] = WeakKeyDictionary()
@@ -216,7 +216,7 @@ def _choice(shell: Shell) -> _Choice:
     results = shell.state.results
     choice = _CHOICES.get(shell)
     if choice is None or choice.results is not results:
-        choice = _Choice(results, results[0].period.months - 1, choice is None or choice.open)
+        choice = _Choice(results, results[0].period.months - 1, choice is not None and choice.open)
         _CHOICES[shell] = choice
     return choice
 

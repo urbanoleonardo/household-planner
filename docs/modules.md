@@ -562,10 +562,10 @@ The results column. It opens with a decision summary from `app/results/summary.p
 shows how often each scenario ends ahead of the reference on the same futures, the typical
 paired gap and its range, and how often the household could not buy a New home. The summary
 also lists events that start after the run ends and offers to extend the run and rerun it.
-The column then compares scenarios side by side and against the reference scenario, draws total wealth
-over time with the typical line, the 10th and 90th percentile lines, and a few simulated
-futures, offers the four stress cases beside the wealth range, and shows monthly metrics
-across the simulation period.
+The column then compares scenarios side by side and against the reference scenario, offers the four stress
+cases beside the wealth range, and shows total wealth and the other monthly metrics in one
+chart across the simulation period. That chart can add a few simulated futures of total
+wealth, and its exact values fold away with `app/results/fold.py`.
 
 ### `app/models/`
 
