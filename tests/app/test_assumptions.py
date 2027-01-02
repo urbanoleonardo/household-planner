@@ -22,9 +22,7 @@ from app.outputs import (
     PESSIMISTIC_NOTE,
     TODAYS_MONEY_NOTE,
     assumption_lead,
-    assumption_line,
 )
-from app.results.charts import fit_versions
 from app.state import AppState
 from household_planner.config import ConfigSet
 from tests.synthetic_fits import synthetic_fits
@@ -74,19 +72,14 @@ def test_assumption_wording_names_the_fit_source() -> None:
     assert assumption_lead(("synthetic-1",)) == (
         "This run used synthetic data-driven fits, not UK history."
     )
-    line = assumption_line(("synthetic-1",))
-    assert TODAYS_MONEY_NOTE in line
-    assert PESSIMISTIC_NOTE in line
-    assert DRIVERS_NOTE in line
-    assert "fixed" not in line.lower()
+    assert "fixed" not in DRIVERS_NOTE.lower()
 
 
 def test_assumptions_sit_beside_the_wealth_range(
     config: ConfigSet, runs: tuple[ScenarioResult, ...]
 ) -> None:
-    """Check the strip, inspect, and phone cards name the same fitted facts."""
+    """Check the strip and inspect name the same fitted facts, once per view."""
     fitted = _with_fits(runs)
-    versions = fit_versions(fitted[0].fits)
 
     async def check(user: User, shell: Shell) -> None:
         await user.should_see(ASSUMPTIONS_TOPIC)
@@ -98,7 +91,7 @@ def test_assumptions_sit_beside_the_wealth_range(
         assert "cpi.json" not in strip
         assert "fixed" not in strip.lower()
         card = _card_text(user, f"card:{fitted[1].name}")
-        assert assumption_line(versions) in card
+        assert PESSIMISTIC_NOTE not in card
         user.find(marker=f"inspect:{fitted[1].name}").click()
         await user.should_see("Back to comparison")
         inspect = _card_text(user, "inspect")

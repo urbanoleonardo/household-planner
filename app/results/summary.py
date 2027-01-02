@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 from nicegui import ui
 
 from app.adapter import ScenarioResult, SkippedEvent
 from app.outputs import month_label
-from app.results import compare
+from app.results import compare, fold
 from app.style import box, button, dot, text
 from household_planner.calendar import Calendar
 from household_planner.config import MAX_SIMULATION_MONTHS
@@ -35,7 +36,16 @@ CSS = """
   display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 14px;
 }
 .hp-decision-name { display: flex; align-items: center; gap: 8px; font-weight: 650; }
-.hp-decision-gap { font-weight: 650; }
+.hp-decision .hp-fold > summary { padding: 4px 0; min-height: 28px; font-size: 13px; }
+@media (max-width: 860px) { .hp-decision .hp-fold > summary { min-height: 40px; padding: 10px 0; } }
+.hp-decision-ahead { font-weight: 650; font-size: 16px; }
+.hp-decision-gap, .hp-decision-buy { color: var(--muted); font-size: 13px; }
+@media (max-width: 860px) {
+  .hp-decision-rows { gap: 0; }
+  .hp-decision-row {
+    border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 8px 0; gap: 0;
+  }
+}
 .hp-skipped {
   background: #fff4dc; color: #6f4800; border-radius: 8px; padding: 10px 12px;
   display: flex; flex-direction: column; gap: 6px; font-size: 14px; min-width: 0;
@@ -65,7 +75,8 @@ def skipped_across(runs: Sequence[ScenarioResult]) -> tuple[Skipped, ...]:
 
 def extended_months(skipped: Sequence[Skipped]) -> int:
     """Return the run length that covers 12 months from the latest skipped event, capped."""
-    latest = max(item.event.start for item in skipped)
+    starts = [item.event.start for item in skipped]
+    latest = max([s for s in starts if s < MAX_SIMULATION_MONTHS] or starts)
     return min(latest + MONTHS_AFTER, MAX_SIMULATION_MONTHS)
 
 
@@ -82,7 +93,7 @@ def buy_sentence(run: ScenarioResult) -> str | None:
     chance = run.result.could_not_buy_pct
     if chance is None:
         return None
-    return f"Could not buy the new home in {chance:.2f}% of simulated futures."
+    return f"Could not buy the new home in {chance:.2f}% of futures"
 
 
 async def _extend(shell: Shell, months: int) -> None:
@@ -104,24 +115,51 @@ def _skipped(shell: Shell, runs: Sequence[ScenarioResult]) -> None:
     ran = runs[0].period
     calendar = Calendar(ran.start)
     noun = "1 event starts" if len(skipped) == 1 else f"{len(skipped)} events start"
+    effect = "has" if len(skipped) == 1 else "have"
     months = extended_months(skipped)
+    beyond = [item for item in skipped if item.event.start >= MAX_SIMULATION_MONTHS]
     with box("hp-skipped").mark("skipped"):
-        text(f"{noun} after this run ends in {month_label(ran.end)}", tag="strong")
+        text(
+            f"{noun} after this run ends in {month_label(ran.end)} and {effect} no effect "
+            "on these results",
+            tag="strong",
+        )
         with box(tag="ul"):
             for item in skipped:
-                text(skipped_line(item, calendar, len(runs)), tag="li")
-        if months <= ran.months:
-            text(f"A run lasts at most {MAX_SIMULATION_MONTHS} months, so it cannot be extended.")
+                line = skipped_line(item, calendar, len(runs))
+                if item in beyond:
+                    line += f", past the {MAX_SIMULATION_MONTHS}-month limit, so it stays out"
+                text(line, tag="li")
+        reachable = [item.event.start for item in skipped if item not in beyond]
+        if not reachable or months <= ran.months:
             return
-        if months < skipped[-1].event.start + MONTHS_AFTER:
-            text(f"A run lasts at most {MAX_SIMULATION_MONTHS} months.")
-        else:
-            text(f"Extending covers {MONTHS_AFTER} months from the latest start.")
-        end = month_label(calendar.month_at(months - 1))
-        action = button(
-            f"Extend to {end} and run again", lambda: _extend(shell, months), "hp-primary"
-        ).mark("extend-run")
-        shell.runner.enable(action)
+        note = text("")
+        action = button("", lambda: _extend(shell, months), "hp-primary").mark("extend-run")
+
+        def sync() -> None:
+            state = shell.state
+            length = max(months, state.period.months)
+            if length < max(reachable) + MONTHS_AFTER:
+                note.set_text(f"A run lasts at most {MAX_SIMULATION_MONTHS} months.")
+            else:
+                note.set_text(f"Extending covers {MONTHS_AFTER} months from the latest start.")
+            note.set_visibility(length <= months)
+            end = month_label(Calendar(state.period.start).month_at(length - 1))
+            action.set_text(f"Extend to {end} and run again")
+            shell.runner.enable(action)
+
+        sync()
+        _FOLLOW[shell] = (action, sync)
+
+
+_FOLLOW: WeakKeyDictionary[Shell, tuple[ui.element, Callable[[], None]]] = WeakKeyDictionary()
+
+
+def follow_run_settings(shell: Shell) -> None:
+    """Keep the extend action in step with the run settings."""
+    held = _FOLLOW.get(shell)
+    if held is not None and not held[0].is_deleted:
+        held[1]()
 
 
 def _row(shell: Shell, run: ScenarioResult, base: ScenarioResult) -> None:
@@ -137,11 +175,15 @@ def _row(shell: Shell, run: ScenarioResult, base: ScenarioResult) -> None:
                 text("Reference", "hp-badge", "span")
         if run is not base:
             gap = compare.paired_gap(run, base)
-            text(compare.ahead_sentence(run, base, gap)).mark(f"ahead:{run.name}")
-            if gap is not None:
-                text(compare.gap_sentence(gap), "hp-decision-gap").mark(f"gap:{run.name}")
+            text(compare.ahead_sentence(run, base, gap), "hp-decision-ahead" if gap else "").mark(
+                f"ahead:{run.name}"
+            )
+            if gap is not None and not compare.is_level(gap):
+                text(compare.gap_sentence(gap), "hp-decision-gap hp-gap-lines").mark(
+                    f"gap:{run.name}"
+                )
         if buy is not None:
-            text(buy).mark(f"summary-buy:{run.name}")
+            text(buy, "hp-decision-buy").mark(f"summary-buy:{run.name}")
 
 
 def render(shell: Shell) -> None:
@@ -154,9 +196,9 @@ def render(shell: Shell) -> None:
     with box("hp-card hp-decision").mark("summary"):
         text(TOPIC, "hp-topic")
         if others:
-            text(compare.AHEAD_HEADING, tag="h3")
+            text(f"Compared with {base.name}", tag="h3")
             if any(compare.can_pair(run, base) for run in others):
-                text(f"{compare.AHEAD_NOTE} {compare.GAP_NOTE}", "hp-muted")
+                text(compare.LEAD_NOTE, "hp-muted")
         else:
             text(SINGLE_TITLE, tag="h3")
             text(SINGLE_NOTE, "hp-muted")
@@ -166,3 +208,6 @@ def render(shell: Shell) -> None:
             with box("hp-decision-rows"):
                 for run in rows:
                     _row(shell, run, base)
+        if any(compare.can_pair(run, base) for run in others):
+            with fold.fold(state, "summary-help", "How to read this").body:
+                text(f"{compare.AHEAD_NOTE} {compare.GAP_NOTE}", "hp-muted")

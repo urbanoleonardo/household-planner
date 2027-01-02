@@ -200,11 +200,11 @@ def test_mobile_card_expands_to_all_results(
 
 def test_ahead_share_is_rounded_for_a_household() -> None:
     """Check that the paired share stays coarse enough for a household to use."""
-    assert compare.format_ahead_share(0, 10_000) == "none of them"
-    assert compare.format_ahead_share(40, 10_000) == "under 1% of them"
-    assert compare.format_ahead_share(8_237, 10_000) == "about 82% of them"
-    assert compare.format_ahead_share(9_960, 10_000) == "over 99% of them"
-    assert compare.format_ahead_share(10_000, 10_000) == "every one of them"
+    assert compare.format_ahead_share(0, 10_000) == "none of the futures"
+    assert compare.format_ahead_share(40, 10_000) == "under 1% of futures"
+    assert compare.format_ahead_share(8_237, 10_000) == "about 82% of futures"
+    assert compare.format_ahead_share(9_960, 10_000) == "over 99% of futures"
+    assert compare.format_ahead_share(10_000, 10_000) == "every future"
     assert "82.37" not in compare.format_ahead_share(8_237, 10_000)
 
 
@@ -242,18 +242,18 @@ def test_tiny_shares_are_not_none_or_every(runs: tuple[ScenarioResult, ...]) -> 
     assert compare_results(nearly.result, base.result)["total_wealth"].ahead_pct == 100.0
     assert compare.ahead_wins(rare, base) == (1, n_paths)
     assert compare.ahead_wins(nearly, base) == (n_paths - 1, n_paths)
-    assert compare.format_ahead_share(1, n_paths) == "under 1% of them"
-    assert compare.format_ahead_share(2, n_paths) == "under 1% of them"
-    assert compare.format_ahead_share(n_paths - 2, n_paths) == "over 99% of them"
-    assert compare.format_ahead_share(n_paths - 1, n_paths) == "over 99% of them"
+    assert compare.format_ahead_share(1, n_paths) == "under 1% of futures"
+    assert compare.format_ahead_share(2, n_paths) == "under 1% of futures"
+    assert compare.format_ahead_share(n_paths - 2, n_paths) == "over 99% of futures"
+    assert compare.format_ahead_share(n_paths - 1, n_paths) == "over 99% of futures"
 
     rare_sentence = compare.ahead_sentence(rare, base)
     nearly_sentence = compare.ahead_sentence(nearly, base)
-    assert "under 1% of them" in rare_sentence
-    assert "none of them" not in rare_sentence
-    assert "over 99% of them" in nearly_sentence
-    assert "every one of them" not in nearly_sentence
-    assert "same 50,000 futures" in rare_sentence
+    assert "under 1% of futures" in rare_sentence
+    assert "Never ahead" not in rare_sentence
+    assert "over 99% of futures" in nearly_sentence
+    assert "every future" not in nearly_sentence
+    assert rare_sentence == "Ahead in under 1% of futures"
 
 
 def test_synthetic_runs_can_be_paired(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
@@ -264,10 +264,7 @@ def test_synthetic_runs_can_be_paired(config: ConfigSet, runs: tuple[ScenarioRes
     assert counted is not None
     wins, n_paths = counted
     sentence = compare.ahead_sentence(other, base)
-    assert other.name in sentence
-    assert base.name in sentence
-    assert "same 10 futures" in sentence
-    assert compare.format_ahead_share(wins, n_paths) in sentence
+    assert sentence == "Never ahead" or compare.format_ahead_share(wins, n_paths) in sentence
     assert "82.37" not in sentence
 
 
@@ -287,10 +284,11 @@ def test_results_show_how_often_a_scenario_ends_ahead(
     sentence = compare.ahead_sentence(runs[1], runs[0])
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see(compare.AHEAD_HEADING)
+        await user.should_see(f"Compared with {runs[0].name}")
+        await user.should_see(compare.LEAD_NOTE)
         await user.should_see(compare.AHEAD_NOTE)
         await user.should_see(sentence)
-        assert _texts(shell.results).count(sentence) == 1
+        assert len(user.find(marker=f"ahead:{runs[1].name}").elements) == 1
 
         user.find(marker=f"inspect:{runs[1].name}").click()
         await user.should_see(sentence)
@@ -308,7 +306,7 @@ def test_single_scenario_explains_how_to_compare(
         await user.should_see("Run at least two scenarios to compare them.")
         picker = next(iter(user.find(ui.select, marker="reference").elements))
         assert not picker.enabled
-        assert compare.AHEAD_HEADING not in _texts(shell.results)
+        assert compare.LEAD_NOTE not in _texts(shell.results)
 
     _visit(state, check)
 
@@ -340,6 +338,4 @@ def test_gap_comes_from_the_engine(runs: tuple[ScenarioResult, ...]) -> None:
     assert compare.paired_gap(runs[1], runs[0]) == expected
     assert compare.paired_gap(runs[0], runs[0]) is None
     gap = replace(expected, p10=-2_000, p50=0, p90=12_500)
-    assert compare.gap_sentence(gap) == (
-        "Typical gap £0, with 8 in 10 gaps between −£2,000 and +£12,500."
-    )
+    assert compare.gap_sentence(gap) == ("Typical gap £0\n8 in 10 gaps: −£2,000 to +£12,500")

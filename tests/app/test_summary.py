@@ -15,6 +15,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app import results
 from app.adapter import ScenarioResult, SkippedEvent, StressOutcome, load_inputs, run_scenarios
+from app.inputs import period
 from app.layout import Shell
 from app.results import charts, compare, summary
 from app.state import AppState
@@ -111,6 +112,7 @@ def test_extension_length_is_capped() -> None:
 
     assert summary.extended_months(skipped(30, 108)) == 120
     assert summary.extended_months(skipped(595)) == MAX_SIMULATION_MONTHS
+    assert summary.extended_months(skipped(30, 700)) == 42
 
 
 def test_skipped_events_are_merged(runs: tuple[ScenarioResult, ...]) -> None:
@@ -135,7 +137,7 @@ def test_extending_includes_skipped_events(
     state = _state(config, runs)
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see("1 event starts after this run ends in Apr 2031")
+        await user.should_see("1 event starts after this run ends in Apr 2031 and has no effect")
         await user.should_not_see(marker=f"summary-buy:{runs[0].name}")
         user.find("Extend to Aug 2032 and run again").click()
         for _ in range(1500):
@@ -179,7 +181,7 @@ def test_run_at_the_limit_offers_no_extension(
     state = _state(config, (replace(runs[0], result=result, period=longest, skipped=late),))
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see("so it cannot be extended")
+        await user.should_see("so it stays out")
         await user.should_not_see(marker="extend-run")
 
     _visit(state, check)
@@ -191,7 +193,7 @@ def test_single_scenario_still_renders(config: ConfigSet, runs: tuple[ScenarioRe
 
     async def check(user: User, shell: Shell) -> None:
         await user.should_see(summary.SINGLE_NOTE)
-        await user.should_see("Could not buy the new home in 12.50% of simulated futures.")
+        await user.should_see("Could not buy the new home in 12.50% of futures")
         state.results = (replace(runs[0], skipped=()),)
         with user.client:
             shell.refresh_results()
@@ -212,3 +214,50 @@ def test_unpaired_results_still_render(config: ConfigSet, runs: tuple[ScenarioRe
         await user.should_not_see(compare.GAP_NOTE)
 
     _visit(state, check)
+
+
+def test_extend_follows_run_settings(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that the action tracks the included scenarios and a longer entered period."""
+    state = _state(config, runs)
+
+    async def check(user: User, shell: Shell) -> None:
+        with user.client:
+            for run in runs:
+                shell.runner.include(run.name, False)
+            assert _find(user, "extend-run").props.get("disabled")
+            shell.refresh_results()
+            shell.runner.include(runs[0].name, True)
+            assert not _find(user, "extend-run").props.get("disabled")
+            period.set_length(shell, 36)
+        assert _find(user, "extend-run").text == "Extend to Dec 2032 and run again"
+
+    _visit(state, check)
+
+
+def test_events_past_the_limit_stay_out(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that only reachable events offer an extension."""
+    far = SkippedEvent("far", "Far event", MAX_SIMULATION_MONTHS)
+    state = _state(config, (replace(runs[0], skipped=(far,)),))
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see("so it stays out")
+        await user.should_not_see(marker="extend-run")
+        state.results = (replace(runs[0], skipped=(*runs[0].skipped, far)),)
+        with user.client:
+            shell.refresh_results()
+        assert _find(user, "extend-run").text == "Extend to Aug 2032 and run again"
+
+    _visit(state, check)
+
+
+def test_identical_scenarios_are_level(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that a full tie says so and shows no gap."""
+    twin = replace(runs[0], result=replace(runs[0].result, name=runs[1].name))
+
+    async def check(user: User, shell: Shell) -> None:
+        assert _find(user, f"ahead:{twin.name}").text == "Level in every future"
+        await user.should_not_see(marker=f"gap:{twin.name}")
+
+    _visit(_state(config, (runs[0], twin)), check)

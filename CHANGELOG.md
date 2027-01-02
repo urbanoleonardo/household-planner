@@ -25,7 +25,10 @@ release yet.
 - Change or leave out a shared event in one scenario, and override starting values there.
 - Link an event's start or end, or an income cap's timing, to a milestone of another event.
 - Simulate 10,000 futures by default in the app, or choose 50,000.
-- Run four stress cases on request beside the wealth range, and cancel them: a 2008-style
+- Scan a shorter results page. The breakdown by person and account and charts that are the
+  same in every scenario fold away, housing checks after the run ends take one line, and the
+  decision summary leads with how often each scenario ends ahead.
+- Run four stress cases on request at the end of the results, and cancel them: a 2008-style
   crash, 2022-style inflation, job loss, and a Bank of England stress path. When market data
   is missing, one message explains how to get it.
 - Follow total wealth and other measures over time in one chart, with optional sample futures

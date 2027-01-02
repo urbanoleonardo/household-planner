@@ -234,3 +234,37 @@ def test_side_by_side_shows_the_new_groups(
         assert group_heading(pension_row)[0] in texts
 
     _visit(state, check)
+
+
+def test_breakdown_folds_in_the_table_and_inspect(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that one control opens the breakdown and that it stays open on redraw."""
+
+    def one(user: User, marker: str) -> ui.element:
+        return next(iter(user.find(marker=marker).elements))
+
+    def folded(shell: Shell) -> bool:
+        return any("hp-folded" in e.classes for e in shell.results.descendants())
+
+    async def check(user: User, shell: Shell) -> None:
+        assert folded(shell)
+        user.find(marker="breakdown").click()
+        assert not folded(shell)
+        with user.client:
+            shell.refresh_results()
+        assert not folded(shell)
+
+        user.find(marker=f"more:{runs[0].name}").click()
+        assert not any(e.tag == "details" for e in one(user, f"card:{runs[0].name}").descendants())
+
+        user.find(marker=f"inspect:{runs[0].name}").click()
+        await user.should_see("Back to comparison")
+        assert "open" not in one(user, "fold:inspect-breakdown").props
+        assert "ISA" in _texts(one(user, "fold:inspect-breakdown"))
+        user.find(marker="fold:inspect-breakdown").trigger("toggle", True)
+        with user.client:
+            shell.refresh_results()
+        assert "open" in one(user, "fold:inspect-breakdown").props
+
+    _visit(_state(config, runs), check)
