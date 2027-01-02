@@ -490,7 +490,7 @@ def _together(
                     text(line, tag="li")
         fixed = [driver.name for driver in drivers if driver.id not in pages]
         if fixed:
-            text(f"Left out because they use fixed values: {', '.join(fixed)}.", "hp-mnote")
+            text(f"Left out because they have no saved fit: {', '.join(fixed)}.", "hp-mnote")
 
 
 def _driver_link(driver: Driver, open_driver: Callable[[str], None], where: str) -> None:

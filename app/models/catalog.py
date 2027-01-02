@@ -30,7 +30,7 @@ TABS: tuple[DriverTab, ...] = (INFLATION, INVESTMENTS, RATES_HOUSING)
 
 
 OTHER = "other"
-NOT_RUN = "The simulation cannot use this saved fit, so it still uses its fixed assumption."
+NOT_RUN = "The simulation cannot use this saved fit."
 
 
 def _group(name: str) -> str:
@@ -42,7 +42,7 @@ def _group(name: str) -> str:
 def _other_driver(driver_id: str) -> Driver:
     plain = "This page shows the data, parameters, and checks stored in this saved fit."
     name = driver_label(driver_id)
-    return Driver(driver_id, name, name, name.lower(), "", plain, lambda c: None)
+    return Driver(driver_id, name, name, name.lower(), "", plain)
 
 
 def _other_page(fits: tuple[SavedFit, ...]) -> Fitted:

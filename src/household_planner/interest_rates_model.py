@@ -17,7 +17,6 @@ import numpy as np
 import yaml
 
 from household_planner import inflation_model as inflation
-from household_planner.config import MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.fits import DataSource, SavedFit, ValidationResult
 from household_planner.inflation_model import AR1_NORMAL, CPI_TARGET, INDEPENDENT
@@ -27,6 +26,7 @@ from household_planner.model_helpers import (
     START_YEAR,
     Backtest,
     Draws,
+    FixedAssumptions,
     Prior,
     RateNoise,
     Scores,
@@ -433,8 +433,8 @@ def backtest_checks(result: Backtest, accepted_spread: bool = False) -> list[Val
     return checks
 
 
-def fixed_paths(priors: MarketPriors, n_paths: int, seed: int) -> dict[str, np.ndarray]:
-    """Return yearly rates from the engine's current fixed assumptions."""
+def fixed_paths(priors: FixedAssumptions, n_paths: int, seed: int) -> dict[str, np.ndarray]:
+    """Return yearly rates from the fixed comparison assumptions."""
     shape = (LONG_HORIZON, n_paths)
     z = RateNoise(seed, "fixed").standard_normal(shape)
     u = np.clip(
@@ -641,7 +641,7 @@ def _evaluate_spread(
 def fit_interest_rates(
     series: Mapping[str, RateSeries],
     cpi_series: inflation.Series,
-    fixed_priors: MarketPriors,
+    fixed_priors: FixedAssumptions,
     long_record: Mapping[str, RateSeries] | None = None,
     n_draws: int = 4_000,
     seed: int = 2026,

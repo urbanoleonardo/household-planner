@@ -253,5 +253,5 @@ def source_note(fits: LoadedFits) -> str:
 
 
 def fixed_drivers(fits: LoadedFits) -> tuple[str, ...]:
-    """Return the registered drivers that have no fit and so use fixed values."""
+    """Return the registered drivers that have no fit."""
     return tuple(driver for driver in registered_drivers(fits) if driver not in fits)

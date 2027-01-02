@@ -200,14 +200,11 @@ def test_futures_source_can_be_replaced() -> None:
     assert calls == ["cpi", "rpi"] and pages["cpi"].futures is None
 
 
-def test_catalog(config: ConfigSet) -> None:
-    """Check the drivers on the Overview and their fixed assumptions."""
+def test_catalog() -> None:
+    """Check the drivers on the Overview."""
     drivers = catalog.drivers()
     assert len(drivers) == 10
     assert catalog.tab_of("rpi") is catalog.TABS[0] and catalog.tab_of("equity") is None
-    fixed = {driver.id: driver.fixed(config) for driver in drivers}
-    assert fixed["cpi"] is not None and fixed["rpi"] is not None
-    assert fixed["rpi"].typical > fixed["cpi"].typical
     assert rate(-0.00001) == "0.00%"
 
 
@@ -259,7 +256,7 @@ def test_driver_page_sections() -> None:
 
     async def visit() -> None:
         def root() -> None:
-            page.render(CPI_DRIVER, fitted, None, PERIOD, [user_link], opened.append)
+            page.render(CPI_DRIVER, fitted, PERIOD, [user_link], opened.append)
 
         async with user_simulation(root) as user:
             await user.open("/")
@@ -305,7 +302,7 @@ def test_users_of_inflation(config: ConfigSet) -> None:
     ]
 
 
-def test_no_saved_fits_shows_fixed_values(
+def test_no_saved_fits_shows_empty_state(
     config: ConfigSet, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Check the empty state and the Overview cards."""
@@ -316,9 +313,9 @@ def test_no_saved_fits_shows_fixed_values(
         await user.should_see("No saved models yet", retries=100)
         for driver in catalog.drivers():
             user.find(marker=f"card:{driver.id}")
-        await user.should_see("Uses fixed values")
+        await user.should_see("No saved fit")
         user.find(marker="card:cpi").click()
-        await user.should_see("This driver uses fixed values.", retries=100)
+        await user.should_see("This driver has no saved fit.", retries=100)
         for section in SECTIONS:
             user.find(marker=f"section:{section}")
         user.find("View synthetic example").click()

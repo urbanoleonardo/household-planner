@@ -21,7 +21,6 @@ from app.models.driver import (
     History,
     InputLink,
     Parameter,
-    Range,
     bands,
     number,
     points,
@@ -84,35 +83,6 @@ _INDICES = {
 }
 
 
-def _fixed_equity(config: ConfigSet) -> Range:
-    return Range(config.market.isa_return_mean)
-
-
-def _fixed_accounts(config: ConfigSet) -> str:
-    market = config.market
-    return (
-        f"The ISA and child savings use the ISA return of {rate(market.isa_return_mean)}, "
-        f"pensions use the Pension return of {rate(market.pension_return_mean)}, and share "
-        f"awards (RSUs) are valued at {market.rsu_value_multiplier_mean:.2f} × their grant. "
-        "These are set in Market assumptions (advanced)."
-    )
-
-
-def _fixed_bonds(config: ConfigSet) -> str:
-    return (
-        "Without a saved fit, pensions use the Pension return of "
-        f"{rate(config.market.pension_return_mean)} set in Market assumptions (advanced)."
-    )
-
-
-def _fixed_fx(config: ConfigSet) -> str:
-    del config
-    return (
-        "Without a saved fit, the exchange rate stays unchanged. Every job's share awards "
-        "(RSUs) use the pounds per US dollar in Market assumptions."
-    )
-
-
 def _equity(index: str) -> Driver:
     name, subject, phrase, source, plain = _INDICES[index]
     unit = f"% per year in {INDEX_CURRENCIES[index]}"
@@ -123,11 +93,8 @@ def _equity(index: str) -> Driver:
         phrase,
         source,
         plain,
-        _fixed_equity,
         unit=unit,
         basis="in US dollars before fees",
-        fixed_basis="from the ISA return assumption",
-        fixed_detail=_fixed_accounts,
     )
 
 
@@ -143,8 +110,6 @@ BOND_DRIVER = Driver(
     "Bond returns earn the 10-year gilt yield and lose value when that yield rises. The yield "
     "drifts back toward a long-run average. The model leaves out credit risk and the shape of "
     "the yield curve, and understates extreme months. Unless the correlations between drivers are in use, it moves independently of equity and the exchange rate.",
-    lambda c: None,
-    fixed_detail=_fixed_bonds,
 )
 FX_DRIVER = Driver(
     USD_GBP,
@@ -155,11 +120,8 @@ FX_DRIVER = Driver(
     "The value of one US dollar in pounds wanders with no expected direction. A fall in the "
     "dollar lowers the pound value of unhedged dollar holdings and share awards (RSUs). The "
     "model understates extreme months and, unless the correlations between drivers are in use, moves independently of equity and bonds.",
-    lambda c: Range(0.0),
     unit="% change per year",
     basis="change in the dollar against the pound",
-    fixed_basis="as an unchanged exchange rate",
-    fixed_detail=_fixed_fx,
 )
 DRIVERS = tuple(
     replace(driver, needs_fit=True) for driver in (*EQUITY_DRIVERS, BOND_DRIVER, FX_DRIVER)

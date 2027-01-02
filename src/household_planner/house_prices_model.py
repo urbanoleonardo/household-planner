@@ -17,12 +17,10 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from household_planner.config import MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
 from household_planner.fits import SavedFit, ValidationResult
 from household_planner.inflation_model import AR1_NORMAL, INDEPENDENT, Series, load_series
-from household_planner.macro import Macro
 from household_planner.model_helpers import (
     BACKTEST_START,
     HORIZONS,
@@ -31,6 +29,8 @@ from household_planner.model_helpers import (
     Backtest,
     Draws,
     Fitter,
+    FixedAssumptions,
+    FixedDraws,
     Prior,
     Scores,
     add_score,
@@ -354,15 +354,17 @@ def growth_history_checks(rates: np.ndarray, histories: np.ndarray) -> list[Vali
     return results
 
 
-def fixed_assumption_paths(priors: MarketPriors, years: int, n_paths: int, seed: int) -> np.ndarray:
-    """Return yearly real home value growth from the engine's current fixed assumptions."""
+def fixed_assumption_paths(
+    priors: FixedAssumptions, years: int, n_paths: int, seed: int
+) -> np.ndarray:
+    """Return yearly real home value growth from the fixed comparison assumptions."""
     source = DrawSource(seed, n_paths)
-    macro = Macro(priors, source, n_paths)
+    macro = FixedDraws(priors, source, n_paths)
     index = [np.ones(n_paths)]
     growth = []
     for month in range(12 * years):
         source.set_month(month)
-        cumulative = macro.inflation(month).cumulative
+        cumulative = macro.cpi_index(month)
         if month % 12 == 11:
             index.append(cumulative.copy())
             nominal = np.clip(
@@ -543,7 +545,7 @@ def fit_house_prices(
     series: Mapping[str, HouseSeries],
     cpi: Series,
     long_record: np.ndarray,
-    fixed_priors: MarketPriors,
+    fixed_priors: FixedAssumptions,
     key: str = f"{UNITED_KINGDOM}.all",
     n_draws: int = 4_000,
     seed: int = 2026,

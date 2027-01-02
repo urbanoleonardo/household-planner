@@ -171,7 +171,7 @@ def test_links_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path: Path)
 def test_links_without_correlations(
     config: ConfigSet, fits: dict[str, SavedFit], tmp_path: Path
 ) -> None:
-    """Check that missing correlations and fixed drivers are marked."""
+    """Check that missing correlations and unfitted drivers are marked."""
     _save(tmp_path, {name: fits[name] for name in InflationProcess.drivers})
 
     async def check(user: User, shell: Shell) -> None:
@@ -179,7 +179,7 @@ def test_links_without_correlations(
         await user.should_see(marker="tab:links", retries=100)
         user.find(marker="tab:links").click()
         await user.should_see("No saved correlations between drivers are loaded")
-        await user.should_see("Left out because they use fixed values: Developed-market equity")
+        await user.should_see("Left out because they have no saved fit: Developed-market equity")
         await user.should_see("Would follow once a saved fit is available:")
         await user.should_not_see(marker="score:bond_returns")
 

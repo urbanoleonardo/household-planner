@@ -9,12 +9,11 @@ import pytest
 import yaml
 
 from household_planner import interest_rates_model as rates
-from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.fits import ValidationResult, read_fit, write_fit
 from household_planner.inflation_model import Series
-from household_planner.model_helpers import Backtest
+from household_planner.model_helpers import Backtest, FixedAssumptions
 
-PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+PRIORS = FixedAssumptions()
 
 
 def _draws(n: int = 1, **values: float) -> dict[str, np.ndarray]:

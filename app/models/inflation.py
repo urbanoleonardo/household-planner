@@ -20,7 +20,6 @@ from app.models.driver import (
     FuturesSource,
     History,
     Parameter,
-    Range,
     bands,
     number,
     points,
@@ -31,9 +30,7 @@ from app.models.driver import (
 )
 from household_planner import correlations
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar, SimulationPeriod
-from household_planner.config import ConfigSet
 from household_planner.draws import DrawSource
-from household_planner.events.scenario import resolve_period
 from household_planner.fits import DataSource, SavedFit, ValidationResult
 from household_planner.inflation_model import Series, load_series, yearly_rates
 from household_planner.macro import (
@@ -56,30 +53,6 @@ def _years(period: SimulationPeriod) -> int:
     return math.ceil(period.months / MONTHS_PER_YEAR)
 
 
-def _fixed_cpi(config: ConfigSet) -> np.ndarray:
-    path = np.asarray(config.market.cpi_path, dtype=float)
-    years = np.minimum(np.arange(_years(resolve_period(config.household))), path.size - 1)
-    return path[years]
-
-
-def fixed_cpi(config: ConfigSet) -> Range:
-    """Return the configured CPI assumption over the simulation period."""
-    return Range(float(_fixed_cpi(config).mean()))
-
-
-def fixed_rpi(config: ConfigSet) -> Range:
-    """Return the configured RPI assumption over the simulation period."""
-    market = config.market
-    cpi = _fixed_cpi(config)
-    starts = np.arange(cpi.size) * MONTHS_PER_YEAR
-    wedge = np.where(
-        starts < market.rpi_reform_month_offset,
-        market.rpi_wedge_pre_reform,
-        market.rpi_wedge_post_reform,
-    )
-    return Range(float((cpi + wedge).mean()))
-
-
 CPI_DRIVER = Driver(
     CPI,
     "CPI inflation",
@@ -90,7 +63,6 @@ CPI_DRIVER = Driver(
     "long-run average and keeps part of last year's movement. It gives a plausible range "
     "rather than a precise forecast, produces low inflation more often than recent history, "
     "and does not cover a 1970s-style period of high inflation.",
-    fixed_cpi,
     high_is_bad=True,
 )
 RPI_DRIVER = Driver(
@@ -102,7 +74,6 @@ RPI_DRIVER = Driver(
     "RPI is modeled as CPI plus a gap. The gap changes after the RPI reform, which phases in "
     "from February 2030 to February 2031. The gap after the reform is learned from CPIH "
     "history, since no observed RPI exists for it yet, and the gap moves independently of CPI.",
-    fixed_rpi,
     high_is_bad=True,
     marker=(RPI_REFORM, "RPI reform"),
 )

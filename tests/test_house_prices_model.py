@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 import yaml
 
-from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.fits import ValidationResult, read_fit, write_fit
 from household_planner.house_prices_model import (
     AR1_NORMAL,
@@ -40,9 +39,9 @@ from household_planner.house_prices_model import (
     splice,
 )
 from household_planner.inflation_model import Series, expected_next, load_series
-from household_planner.model_helpers import fit_ar1
+from household_planner.model_helpers import FixedAssumptions, fit_ar1
 
-PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+PRIORS = FixedAssumptions()
 ROOT = f"{UNITED_KINGDOM}.all"
 
 

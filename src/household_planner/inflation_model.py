@@ -14,11 +14,9 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from household_planner.config import MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
 from household_planner.fits import DataSource, Diagnostics, SavedFit, ValidationResult
-from household_planner.macro import Macro
 from household_planner.model_helpers import (
     BACKTEST_START,
     HORIZONS,
@@ -28,6 +26,8 @@ from household_planner.model_helpers import (
     Backtest,
     Draws,
     Fitter,
+    FixedAssumptions,
+    FixedDraws,
     Prior,
     Scores,
     add_score,
@@ -152,14 +152,16 @@ def predictive_checks(rates: np.ndarray, draws: Draws, seed: int) -> list[Valida
     return history_checks(history_statistics(rates[:, None]), simulated)
 
 
-def fixed_assumption_paths(priors: MarketPriors, years: int, n_paths: int, seed: int) -> np.ndarray:
-    """Return yearly CPI rates from the engine's current fixed assumptions."""
+def fixed_assumption_paths(
+    priors: FixedAssumptions, years: int, n_paths: int, seed: int
+) -> np.ndarray:
+    """Return yearly CPI rates from the fixed comparison assumptions."""
     source = DrawSource(seed, n_paths)
-    macro = Macro(priors, source, n_paths)
+    macro = FixedDraws(priors, source, n_paths)
     index = [np.ones(n_paths)]
     for month in range(12 * years):
         source.set_month(month)
-        cumulative = macro.inflation(month).cumulative
+        cumulative = macro.cpi_index(month)
         if month % 12 == 11:
             index.append(cumulative.copy())
     levels = np.array(index)
@@ -303,7 +305,7 @@ def _saved(
 
 def fit_inflation(
     series: Mapping[str, Series],
-    fixed_priors: MarketPriors,
+    fixed_priors: FixedAssumptions,
     fat_tailed: Callable[[np.ndarray, Prior, int, int], tuple[Draws, Diagnostics]] | None = None,
     n_draws: int = 4_000,
     seed: int = 2026,

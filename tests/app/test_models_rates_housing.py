@@ -17,8 +17,8 @@ from nicegui.testing.user_simulation import user_simulation
 from app import adapter
 from app.fits import FITS_FOLDER
 from app.layout import Shell
-from app.models import catalog, charts, links, page
-from app.models.driver import Futures, FuturesRequest, rate
+from app.models import catalog, charts, links
+from app.models.driver import Futures, FuturesRequest
 from app.models.inflation import EXAMPLE_NOTE, EngineFutures
 from app.models.licences import SYNTHETIC, licence_of
 from app.models.rates_housing import (
@@ -93,25 +93,14 @@ def _with_home(config: ConfigSet, area: str, kind: str) -> ConfigSet:
     )
 
 
-def test_tab_and_overview_drivers(config: ConfigSet) -> None:
+def test_tab_and_overview_drivers() -> None:
     """Check that the tab holds the four drivers and the Overview lists each once."""
     assert RATES_HOUSING in catalog.TABS and RATES_HOUSING.label == "Rates and housing"
     assert tuple(driver.id for driver in RATES_HOUSING.drivers) == IDS
     listed = [driver.id for driver in catalog.drivers()]
     assert all(listed.count(driver) == 1 for driver in IDS)
-    for driver in RATES_HOUSING.drivers:
-        assert driver.fixed(config) is not None
     assert charts.ends(BANK_RATE_DRIVER) == charts.ends(MORTGAGE_DRIVER) == (4, 0)
     assert charts.ends(SAVINGS_DRIVER) == charts.ends(HOUSING_DRIVER) == (0, 4)
-
-
-def test_fixed_figures_state_their_basis(config: ConfigSet) -> None:
-    """Check that fixed mortgage and house price figures say what they measure."""
-    mortgage = page.fixed_text(MORTGAGE_DRIVER.fixed(config), MORTGAGE_DRIVER.basis)
-    housing = page.fixed_text(HOUSING_DRIVER.fixed(config), HOUSING_DRIVER.basis)
-    assert f"at {REFERENCE}, from" in mortgage
-    assert housing.endswith("growth after inflation.")
-    assert page.fixed_text(BANK_RATE_DRIVER.fixed(config)).endswith("%.")
 
 
 def test_pages_read_saved_fits(config: ConfigSet) -> None:
@@ -172,7 +161,7 @@ def test_missing_and_partial_fits(config: ConfigSet) -> None:
     rates = {n: f for n, f in fits.items() if n not in (*InflationProcess.drivers, HOME)}
     pages = read_rates_housing(replace(request, fits=rates), EngineFutures(), EMPTY)
     assert set(pages) == {"policy", "mortgage", "savings"}
-    assert pages["policy"].history is None and pages["policy"].futures is not None
+    assert pages["policy"].history is None and pages["policy"].futures is None
 
     alone = read_rates_housing(replace(request, fits={HOME: fits[HOME]}), EngineFutures(), EMPTY)
     assert set(alone) == {"housing"}
@@ -253,17 +242,15 @@ def test_rates_tab_in_the_app(config: ConfigSet, tmp_path: Path) -> None:
         with user.scope(marker="card:mortgage"):
             await user.should_see(f"at {REFERENCE}")
         with user.scope(marker="card:housing"):
-            await user.should_see("growth after inflation")
+            await user.should_see("No fitted model")
         user.find(marker="tab:rates").click()
         await user.should_see("Long-run average when CPI is 2.00%")
         await user.should_see("Pessimistic is the 90th percentile")
         user.find(marker="driver:mortgage").click()
         await user.should_see(f"The mortgage rate at {REFERENCE} is typically")
         user.find(marker="driver:housing").click()
-        await user.should_see("This driver uses fixed values.")
-        fixed = HOUSING_DRIVER.fixed(config)
-        assert fixed is not None
-        await user.should_see(f"fixed assumption of {rate(fixed.typical)} growth after inflation.")
+        await user.should_see("This driver has no saved fit.")
+        await user.should_see("The simulation needs a saved fit for this driver.")
         user.find("Edit in Inputs").click()
         assert shell.root.props["data-pane"] == "inputs"
         user.find(marker="model:mortgage.purchase_price_gbp").click()
