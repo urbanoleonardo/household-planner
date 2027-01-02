@@ -182,7 +182,7 @@ class Form:
                 if not value:
                     self._add(target, here, definition, definition.label, heading)
                 for i, item in enumerate(value):
-                    if is_dataclass(item):
+                    if is_dataclass(item) and not isinstance(item, TimingReference):
                         title = getattr(item, "name", None) or definition.items[-1].format(n=i + 1)
                         self._collect(item, (*here, i), target, title)
                     else:

@@ -22,6 +22,8 @@ release yet.
   them, and shows how often the household could not buy a New home.
 - Edit the market inputs that still affect a run. The app hides the unused ones, and the home
   input is labeled **Home value today**.
+- Change or leave out a shared event in one scenario, and override starting values there.
+- Link an event's start or end, or an income cap's timing, to a milestone of another event.
 - Simulate 10,000 futures by default in the app, or choose 50,000.
 - Run four stress cases on request beside the wealth range, and cancel them: a 2008-style
   crash, 2022-style inflation, job loss, and a Bank of England stress path. When market data

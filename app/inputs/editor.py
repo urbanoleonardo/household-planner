@@ -14,7 +14,6 @@ from app.edits import Path, replace_at, value_at
 from app.inputs.fields import (
     END_FIELDS,
     HIDDEN_VALUES,
-    MILESTONE_LABELS,
     FieldDef,
     Kind,
     event_label,
@@ -23,8 +22,19 @@ from app.inputs.fields import (
 )
 from app.inputs.form import month_label
 from app.inputs.household import KEEP_IN_PLACE, ON_RESET_ALL, EditableForm
+from app.inputs.timing import (
+    TimingContext,
+    TimingControl,
+    broken_link,
+    default_month,
+    describe_link,
+    event_names,
+    is_timing,
+    milestone_label,
+    resolve_link,
+)
 from app.style import box, button, text
-from household_planner.calendar import MONTHS_PER_YEAR, Calendar, CalendarMonth
+from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import ConfigError, EventHousehold
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, TimingReference
@@ -44,7 +54,6 @@ CSS = """
 .hp-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .hp-editor-title { overflow-wrap: anywhere; }
 .hp-milestones { margin: 0; padding-left: 18px; font-size: 13px; }
-.hp-end { display: flex; flex-direction: column; gap: 2px; }
 .hp-last-month:empty { display: none; }
 """
 
@@ -105,11 +114,6 @@ def resolve(
     )
 
 
-def milestone_label(name: str) -> str:
-    """Return the label of a milestone."""
-    return MILESTONE_LABELS.get(name, readable(name))
-
-
 def _editor_problem(
     error: ConfigError,
     household: EventHousehold,
@@ -129,7 +133,7 @@ def describe(error: ConfigError, events: tuple[EventConfig[Any], ...]) -> str:
     if match is None:
         return str(error)
     names = {event.id: event.name for event in events}
-    problem = match["problem"]
+    problem = broken_link(match["problem"], names) or match["problem"]
     for event_id, name in names.items():
         problem = problem.replace(f"'{event_id}'", f"'{name}'")
     event = next((e for e in events if e.id == match["event"]), None)
@@ -195,10 +199,21 @@ class _EventForm(EditableForm):
         self, editor: _Editor, baseline: EventConfig[Any], value: EventConfig[Any]
     ) -> None:
         self._editor = editor
-        self._ends: dict[Path, tuple[ui.input, ui.checkbox]] = {}
+        self._timings: dict[Path, TimingControl] = {}
+        self._timing = TimingContext(
+            editor.calendar,
+            editor.period.months,
+            lambda: self.value,
+            editor._events,
+            editor.elsewhere,
+            self._default_month,
+            self.enter,
+            self._apply_timing,
+            self._flag_timing,
+            editor.names(),
+        )
         self._hints: dict[Path, ui.label] = {}
         self._born: dict[Path, ui.label] = {}
-        self._syncing = False
         state = editor.shell.state
         assert state.config is not None
         super().__init__(
@@ -230,6 +245,8 @@ class _EventForm(EditableForm):
 
     def _render_field(self, path: Path, definition: FieldDef, label: str) -> Any:
         control = super()._render_field(path, definition, label)
+        if path in self._timings:
+            control.element.classes("hp-wide")
         if self._is_end(path):
             with control.element:
                 hint = text("", "hp-muted hp-last-month")
@@ -261,60 +278,48 @@ class _EventForm(EditableForm):
             return ui.select(
                 options, value=shown, on_change=lambda e: self.edit(path, e.value)
             ).props("outlined dense options-dense")
+        if is_timing(self.value, path) and not self._editor.readonly:
+            last = path[-1]
+            label = definition.item_label(last) if isinstance(last, int) else definition.label
+            timing = TimingControl(self._timing, path, label, value, self._is_end(path))
+            self._timings[path] = timing
+            return timing.element
         if isinstance(value, TimingReference):
             label = self._editor.link(value)
             month = self._editor.month(value, path)
             if month is not None:
                 label = f"{label} ({month_label(self._calendar.month_at(month))})"
             return text(label, "hp-fixed")
-        if not self._is_end(path):
-            return super()._widget(path, definition, kind, value)
-        holder = box("hp-end")
-        with holder:
-            entry = ui.input().props("outlined dense type=month")
-            entry.props["aria-label"] = definition.label
-            entry.mark(f"month:{'.'.join(map(str, path))}")
-            entry.on_value_change(lambda e: self._enter_end(path, e.value or ""))
-            until = ui.checkbox("Until the end", on_change=lambda e: self._toggle(path, e.value))
-            until.mark(f"until:{'.'.join(map(str, path))}")
-        self._ends[path] = (entry, until)
-        self._show_end(path, value)
-        return holder
+        return super()._widget(path, definition, kind, value)
 
-    def _show_end(self, path: Path, value: int | None) -> None:
-        entry, until = self._ends[path]
-        on_display = getattr(self, "on_display", None)
-        if on_display is not None:
-            on_display(path, value)
-        self._syncing = True
-        try:
-            until.set_value(value is None)
-            entry.set_visibility(value is not None)
-            if value is not None:
-                entry.set_value(str(self._calendar.month_at(value)))
-        finally:
-            self._syncing = False
+    def _default_month(self, path: Path) -> int:
+        loaded = value_at(self._baseline, path)
+        return default_month(self._editor.start(), self._is_end(path), loaded)
 
-    def _enter_end(self, path: Path, entered: str) -> None:
-        if not self._syncing and value_at(self.value, path) is not None:
-            self.enter(path, entered)
-
-    def _toggle(self, path: Path, open_ended: bool | None) -> None:
-        if self._syncing:
-            return
-        value = None
-        if not open_ended:
-            loaded = value_at(self._baseline, path)
-            start = self._editor.start() or 0
-            value = loaded if isinstance(loaded, int) else start + MONTHS_PER_YEAR
-        self._show_end(path, value)
+    def _apply_timing(self, path: Path, value: Any) -> None:
+        if self.on_display is not None:
+            self.on_display(path, value)
         self.edit(path, value)
 
+    def _flag_timing(self, path: Path, problem: str | None) -> None:
+        self._flag(self._controls[path], problem)
+
+    def reset(self, path: Path) -> None:
+        """Restore one field, unless that would make a circular link."""
+        if path in self._timings:
+            problem = self._timing.refusal(path, value_at(self._baseline, path))
+            if problem is not None:
+                self._timings[path].refuse(problem)
+                return
+        super().reset(path)
+
     def _display(self, path: Path, value: Any) -> None:
-        if path in self._ends:
-            self._show_end(path, value)
-        else:
+        if path not in self._timings:
             super()._display(path, value)
+            return
+        if self.on_display is not None:
+            self.on_display(path, value)
+        self._timings[path].show(value)
 
     def _settle(self, path: Path, value: Any) -> Any:
         owner = type(value_at(self.value, path[:-1]))
@@ -461,6 +466,8 @@ class _EventForm(EditableForm):
                     self._display(path, value_at(self.value, path))
                 if control.definition.kind is Kind.AGE:
                     self._check(control, value_at(self.value, path))
+        for timing in self._timings.values():
+            timing.refresh()
         for path, hint in self._hints.items():
             month = self._editor.month(value_at(self.value, path), path)
             if month is None:
@@ -541,6 +548,23 @@ class _Editor:
     def _events(self) -> tuple[EventConfig[Any], ...]:
         return known_events(timing_source(self.shell.state), self.shell.state.selected)
 
+    def names(self) -> dict[str, str]:
+        """Return event names, including those of events deleted since loading."""
+        state = self.shell.state
+        assert state.config is not None and state.baseline is not None
+        return event_names(state.baseline.household, state.config.household)
+
+    def elsewhere(self) -> list[tuple[str, tuple[EventConfig[Any], ...]]]:
+        """Return the scenarios that use this shared event unchanged."""
+        if self.shell.state.selected is not None:
+            return []
+        source = timing_source(self.shell.state)
+        return [
+            (s.name, known_events(source, s.name))
+            for s in source.scenarios
+            if self.event.id not in s.remove_events and all(e.id != self.event.id for e in s.events)
+        ]
+
     def _resolved(self) -> ResolvedEvents | None:
         try:
             return resolve(self._events(), self.shell.state.selected, self.period.months)
@@ -551,32 +575,19 @@ class _Editor:
         """Return the event's resolved start month."""
         resolved = self._resolved()
         if resolved is None:
-            start = self.event.timing.start
-            return start if isinstance(start, int) else None
+            return resolve_link(self._events(), self.event.timing.start, self.period.months)
         return next(e.timing.start for e in resolved.events if e.id == self.event.id)
 
     def month(self, value: Any, path: Path) -> int | None:
         """Return the resolved month of a timing value."""
         if value is None or isinstance(value, int):
             return value
-        resolved = self._resolved()
-        if resolved is None:
-            return None
-        try:
-            return resolved.resolve_month(value, self.event.id, ".".join(map(str, path)))
-        except ConfigError:
-            return None
+        return resolve_link(self._events(), value, self.period.months)
 
     def link(self, value: TimingReference) -> str:
         """Describe a linked timing with the linked event's name."""
-        names = {e.id: e.name for e in self._events()}
-        target = names.get(value.event, value.event)
-        offset = value.offset_months
-        when = ""
-        if offset:
-            unit = "month" if abs(offset) == 1 else "months"
-            when = f"{abs(offset)} {unit} {'after' if offset > 0 else 'before'} "
-        return f"Linked: {when}{target}, {milestone_label(value.milestone).lower()}"
+        names = {**self.names(), **{e.id: e.name for e in self._events()}}
+        return f"Linked: {describe_link(value, names)}"
 
     def update(self, event: EventConfig[Any]) -> None:
         """Store an edited event."""

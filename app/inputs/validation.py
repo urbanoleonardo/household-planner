@@ -23,6 +23,7 @@ from app.inputs.fields import (
 )
 from app.inputs.form import month_label
 from app.inputs.household import FORMS, ON_RESET_ALL, EditableForm
+from app.inputs.timing import broken_link, event_names
 from app.style import box, text
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
@@ -145,7 +146,7 @@ def _fields(owner: Any, path: Path = ()) -> Iterable[tuple[Path, FieldDef, Any]]
             yield from _fields(value, here)
         elif isinstance(value, tuple):
             for i, item in enumerate(value):
-                if is_dataclass(item):
+                if is_dataclass(item) and not isinstance(item, TimingReference):
                     yield from _fields(item, (*here, i))
                 else:
                     yield (*here, i), definition, item
@@ -170,7 +171,7 @@ def _field_label(root: Any, path: Path) -> str:
     for key in path:
         if isinstance(key, int):
             item = owner[key]
-            if is_dataclass(item):
+            if is_dataclass(item) and not isinstance(item, TimingReference):
                 fallback = f"{parts[-1]} {key + 1}" if parts else f"Entry {key + 1}"
                 parts.append(getattr(item, "name", None) or fallback)
             elif definition is not None:
@@ -289,7 +290,11 @@ def _path(root: Any, key: str | None) -> Path | None:
             return None
         path.append(part)
         owner = getattr(owner, part)
-    if isinstance(owner, tuple) and owner and not is_dataclass(owner[0]):
+    if (
+        isinstance(owner, tuple)
+        and owner
+        and (not is_dataclass(owner[0]) or isinstance(owner[0], TimingReference))
+    ):
         path.append(0)
     elif is_dataclass(owner) and not isinstance(owner, TimingReference):
         return None
@@ -304,6 +309,7 @@ class _Checker:
         self.household = config.household
         self.calendar = editor.calendar_of(self.household, current_month)
         self.found: dict[tuple[Any, ...], Problem] = {}
+        self.loaded = config.household
 
     def add(self, problem: Problem) -> None:
         self.found.setdefault(problem.location, problem)
@@ -347,7 +353,8 @@ class _Checker:
             return
         names = _plain_names(self.household, scope if names_from is None else names_from)
         message = readable_message(_detail(error), root, self.calendar, names)
-        rewritten, path = _plain_fields(error, self.household, root, path, names)
+        known = {**event_names(self.loaded, self.household), **names}
+        rewritten, path = _plain_fields(error, self.household, root, path, known)
         if rewritten is not None:
             message = rewritten
         if (
@@ -391,6 +398,7 @@ class _Checker:
         self.add(Problem(name, SCENARIO, None, (label,), f"{name} › {label}", message))
 
 
+_CYCLE = re.compile(r"timing cycle: (.*)\.$")
 _LEAVE_OVERLAP = re.compile(
     r"overlaps event '(?P<other>[^']+)' on resource 'leave:(?P<member>[^']+)'"
 )
@@ -546,7 +554,8 @@ def check(
     """
     names = set(names)
     checker = _Checker(config, current_month)
-    fallback = (baseline or config).household.household
+    checker.loaded = (baseline or config).household
+    fallback = checker.loaded.household
     household = config.household
     checker.limits(None, HOUSEHOLD, household.household)
     _current_job_limits(checker, household.household)
@@ -664,6 +673,14 @@ def _plain_fields(
 ) -> tuple[str | None, Path | None]:
     """Return a plain income-cap or budget-check message, if this error has one."""
     text_ = str(error)
+    broken = broken_link(text_, names)
+    if broken is not None:
+        return broken, path
+    cycle = _CYCLE.search(text_)
+    if cycle is not None:
+        ids = dict.fromkeys(node.rsplit(".", 1)[0] for node in cycle[1].split(" -> "))
+        linked = " and ".join(names.get(i, i) for i in ids)
+        return f"Circular link between {linked}. Set one of them to a fixed month.", path
     if isinstance(root, EventConfig) and isinstance(root.config, ChildConfig):
         match = _CAP_INDEX.search(error.key or "")
         cap = None
@@ -743,7 +760,7 @@ def plain_event_error(
         )
     if root is None:
         return None
-    names = {event.id: event.name for event in events}
+    names = {**event_names(household), **{event.id: event.name for event in events}}
     for member in household.household.members:
         if member.current_job is not None:
             names[f"members.{member.id}.current_job"] = f"{member.name}'s current job"
@@ -914,9 +931,9 @@ class Validation:
         for form in self._forms():
             form.on_display = partial(self._displayed, form)
             for control in form._controls.values():
-                widget = _entry(control.element)
-                if widget is not None:
-                    widget.on_value_change(self._entered)
+                for widget in control.element.descendants():
+                    if isinstance(widget, ui.input):
+                        widget.on_value_change(self._entered)
             for (key, path), (entered, _) in list(self._entries.items()):
                 control = form._controls.get(path) if key == form.key else None
                 widget = _entry(control.element) if control is not None else None
@@ -1102,7 +1119,20 @@ _ENTRY_MESSAGES = frozenset({"Enter a number.", "Enter a whole number.", "Choose
 
 
 def _entry(element: ui.element) -> ui.input | None:
-    return next((e for e in element.descendants() if isinstance(e, ui.input)), None)
+    entries = [e for e in element.descendants() if isinstance(e, ui.input)]
+    if len(entries) > 1:
+        # A timing control holds a month and an offset, and only one applies at a time.
+        return next((e for e in entries if _shown(e, element)), entries[0])
+    return entries[0] if entries else None
+
+
+def _shown(widget: ui.element, root: ui.element) -> bool:
+    node: ui.element | None = widget
+    while node is not None and node is not root:
+        if not node.visible:
+            return False
+        node = node.parent_slot.parent if node.parent_slot is not None else None
+    return True
 
 
 def _link(label: str, action: Any) -> ui.label:

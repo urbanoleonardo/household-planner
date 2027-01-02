@@ -531,6 +531,9 @@ and a New job use the same job form. Validation problems appear where they can b
 | `app/inputs/job.py` | The shared form for a current job and a New job |
 | `app/inputs/entries.py` | Spending items and savings pots in Starting setup |
 | `app/inputs/editor.py` | The editor of one life event |
+| `app/inputs/timing.py` | Setting an event's timing to a fixed month or a link to another event |
+| `app/inputs/shared.py` | Changing or leaving out shared events in one scenario |
+| `app/inputs/overrides.py` | Per-scenario overrides of starting values |
 | `app/inputs/events.py` | Adding and removing life events |
 | `app/inputs/timeline.py` | The life-event timeline |
 | `app/inputs/amounts.py` | Today's-money tags for later New job, New home, and Spending change amounts |

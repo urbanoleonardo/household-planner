@@ -149,7 +149,9 @@ def test_leaving_out_a_needed_event_explains_the_conflict() -> None:
     async def steps(user: User, state: AppState) -> None:
         _click(user, "event:child_1", "leave-out")
         await user.should_see("Car costs depends on First child in this scenario.")
-        await user.should_see("Leave out Car costs first.")
+        await user.should_see(
+            "Choose Change for this scenario in Car costs and change its timing or leave it out first."
+        )
         assert state.config == config
         _click(user, "open-dependent", "leave-out", "event:child_1", "leave-out")
         assert "disabled" in _find(user, "restore:car").props
@@ -165,7 +167,7 @@ def test_conflicts_name_a_way_out() -> None:
     assert shared.conflict(HOUSEHOLD, BUY, CHILD) is None
     own = replace(BUY, events=(replace(JOB, timing=Timing(LINK, None)),))
     found = shared.conflict(_with(HOUSEHOLD, own), own, CHILD)
-    assert found is not None and found.advice == "Delete Offer A first."
+    assert found is not None and found.advice == "Change its timing in Offer A or delete it first."
 
     capped = replace_at(
         CHILD, ("config", "income_caps", 0, "end"), TimingReference("home", "start", 0)
@@ -176,7 +178,10 @@ def test_conflicts_name_a_way_out() -> None:
     assert "Change for this scenario" in found.advice
     mine = shared.change_here(BUY, capped)
     found = shared.conflict(_with(household, mine), mine, HOME)
-    assert found is not None and found.advice == "Remove that income cap first."
+    assert (
+        found is not None
+        and found.advice == "Change that cap's timing in First child or remove the cap first."
+    )
 
     stop = replace(CAR, id="stop", name="Sell car", timing=Timing(40, None))
     stop = replace(stop, config=SpendingChangeConfig("stop", "car"))
