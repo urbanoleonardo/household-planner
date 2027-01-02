@@ -14,6 +14,9 @@ from app.style import box, button, dot, text
 if TYPE_CHECKING:
     from app.layout import Shell
 
+PAIRED_NOTE = "Total wealth in today's money, compared future by future."
+GAP_NOTE = f"{PAIRED_NOTE} The gap can differ from the difference below."
+
 _OPEN: WeakKeyDictionary[Shell, str] = WeakKeyDictionary()
 
 CSS = """
@@ -113,6 +116,9 @@ def render(shell: Shell) -> None:
                 text(compare.gap_sentence(gap), "hp-ahead-line hp-gap-lines").mark(
                     f"inspect-gap:{run.name}"
                 )
+                text(GAP_NOTE, "hp-muted")
+            elif gap is not None:
+                text(PAIRED_NOTE, "hp-muted")
         ui.html(charts.CSS, sanitize=False, tag="style")
         charts.render_assumptions(shell)
         shown = table.shown_keys(state.results)
