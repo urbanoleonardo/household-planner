@@ -25,6 +25,7 @@ from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 from household_planner.events.scenario import resolve_scenarios
 from household_planner.events.spending_change import SpendingChangeConfig
+from household_planner.jurisdictions import JURISDICTIONS, load_jurisdiction
 
 if TYPE_CHECKING:
     from app.layout import Shell
@@ -75,6 +76,7 @@ DEFAULT_GROWTH = GrowthSetting("linked", 0.0)
 DEFAULT_START = 36
 DEFAULT_AMOUNT = 200.0
 DEFAULT_ITEM_NAME = "New spending item"
+DEFAULT_CAP = 100_000.0
 
 
 @dataclass(frozen=True)
@@ -847,6 +849,13 @@ def _set_caps(
     )
 
 
+def default_cap(country: str) -> float:
+    """Return the amount of a child's first income cap: the country's childcare support limit."""
+    if country in JURISDICTIONS:
+        return load_jurisdiction(country).childcare_income_limit
+    return DEFAULT_CAP
+
+
 def _new_cap(shell: Shell, form: EditableForm) -> IncomeCap:
     """Return a cap that starts at birth and ends when childcare ends."""
     state = shell.state
@@ -855,11 +864,8 @@ def _new_cap(shell: Shell, form: EditableForm) -> IncomeCap:
     members = [member.id for member in state.config.household.household.members]
     taken = {cap.member for cap in event.config.income_caps}
     person = next((member for member in members if member not in taken), members[0])
-    amount = event.config.income_caps[-1].cap_gbp if event.config.income_caps else 0.0
-    if not event.config.income_caps:
-        example = next(item for item in _all_events(_example()) if item.type == "child")
-        if example.config.income_caps:
-            amount = example.config.income_caps[0].cap_gbp
+    caps = event.config.income_caps
+    amount = caps[-1].cap_gbp if caps else default_cap(state.config.household.household.country)
     around = editor.known_events(editor.timing_source(state), state.selected) or (event,)
     try:
         resolved = editor.resolve(around, state.selected, state.config.household.simulation_months)

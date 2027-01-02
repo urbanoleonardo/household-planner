@@ -40,6 +40,8 @@ release yet.
   three years, and changing jobs, all within a five-year run.
 - Start a household from a household sheet. Without a `--household` file, a person with no
   Income row gets no job from the example.
+- Add an income cap to a Child. The first cap starts at the childcare support income limit,
+  £100,000 in the UK.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the
   README uses the UK historical fits in `fits/uk`.
 - Model life events with reusable building blocks: a New job that replaces one person's
