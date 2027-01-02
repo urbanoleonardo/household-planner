@@ -28,6 +28,8 @@ release yet.
 - Run four stress cases on request beside the wealth range, and cancel them: a 2008-style
   crash, 2022-style inflation, job loss, and a Bank of England stress path. When market data
   is missing, one message explains how to get it.
+- Follow total wealth and other measures over time in one chart, with optional sample futures
+  and exact monthly values on request.
 - Reload the page and keep edits and results. The app warns before you leave with unsaved
   edits and keeps one tab active.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the

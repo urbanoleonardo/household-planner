@@ -17,7 +17,7 @@ from nicegui.events import GenericEventArguments
 
 from app.adapter import ScenarioResult
 from app.outputs import month_label
-from app.results import charts, compare
+from app.results import charts, compare, fold
 from app.style import box, dot, text
 from household_planner.calendar import Calendar, SimulationPeriod
 from household_planner.result import (
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 DEFAULT_METRIC = "total_wealth"
 GROUPS = ("Wealth", "Each month", "Home", "Risks")
 REFERENCE_RANGE, EVERY_RANGE, NO_RANGE = "reference", "every", "none"
+WITH_SAMPLES = "samples"
 _ONLY = "only:"
 
 BASIS_LABELS: Mapping[OutputBasis, str] = MappingProxyType(
@@ -86,6 +87,7 @@ CSS = """
   position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--ink);
   transform: translateX(-50%);
 }
+.hp-monthly.hp-unmarked .hp-chosen-mark, .hp-monthly.hp-unmarked .hp-mark-key { display: none; }
 .hp-chosen-mark i {
   position: absolute; left: -0.75px; width: 8px; height: 8px; border-radius: 50%;
   border: 1px solid var(--ink); transform: translate(-50%, -50%);
@@ -318,6 +320,8 @@ class View:
         reference: Name of the reference scenario.
         period: The months the results were run with.
         shaded: Names of the scenarios whose range is shaded.
+        samples: Sampled futures of the reference scenario's total wealth.
+        complete: Whether every scenario has values of the metric.
     """
 
     metric: Metric
@@ -325,17 +329,23 @@ class View:
     reference: str
     period: SimulationPeriod
     shaded: tuple[str, ...]
+    samples: tuple[tuple[float, ...], ...] = ()
+    complete: bool = True
 
     def month(self, offset: int) -> str:
         """Return the calendar month at an offset of the run, such as `Jan 2030`."""
         return month_label(Calendar(self.period.start).month_at(offset))
 
 
-def range_options(names: Sequence[str]) -> dict[str, str]:
-    """Return the choices of which ranges to shade."""
+def range_options(names: Sequence[str], samples: bool = False) -> dict[str, str]:
+    """Return the choices of which ranges to shade, and whether to add sampled futures."""
     if len(names) == 1:
-        return {REFERENCE_RANGE: names[0], NO_RANGE: "No range"}
-    options = {REFERENCE_RANGE: "The reference", EVERY_RANGE: "Every scenario"}
+        extra = {WITH_SAMPLES: f"{names[0]}, with sample futures"} if samples else {}
+        return {REFERENCE_RANGE: names[0], **extra, NO_RANGE: "No range"}
+    options = {REFERENCE_RANGE: "The reference"}
+    if samples:
+        options[WITH_SAMPLES] = "The reference, with sample futures"
+    options[EVERY_RANGE] = "Every scenario"
     options |= {f"{_ONLY}{name}": f"{name} only" for name in names}
     return options | {NO_RANGE: "No range"}
 
@@ -370,7 +380,20 @@ def build_view(
     names = [line.name for line in lines]
     base = reference if reference in names else names[0]
     shaded = () if metric.single else _shaded(shading, names, base)
-    return View(metric, tuple(lines), base, state.results[0].period, shaded)
+    samples: tuple[tuple[float, ...], ...] = ()
+    if shading == WITH_SAMPLES and metric.key == DEFAULT_METRIC:
+        samples = next(run.wealth_paths for run in state.results if run.name == base)
+    complete = len(lines) == len(state.results)
+    return View(metric, tuple(lines), base, state.results[0].period, shaded, samples, complete)
+
+
+def identical(view: View) -> bool:
+    """Whether every scenario has the same values of the metric in every month."""
+    return (
+        view.complete
+        and len(view.lines) > 1
+        and all(line.values == view.lines[0].values for line in view.lines)
+    )
 
 
 def short_value(metric: Metric, value: float) -> str:
@@ -440,22 +463,6 @@ def topic(metric: Metric) -> str:
     return f"{metric.label} month by month · {metric.basis_label}"
 
 
-def reading(view: View) -> str:
-    """Return one sentence on how to read the chart."""
-    one = view.period.months == 1
-    mark = "point" if one else "line"
-    if view.metric.single:
-        return f"Each {mark} is that scenario's share of simulated futures up to that month."
-    if not view.shaded:
-        return f"Each {mark} is the typical outcome."
-    low, high = (end.split(" ")[0].lower() for end in view.metric.ends)
-    band = "bar" if one else "band"
-    return (
-        f"Each {mark} is the typical outcome, and the shaded {band} runs from the {low} to the "
-        f"{high} outcome."
-    )
-
-
 def axis_label(metric: Metric) -> str:
     """Return the value axis label with its unit, on two lines."""
     if metric.basis is OutputBasis.SHARE_OF_FUTURES:
@@ -476,6 +483,8 @@ def _value_limits(view: View) -> tuple[float, float]:
             shown += [min(values.p10), max(values.p90)]
         else:
             shown += [min(line.typical), max(line.typical)]
+    for sample in view.samples:
+        shown += [min(sample), max(sample)]
     low, high = min(shown), max(shown)
     if metric.is_rate:
         low = min(low, 0.0)
@@ -537,6 +546,9 @@ def _draw_lines(axes: Axes, view: View, width: float) -> None:
             axes.fill_between(
                 months, values.p10, values.p90, color=line.color, alpha=alpha, linewidth=0
             )
+    base = next(line for line in view.lines if line.name == view.reference)
+    for sample in view.samples:
+        axes.plot(list(months), sample, color=base.color, linewidth=0.8, alpha=0.35)
     for line in sorted(view.lines, key=lambda line: line.name == view.reference):
         sns.lineplot(
             x=list(months),
@@ -614,8 +626,7 @@ def _about(state: AppState, metric: Metric) -> str:
         o.threshold or 0.0 for run in state.results for o in run.outputs if o.key == "low_cash_pct"
     }
     cash = f"£{levels.pop():,.0f}" if len(levels) == 1 else "its warning level"
-    about = metric.about.replace("{cash}", cash)
-    return about if metric.single else f"{about} {MEDIAN_NOTE}"
+    return metric.about.replace("{cash}", cash)
 
 
 def _legend(view: View) -> None:
@@ -632,9 +643,13 @@ def _legend(view: View) -> None:
         if len(view.lines) > 1 and len(view.shaded) == 1:
             band += f" for {view.shaded[0]}"
         items.append((band, "hp-band"))
-    if view.period.months > 1:
-        items.append(("Chosen month", "hp-mark"))
+    if view.samples:
+        items.append((f"{len(view.samples)} simulated futures for {view.reference}", "hp-sample"))
     charts._legend(items)
+    if view.period.months > 1:
+        with box("hp-legend hp-mark-key"), box(tag="span"):
+            box("hp-swatch hp-mark", "i")
+            text("Chosen month", tag="span")
 
 
 _FRAMES: dict[tuple[View, float], tuple[float, float, float, float]] = {}
@@ -696,14 +711,32 @@ def _body(shell: Shell, view: View) -> None:
     heading = title(view)
     text(topic(view.metric), "hp-topic")
     text(heading, tag="h3").style("overflow-wrap: anywhere")
-    text(reading(view), "hp-muted")
+    about = _about(state, view.metric)
+    if identical(view):
+        about += " Every scenario has the same values in every month."
+    if view.samples:
+        about += f" {MEDIAN_NOTE}"
+    text(about, "hp-muted").mark("monthly-about")
     from app.results import monthly_table
 
-    move = _chart(shell, view, heading)
-    move(monthly_table.chosen_month(shell))
-    _legend(view)
-    text(_about(state, view.metric), "hp-muted")
-    monthly_table.render(shell, view, move)
+    holder = box("hp-monthly")
+
+    def mark(shown: bool) -> None:
+        if shown:
+            holder.classes(remove="hp-unmarked")
+        else:
+            holder.classes("hp-unmarked")
+
+    with holder:
+        move = _chart(shell, view, heading)
+        move(monthly_table.chosen_month(shell))
+        _legend(view)
+        values = fold.fold(state, "monthly-values", "Exact values for each month", on_toggle=mark)
+        mark(values.is_open)
+        with values.body:
+            if not view.metric.single and not view.samples:
+                text(MEDIAN_NOTE, "hp-muted")
+            monthly_table.render(shell, view, move)
 
 
 def render(shell: Shell) -> None:
@@ -712,7 +745,7 @@ def render(shell: Shell) -> None:
     ui.html(CSS, sanitize=False, tag="style")
     metrics = {metric.key: metric for metric in metrics_of(state.results, _member_names(state))}
     with box("hp-card").mark("chart:monthly"):
-        text("Month by month", tag="h2")
+        text("Over time", tag="h2")
         if not metrics:
             text(
                 "These results have no monthly values. Run the simulation again to see them.",
@@ -723,13 +756,23 @@ def render(shell: Shell) -> None:
         if choice.metric not in metrics:
             choice.metric = DEFAULT_METRIC if DEFAULT_METRIC in metrics else next(iter(metrics))
         reference = compare.reference(state).name
-        options = range_options([run.name for run in state.results])
-        if choice.shading not in options:
-            choice.shading = REFERENCE_RANGE
+        names = [run.name for run in state.results]
+        sampled = bool(compare.reference(state).wealth_paths)
+
+        def options() -> dict[str, str]:
+            return range_options(names, sampled and choice.metric == DEFAULT_METRIC)
 
         def draw() -> None:
+            choices = options()
+            if choice.shading not in choices:
+                choice.shading = REFERENCE_RANGE
             view = build_view(state, metrics[choice.metric], reference, choice.shading)
+            shading_box.clear()
             shading_box.set_visibility(not view.metric.single)
+            with shading_box:
+                _select("Shade the range for", {"": choices}, choice.shading, shade).mark(
+                    "monthly-range"
+                )
             body.clear()
             with body:
                 _body(shell, view)
@@ -744,13 +787,11 @@ def render(shell: Shell) -> None:
 
         groups: dict[str, dict[str, str]] = {}
         for metric in metrics.values():
-            groups.setdefault(metric.group, {})[metric.key] = metric.label
+            same = identical(build_view(state, metric, reference))
+            label = f"{metric.label} (same in all scenarios)" if same else metric.label
+            groups.setdefault(metric.group, {})[metric.key] = label
         with box("hp-monthly-controls"):
             _select("Show", groups, choice.metric, pick).mark("monthly-metric")
             shading_box = box("hp-monthly-shade")
-            with shading_box:
-                _select("Shade the range for", {"": options}, choice.shading, shade).mark(
-                    "monthly-range"
-                )
         body = box("hp-monthly")
         draw()

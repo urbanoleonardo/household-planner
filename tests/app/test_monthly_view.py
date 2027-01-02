@@ -17,7 +17,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app import adapter, layout, results
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.results import charts, monthly, monthly_table, path, table
+from app.results import charts, monthly, monthly_table, table
 from app.results.monthly import Line, View
 from app.state import AppState
 from household_planner.calendar import CalendarMonth, SimulationPeriod
@@ -99,10 +99,10 @@ def test_section_follows_the_wealth_chart() -> None:
     """Check that Month by month sits between the wealth chart and the table."""
     assert results.SECTIONS[1:6] == [
         charts.render_wealth,
-        path.render,
         charts.render_stress_cases,
         monthly.render,
         table.render,
+        charts.render_others,
     ]
 
 
@@ -238,8 +238,6 @@ def test_chart_draws_lines_and_the_reference_range() -> None:
     assert to_hex(band.get_facecolor()[0]) == "#5aa4cd"
     assert axes.get_ylabel() == "Spending\n(£ per month, today's money)"
     assert axes.get_xlabel() == "Calendar month"
-    assert "lower to the higher" in monthly.reading(view)
-    assert monthly.reading(replace(view, shaded=())) == "Each line is the typical outcome."
 
 
 @pytest.mark.parametrize("width", [3.4, 5.0, 9.0])
@@ -317,7 +315,7 @@ def test_switching_metrics_does_not_rerun(
     async def check(user: User, shell: Shell) -> None:
         picker = next(iter(user.find(marker="monthly-metric").elements))
         assert picker.props["value"] == "total_wealth"
-        wealth = _options(picker)["Wealth"]
+        wealth = [o.removesuffix(" (same in all scenarios)") for o in _options(picker)["Wealth"]]
         assert wealth == [
             "Total wealth",
             "Accessible savings",
@@ -346,7 +344,7 @@ def test_switching_metrics_does_not_rerun(
         await user.should_see("Lower (10th percentile) to Higher (90th percentile)")
 
         user.find(marker="monthly-range").trigger("change", monthly.NO_RANGE)
-        await user.should_see("Each line is the typical outcome.")
+        await user.should_not_see("Lower (10th percentile) to Higher (90th percentile)")
 
         reference = next(iter(user.find(kind=ui.select, marker="reference").elements))
         with user.client:
@@ -371,3 +369,55 @@ def test_results_without_monthly_values_say_so(
         await user.should_see("These results have no monthly values.")
 
     _visit(_state(config, bare), check)
+
+
+def test_identical_needs_every_scenario(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that a metric missing from one scenario is not the same in all."""
+    metric = monthly.metrics_of(runs)[0]
+    twin = replace(runs[0], result=replace(runs[0].result, name="Twin"))
+    bare = replace(runs[1], result=replace(runs[1].result, monthly={}))
+    name = runs[0].name
+
+    assert monthly.identical(monthly.build_view(_state(config, (runs[0], twin)), metric, name))
+    assert not monthly.identical(monthly.build_view(_state(config, runs[:1]), metric, name))
+    partial = _state(config, (runs[0], twin, bare))
+    assert not monthly.identical(monthly.build_view(partial, metric, name))
+
+
+def test_samples_and_marker_follow_the_controls(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...]
+) -> None:
+    """Check that samples apply to total wealth only and the marker to open values."""
+
+    def one(user: User, marker: str) -> ui.element:
+        return next(iter(user.find(marker=marker).elements))
+
+    def offered(user: User) -> list[str]:
+        return [o.props["value"] for o in one(user, "monthly-range").descendants()]
+
+    def marked(user: User) -> bool:
+        card = one(user, "chart:monthly")
+        return not any("hp-unmarked" in e.classes for e in card.descendants())
+
+    async def check(user: User, shell: Shell) -> None:
+        assert "open" not in one(user, "fold:monthly-values").props
+        assert not marked(user)
+        user.find(marker="fold:monthly-values").trigger("toggle", True)
+        assert marked(user)
+
+        user.find(marker="monthly-range").trigger("change", monthly.WITH_SAMPLES)
+        await user.should_see(f"simulated futures for {runs[0].name}")
+        assert monthly.MEDIAN_NOTE in one(user, "monthly-about").text
+        assert marked(user)
+
+        user.find(marker="monthly-metric").trigger("change", "spending")
+        assert monthly.WITH_SAMPLES not in offered(user)
+        assert one(user, "monthly-range").props["value"] == monthly.REFERENCE_RANGE
+        assert "including the mortgage" in one(user, "monthly-about").text
+
+    _visit(_state(config, runs), check)
+    assert monthly.range_options(["A"], samples=True)[monthly.WITH_SAMPLES] == (
+        "A, with sample futures"
+    )

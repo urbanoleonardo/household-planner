@@ -26,8 +26,8 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
 - Run four stress cases on request beside the wealth range: a 2008-style crash, 2022-style
   inflation, job loss, and a Bank of England stress path.
-- See total wealth over the simulated months, with the typical line, the pessimistic and optimistic lines, and a few simulated futures.
-- Follow wealth and other measures month by month, with a shaded range of outcomes.
+- Follow total wealth and other measures over time in one chart, with a shaded range of
+  outcomes, optional sample futures, and exact values for each month.
 - See which economic drivers a run used and inspect the economic models in the Models area.
 - Save and reload sets of inputs, and export inputs as YAML and results as CSV. Saved sets go
   in `~/.household-planner/saved-sets`, or in the folder named by
