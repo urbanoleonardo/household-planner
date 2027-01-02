@@ -356,13 +356,21 @@ simulated ones. `DRIVERS` names each driver and its unit.
 ### `src/household_planner/stress_cases.py`
 
 Runs the four named stress cases beside the Monte Carlo wealth range. A market case replays
-the accepted path through `supplied_paths`. Job loss removes every current job. Each case
+the accepted path through `supplied_paths`. Job loss pauses the highest-paid job held in month 0 for six months. Each case
 returns ending typical total wealth in today's money.
 
 - **Inputs:** a resolved scenario, market assumptions, a complete saved-fit set, the same
   path count and seed as the quoted range, and, for a market case, either supplied paths or a
   folder of market series outside the repository.
 - **Outputs:** each case's name and ending typical total wealth.
+
+### `src/household_planner/stress_download.py`
+
+Downloads the market data for the stress cases and checks that each file can be read and
+covers the months the cases need. Run it with `python -m household_planner.stress_download`.
+
+- **Inputs:** an optional folder outside the repository.
+- **Outputs:** five source files in that folder, by default `~/.household-planner/stress-data`.
 
 ### `src/household_planner/evaluation/__init__.py`
 

@@ -26,8 +26,9 @@ release yet.
 - Link an event's start or end, or an income cap's timing, to a milestone of another event.
 - Simulate 10,000 futures by default in the app, or choose 50,000.
 - Run four stress cases on request beside the wealth range, and cancel them: a 2008-style
-  crash, 2022-style inflation, job loss, and a Bank of England stress path. When market data
-  is missing, one message explains how to get it.
+  crash, 2022-style inflation, a six-month job loss for the highest earner, and a Bank of
+  England stress path. One command downloads the market data they need, and the app says how
+  to run it when that data is missing.
 - Reload the page and keep edits and results. The app warns before you leave with unsaved
   edits and keeps one tab active.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the

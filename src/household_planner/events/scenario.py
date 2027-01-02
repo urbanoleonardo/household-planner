@@ -35,6 +35,7 @@ from household_planner.config import (
 from household_planner.events import REGISTRY, PrimitiveRegistry
 from household_planner.events.base import (
     EventConfig,
+    JobPause,
     Month,
     ScenarioView,
     Timing,
@@ -56,6 +57,7 @@ class ResolvedScenario:
         events: The scenario's events in order.
         calendar: Mapping from simulation months to calendar months.
         simulation_months: Number of months to simulate.
+        job_pause: The job paused at the start of the run, if any.
     """
 
     name: str
@@ -63,6 +65,7 @@ class ResolvedScenario:
     events: tuple[EventConfig[Any], ...]
     calendar: Calendar
     simulation_months: int = DEFAULT_SIMULATION_MONTHS
+    job_pause: JobPause | None = None
 
     @property
     def period(self) -> SimulationPeriod:
@@ -79,7 +82,7 @@ class ResolvedScenario:
         current = current_jobs(self.household)
         starting = frozenset(event.id for event in current)
         try:
-            return resolve_scenario(
+            view = resolve_scenario(
                 (*current, *self.events),
                 horizon,
                 self.name,
@@ -99,6 +102,7 @@ class ResolvedScenario:
             if match["event"] in starting:
                 raise _current_job_error(located, match["event"], match["key"]) from error
             raise located from error
+        return view if self.job_pause is None else replace(view, job_pause=self.job_pause)
 
 
 def current_jobs(household: StartingHousehold) -> tuple[EventConfig[Any], ...]:

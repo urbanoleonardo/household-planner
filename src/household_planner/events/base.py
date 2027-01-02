@@ -156,6 +156,19 @@ class ResolvedIncomeCap:
 
 
 @dataclass(frozen=True)
+class JobPause:
+    """A pause of one job from the start of the run, set by a stress case.
+
+    Attributes:
+        event_id: Id of the paused job.
+        months: Number of paused months. The job resumes in month `months`.
+    """
+
+    event_id: str
+    months: int
+
+
+@dataclass(frozen=True)
 class ScenarioView:
     """A scenario with its events resolved, as seen by each primitive's validation.
 
@@ -167,6 +180,7 @@ class ScenarioView:
         income_caps: The income caps the events hold, which may fall outside their events.
         spending_items: Named spending items after the scenario's overrides.
         savings_pots: Savings pots after the scenario's overrides.
+        job_pause: The job paused at the start of the run, if any.
     """
 
     name: str
@@ -177,6 +191,7 @@ class ScenarioView:
     income_caps: tuple[ResolvedIncomeCap, ...] = ()
     spending_items: tuple[SpendingItem, ...] = ()
     savings_pots: tuple[SavingsPot, ...] = ()
+    job_pause: JobPause | None = None
 
     def resolve_month(self, value: Month, event_id: str, key: str) -> int:
         """Resolve a month stored in an event's config, such as an income cap end."""

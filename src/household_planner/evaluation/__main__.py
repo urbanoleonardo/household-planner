@@ -50,6 +50,7 @@ from household_planner.evaluation.whole_engine import (
 )
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.fits import SavedFit
+from household_planner.stress_cases import find_hpi_file, hpi_release
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -279,6 +280,11 @@ def _engine_id() -> str:
         return "unknown"
 
 
+def _hpi_version(sources: Path) -> str:
+    path = find_hpi_file(sources.expanduser())
+    return "UKHPI-unknown" if path is None else f"UKHPI-{hpi_release(path)}"
+
+
 def _data_version(sources: Path) -> str:
     versions = [
         "MM23-D7BT-2026-12-16",
@@ -287,7 +293,7 @@ def _data_version(sources: Path) -> str:
         "BoE-IUMBV34-2026-12-07",
         "BoE-IUMB6VL-2026-12-07",
         "BoE-IUDMNZC-2026-12-17",
-        "UKHPI-2026-10",
+        _hpi_version(sources),
     ]
     provenance = sources / "provenance.yaml"
     if provenance.is_file():

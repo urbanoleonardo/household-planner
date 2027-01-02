@@ -95,6 +95,18 @@ See the [Bank of England's terms](https://www.bankofengland.co.uk/legal).
 These sources are not stored in the repository. Keep them in a folder outside it and follow
 each publisher's terms.
 
+### Stress cases
+
+```bash
+uv run python -m household_planner.stress_download [folder]
+```
+
+This downloads the three investment files that the stress cases need, the latest UK House
+Price Index full file, and the 2025 Bank Capital Stress Test workbook into
+`~/.household-planner/stress-data` or another folder outside the repository. It checks each
+file and keeps usable files already there. The
+[stress cases note](../docs/modeling/stress-cases.md#sources) names the publishers.
+
 ### Investment
 
 | Series | Source | Local file | Terms |

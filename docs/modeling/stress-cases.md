@@ -29,11 +29,11 @@ percentile of that run.
 | --- | --- |
 | 2008-style crash | Supplied market paths that apply the October 2007 to September 2010 changes. |
 | 2022-style inflation | Supplied market paths that apply the January 2022 to December 2023 changes. |
-| Job loss | Every current job is removed from month 0. Market paths stay on the ordinary run. |
+| Job loss | Every current job is removed from month 0. Market paths stay on the ordinary run. **Superseded:** see [Temporary job loss](temporary-job-loss.md). |
 | Bank of England stress path | Supplied market paths from the 2025 Bank Capital Stress Test. |
 
 The cases are not combined. A market case does not end jobs. Job loss does not apply a crash
-or inflation path. A scenario that already contains a New job keeps that event.
+or inflation path. A scenario that already contains a New job keeps that event. **Superseded:** job loss now pauses the highest-paid job held in month 0, including a New job, for six months. See [Temporary job loss](temporary-job-loss.md).
 
 ### Market cases
 
@@ -99,6 +99,8 @@ Drivers the case does not supply stay on the ordinary fitted process of that run
 
 ### Job loss
 
+**Superseded:** job loss now pauses the highest-paid job held in month 0, including a New job, for six months. See [Temporary job loss](temporary-job-loss.md).
+
 Job loss removes every current job from the starting setup. A current job starts at month 0,
 and a job's end must be after its start, so the case removes the job rather than setting its
 end to month 0. The removed job is absent from the first month, so it pays nothing in the
@@ -122,7 +124,7 @@ scenario is separate from this stress case.
 - Bank of England 10-year gilt yield IUDMNZC, version `BoE-IUDMNZC-2026-12-17`, in
   `data/investment/`.
 - HM Land Registry UK House Price Index monthly average price for the United Kingdom, all
-  properties, from the October 2026 full file. That monthly file is downloaded for the path
+  properties, from the October 2026 full file. **Superseded:** any monthly release is accepted. See [Temporary job loss](temporary-job-loss.md). That monthly file is downloaded for the path
   and is not stored in the repository. The stored `data/house_prices/uk_hpi.csv` holds October
   prices only.
 - Kenneth French developed-market returns, and US large-cap returns from the value-weighted
@@ -153,7 +155,7 @@ scenario is separate from this stress case.
 | 2022 window | January 2022 to December 2023, 24 months |
 | Bank of England start | End-2024 published levels, indexed at 100 for prices |
 | Bank of England window | 20 quarters, 60 months |
-| Job loss | Every current job is removed |
+| Job loss | Every current job is removed. **Superseded:** see [Temporary job loss](temporary-job-loss.md). |
 | Rate floor | 0% |
 
 No new config field is added by this note. The cases are named runs beside the range.
@@ -237,6 +239,8 @@ exchange rate stays at the run's starting value.
 
 ### Job loss on the synthetic example
 
+**Superseded:** job loss now pauses the highest-paid job held in month 0, including a New job, for six months. See [Temporary job loss](temporary-job-loss.md).
+
 The synthetic example has one current job, held by the partner, with a base salary of
 £40,911.00. Job loss removes that current job. From the first month the job pays no salary,
 no bonus, and no pension contribution. No benefit replaces that pay. The primary member has
@@ -266,7 +270,7 @@ ordinary typical result.
   fall. Cash ISA rates rise, which helps cash relative to the 2008-style case.
 - **Job loss.** Pay from current jobs stops. Accessible savings are drawn if cash cannot cover
   the month, under the existing savings-draw rule. A household with no current job has the
-  same pay as the ordinary run, apart from any New job the scenario already contains.
+  same pay as the ordinary run, apart from any New job the scenario already contains. **Superseded:** job loss now pauses the highest-paid job held in month 0, including a New job, for six months. See [Temporary job loss](temporary-job-loss.md).
 - **Bank of England stress path.** Inflation, Bank Rate, gilt yields, house prices, and equity
   prices all move against the household in the first years. Mortgage payments rise with Bank
   Rate. The published path later recovers part of the equity and house-price fall and lowers
@@ -275,7 +279,7 @@ ordinary typical result.
 The size depends on the household. A homeowner with a large mortgage and invested pensions
 moves more in the market cases than a renter with little invested wealth. A household whose
 pay is entirely current jobs moves more in job loss than the synthetic example, which still
-has a scenario New job. This note does not quote a pound change in ending wealth, because the
+has a scenario New job. **Superseded:** job loss now pauses the highest-paid job held in month 0, including a New job, for six months. See [Temporary job loss](temporary-job-loss.md). This note does not quote a pound change in ending wealth, because the
 cases are not yet run.
 
 The ordinary range, including its 10th percentile, stays the Monte Carlo result. The golden
@@ -305,7 +309,7 @@ baseline is unchanged by this note.
 - After a stress window, splicing the ordinary median path can jump if that median differs
   from the stressed level.
 - Job loss pays no benefit and does not cut spending. It ends current jobs only. A scenario
-  New job can still pay. The synthetic example is in that position.
+  New job can still pay. The synthetic example is in that position. **Superseded:** job loss now pauses the highest-paid job held in month 0, including a New job, for six months. See [Temporary job loss](temporary-job-loss.md).
 - Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes. Tax thresholds stay as the country rules set them.
 - The cases use one country, the United Kingdom, matching the accepted UK models.
 - Fitted shocks understate some extreme months. These cases are the separate check for a few

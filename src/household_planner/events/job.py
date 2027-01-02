@@ -222,11 +222,13 @@ class JobInstance:
         n_paths: int,
         caps: tuple[ResolvedIncomeCap, ...] = (),
         tax_year: TaxYear | None = None,
+        paused_until: int = 0,
     ) -> None:
         config = self._config = _filled(event.config)
         self._grows = event.config.salary_growth_mean is not None
         self._has_bonus = event.config.bonus_target_pct is not None
         self._start = event.timing.start
+        self._paused_until = paused_until
         self._run = run
         self._draws = run.draws.for_member(config.member)
         self._n_paths = n_paths
@@ -272,6 +274,9 @@ class JobInstance:
                 self._gross *= 1.0 + self._draws.normal(
                     "job.salary_growth", config.salary_growth_mean, config.salary_growth_std
                 )
+        elif month.month < self._paused_until:
+            if phase is Phase.INCOME and self._award is not None:
+                self._award.advance(elapsed)
         elif phase is Phase.PLANS:
             if self._cap(month.month) is not None:
                 state.ledger.facts.setdefault(INCOME_CAP_ACTIVE, set()).add(config.member)
@@ -338,7 +343,7 @@ class JobInstance:
     def _sign_on(self, month: int) -> np.ndarray:
         """Return the gross sign-on bonus paid in this month, or zeros."""
         amount = self._sign_on_gbp
-        if month == self._start and amount is not None:
+        if month == max(self._start, self._paused_until) and amount is not None:
             return np.broadcast_to(np.asarray(amount, dtype=float), (self._n_paths,)).copy()
         return np.zeros(self._n_paths)
 
@@ -531,4 +536,6 @@ class JobPrimitive:
         years: dict[str, TaxYear] = run.shared.setdefault(_TAX_YEARS, {})
         if member not in years:
             years[member] = TaxYear(run.n_paths)
-        return JobInstance(event, run.state, run.n_paths, caps, years[member])
+        pause = run.scenario.job_pause
+        paused_until = pause.months if pause is not None and pause.event_id == event.id else 0
+        return JobInstance(event, run.state, run.n_paths, caps, years[member], paused_until)

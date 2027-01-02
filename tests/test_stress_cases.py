@@ -16,7 +16,7 @@ from household_planner.config import (
     load_market_priors,
 )
 from household_planner.engine import run_simulation
-from household_planner.events.scenario import current_jobs, load_scenarios
+from household_planner.events.scenario import load_scenarios
 from household_planner.stress_cases import (
     BANK,
     CASES,
@@ -27,13 +27,14 @@ from household_planner.stress_cases import (
     HistoricalSeries,
     MarketStarts,
     bank_of_england_paths,
+    check_source,
+    find_hpi_file,
     historical_paths,
     load_bank_of_england,
     load_historical_series,
     market_starts,
     run_stress_case,
     run_stress_cases,
-    without_current_jobs,
 )
 from tests.synthetic_fits import synthetic_fits
 
@@ -230,14 +231,6 @@ def test_short_simulation_uses_only_the_months_it_needs() -> None:
     assert paths["cpi"].shape == (3, 1)
 
 
-def test_job_loss_removes_current_jobs_and_keeps_a_new_job() -> None:
-    """Job loss removes current jobs. A scenario New job stays."""
-    stressed = without_current_jobs(SCENARIO)
-    assert current_jobs(stressed.household) == ()
-    assert any(event.id == "primary_job" for event in stressed.events)
-    assert current_jobs(SCENARIO.household)
-
-
 def test_each_case_returns_finite_typical_wealth() -> None:
     """Each case returns ending typical wealth, and the ordinary result stays the same."""
     settings = _settings()
@@ -316,7 +309,7 @@ def test_sources_inside_the_repository_are_refused(tmp_path: Path) -> None:
 
 def test_missing_source_file_stops(tmp_path: Path) -> None:
     """A missing downloaded series blocks the market cases."""
-    with pytest.raises(ConfigError, match="UK-HPI-full-file-2026-10.csv"):
+    with pytest.raises(ConfigError, match="UK-HPI-full-file-YYYY-MM.csv"):
         load_historical_series(tmp_path)
 
 
@@ -357,6 +350,52 @@ def test_loaders_read_synthetic_external_files(tmp_path: Path) -> None:
     assert scenario.bank_rate["Q4 2025"] == pytest.approx(8.0)
     assert scenario.gilt_yield["Q4 2024"] == pytest.approx(4.32)
     assert scenario.house_prices["Q4 2027"] == pytest.approx(72.0)
+
+
+def test_latest_dated_house_price_file_is_used(tmp_path: Path) -> None:
+    """Any monthly release is accepted, and the latest one wins."""
+    _write_sources(tmp_path)
+    old = tmp_path / "UK-HPI-full-file-2026-10.csv"
+    new = tmp_path / "UK-HPI-full-file-2027-02.csv"
+    new.write_text(old.read_text(encoding="utf-8").replace("175052", "180000"), encoding="utf-8")
+    (tmp_path / "UK-HPI-full-file-2027-13.csv").touch()
+    (tmp_path / "UK-HPI-full-file-latest.csv").touch()
+    assert find_hpi_file(tmp_path) == new
+    assert load_historical_series(tmp_path).house_prices["2007-09"] == pytest.approx(180_000.0)
+
+
+def test_source_check_needs_every_month(tmp_path: Path) -> None:
+    """A source file that misses months a case needs fails the check."""
+    _write_sources(tmp_path)
+    with pytest.raises(ConfigError, match="2007-10"):
+        check_source(tmp_path / "UK-HPI-full-file-2026-10.csv")
+    write_complete_sources(tmp_path)
+    for path in tmp_path.iterdir():
+        check_source(path)
+
+
+def write_complete_sources(folder: Path) -> None:
+    """Write synthetic external source files that cover both historical windows."""
+    months = _span("2007-09", "2024-01")
+    houses = [f"01/{m[5:]}/{m[:4]},K02000001,200000" for m in months]
+    (folder / "UK-HPI-full-file-2026-10.csv").write_text(
+        "\n".join(["Date,AreaCode,AveragePrice", *houses]) + "\n", encoding="utf-8"
+    )
+    names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    rates = [f"15 {names[int(m[5:]) - 1]} {m[:4]},1.5" for m in months]
+    (folder / "XUDLUSS.csv").write_text("\n".join(["DATE,XUDLUSS", *rates]), encoding="utf-8")
+    keys = [m.replace("-", "") for m in months]
+    _write_french(
+        folder / "Developed_3_Factors_CSV.zip",
+        "d.csv",
+        ",Mkt-RF,RF\n" + "".join(f"{k},0.5,0.1\n" for k in keys),
+    )
+    _write_french(
+        folder / "Portfolios_Formed_on_ME_CSV.zip",
+        "u.csv",
+        ",Hi 30\n" + "".join(f"{k},0.5\n" for k in keys),
+    )
+    _write_workbook(folder / "variable-paths-for-the-2025-bank-capital-stress-test.xlsx")
 
 
 def test_run_stress_cases_needs_sources_for_market_cases() -> None:
