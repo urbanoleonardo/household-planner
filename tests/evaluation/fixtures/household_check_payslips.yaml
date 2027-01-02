@@ -1,0 +1,9 @@
+# Partial synthetic comparison figures for configs/example_household.yaml.
+# Only payslips are given. They are not a real household.
+
+payslips:
+  - member: partner
+    monthly_net_gbp: 2674.32
+    annual_tax_gbp: 5422.73
+    annual_ni_gbp: 2169.09
+    annual_pension_gbp: 1227.33
