@@ -57,6 +57,7 @@ release yet.
   to choose scenarios, or `--household-check FOLDER` to check your own household.
 - Compare a household with its own records. Each group of records is optional, and the
   whole-engine checks run on a household that has no records file.
+- Save a dated forecast snapshot and later see whether actual balances fell inside its range.
 - Keep personal data in a folder outside the repository. The repository contains only synthetic
   examples. A household file without `simulation_months` runs for 60 months.
 
