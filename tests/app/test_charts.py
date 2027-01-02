@@ -222,7 +222,7 @@ def test_charts_render_and_target_is_editable(
             images = [e for e in card.descendants() if e.tag == "img"]
             assert images and images[0].props["src"].startswith("data:image/png")
         await user.should_see(BUDGET_NOTE)
-        await user.should_see("Pension (hatched)")
+        await user.should_see("Pension after tax (hatched)")
 
         low = next(iter(user.find(kind=ui.number, marker="target-low").elements))
         high = next(iter(user.find(kind=ui.number, marker="target-high").elements))

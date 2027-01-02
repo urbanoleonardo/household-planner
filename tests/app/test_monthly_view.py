@@ -130,10 +130,11 @@ def test_all_fourteen_metrics_are_labeled(
         "Total wealth",
         "Accessible savings",
         "Emergency cash",
-        "Pension",
-        "Primary earner: pension",
-        "Partner: pension",
+        "Pension after tax",
+        "Primary earner: pension after tax",
+        "Partner: pension after tax",
         "Home equity",
+        "Unpaid balance",
         "Child savings",
         "Take-home income",
         "Spending",
@@ -147,14 +148,18 @@ def test_all_fourteen_metrics_are_labeled(
     ]
     assert all(":wealth" not in m.key for m in found)
     by_key = {m.key: m for m in found}
-    assert by_key[member_pension_metric("primary")].subject == "Typical Primary earner: pension"
-    assert by_key["pension"].label == "Pension"
+    assert (
+        by_key[member_pension_metric("primary")].subject
+        == "Typical Primary earner: pension after tax"
+    )
+    assert by_key["pension"].label == "Pension after tax"
     assert list(dict.fromkeys(m.group for m in found)) == list(monthly.GROUPS)
     by_key = {m.key: m for m in found}
     assert by_key["mortgage_balance"].basis_label == "in future pounds"
     assert by_key["loan_to_value"].basis_label == "percentage"
     assert by_key["low_cash_share"].basis_label == "share of simulated futures"
     assert {m.key for m in found if m.cost} == {
+        "unpaid",
         "spending",
         "mortgage_balance",
         "mortgage_payment",
@@ -189,9 +194,9 @@ def test_one_adult_offers_that_persons_pension(runs: tuple[ScenarioResult, ...])
     found = monthly.metrics_of([one], {"primary": "Primary earner"})
     labels = [metric.label for metric in found if metric.group == "Wealth"]
 
-    assert "Pension" in labels
-    assert "Primary earner: pension" in labels
-    assert "Partner: pension" not in labels
+    assert "Pension after tax" in labels
+    assert "Primary earner: pension after tax" in labels
+    assert "Partner: pension after tax" not in labels
     assert "Primary earner: wealth" not in labels
 
 
@@ -205,14 +210,14 @@ def test_titles_compare_against_the_reference() -> None:
         "Typical total wealth in Mar 2030 is £100k lower for C than for A"
     )
     assert monthly.title(_view("pension", {"A": _range(1_500)})) == (
-        "Typical pension in Mar 2030 is £1.5k for A"
+        "Typical pension after tax in Mar 2030 is £1.5k for A"
     )
     person = monthly.describe(
         member_pension_metric("primary"), _range(1_500), {"primary": "Primary earner"}
     )
     person_view = replace(_view("pension", {"A": _range(1_500)}), metric=person)
     assert monthly.title(person_view) == (
-        "Typical Primary earner: pension in Mar 2030 is £1.5k for A"
+        "Typical Primary earner: pension after tax in Mar 2030 is £1.5k for A"
     )
     same = {"A": _range(10), "B": _range(10)}
     assert monthly.title(_view("child_savings", same)).endswith("are the same for every scenario")
@@ -320,24 +325,25 @@ def test_switching_metrics_does_not_rerun(
             "Total wealth",
             "Accessible savings",
             "Emergency cash",
-            "Pension",
-            "Primary earner: pension",
-            "Partner: pension",
+            "Pension after tax",
+            "Primary earner: pension after tax",
+            "Partner: pension after tax",
             "Home equity",
+            "Unpaid balance",
             "Child savings",
         ]
         assert "Primary earner: wealth" not in wealth
         assert "Partner: wealth" not in wealth
-        assert sum(len(labels) for labels in _options(picker).values()) == 17
+        assert sum(len(labels) for labels in _options(picker).values()) == 18
         await user.should_see("Total wealth month by month · today's money")
         await user.should_see(monthly.MEDIAN_NOTE)
 
         user.find(marker="monthly-metric").trigger("change", member_pension_metric("primary"))
-        await user.should_see("Primary earner: pension month by month · today's money")
-        await user.should_see("Primary earner's pension at the end of each month.")
+        await user.should_see("Primary earner: pension after tax month by month · today's money")
+        await user.should_see("Primary earner's pension at the end of each month, after tax")
 
         user.find(marker="monthly-metric").trigger("change", "pension")
-        await user.should_see("Pension month by month · today's money")
+        await user.should_see("Pension after tax month by month · today's money")
 
         user.find(marker="monthly-metric").trigger("change", "spending")
         await user.should_see("Spending month by month · today's money")

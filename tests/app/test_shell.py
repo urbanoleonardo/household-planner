@@ -79,7 +79,8 @@ def test_shell_starts_empty_and_runs(config: ConfigSet) -> None:
         await user.should_see("Side by side", retries=100)
         outputs = {o.group: o for o in state.results[0].outputs}
         for group in Group:
-            await user.should_see(group_heading(outputs[group])[0])
+            if group is not Group.UNPAID:
+                await user.should_see(group_heading(outputs[group])[0])
         assert [run.name for run in state.results] == list(names)
         for _ in range(500):
             if not state.running:

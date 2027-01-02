@@ -171,7 +171,7 @@ SLOTS: Mapping[tuple[type, str], Slot] = {
         _pay_rate,
     ),
     (SpendingConfig, "living_growth"): Slot(
-        "Follows CPI, with the monthly variation under Variation and surprises.",
+        "Follows CPI. Each month varies around that level, as set under Variation and surprises.",
         "Replaces the monthly variation in living costs under Variation and surprises.",
         spread=_living_variation,
     ),

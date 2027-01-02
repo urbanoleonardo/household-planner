@@ -96,6 +96,18 @@ def buy_sentence(run: ScenarioResult) -> str | None:
     return f"Could not buy the new home in {chance:.2f}% of futures"
 
 
+def unpaid_sentence(run: ScenarioResult, runs: Sequence[ScenarioResult]) -> str | None:
+    """Say how often savings run out, or `None` when that happens in no scenario."""
+    unpaid = run.result.unpaid
+    if unpaid is None or not any(r.result.unpaid and r.result.unpaid.ever_pct for r in runs):
+        return None
+    return f"Savings ran out and spending went unpaid in {unpaid.ever_pct:.2f}% of futures"
+
+
+def _has_risks(run: ScenarioResult, runs: Sequence[ScenarioResult]) -> bool:
+    return buy_sentence(run) is not None or unpaid_sentence(run, runs) is not None
+
+
 async def _extend(shell: Shell, months: int) -> None:
     """Lengthen the simulation period and run again."""
     from app.inputs import period
@@ -165,7 +177,8 @@ def follow_run_settings(shell: Shell) -> None:
 def _row(shell: Shell, run: ScenarioResult, base: ScenarioResult) -> None:
     """Draw one scenario's win share, paired gap, and chance of not buying."""
     buy = buy_sentence(run)
-    if run is base and buy is None:
+    unpaid = unpaid_sentence(run, shell.state.results)
+    if run is base and buy is None and unpaid is None:
         return
     with box("hp-decision-row").mark(f"summary:{run.name}"):
         with box("hp-decision-name"):
@@ -184,6 +197,8 @@ def _row(shell: Shell, run: ScenarioResult, base: ScenarioResult) -> None:
                 )
         if buy is not None:
             text(buy, "hp-decision-buy").mark(f"summary-buy:{run.name}")
+        if unpaid is not None:
+            text(unpaid, "hp-decision-buy").mark(f"summary-unpaid:{run.name}")
 
 
 def render(shell: Shell) -> None:
@@ -203,7 +218,7 @@ def render(shell: Shell) -> None:
             text(SINGLE_TITLE, tag="h3")
             text(SINGLE_NOTE, "hp-muted")
         _skipped(shell, runs)
-        rows = [*others, base] if buy_sentence(base) is not None else others
+        rows = [*others, base] if _has_risks(base, runs) else others
         if rows:
             with box("hp-decision-rows"):
                 for run in rows:

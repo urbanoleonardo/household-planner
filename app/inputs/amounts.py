@@ -22,6 +22,7 @@ from household_planner.house_prices import (
     driver_id,
     typical_house_price_index,
 )
+from household_planner.jurisdictions import JURISDICTIONS, load_jurisdiction
 
 if TYPE_CHECKING:
     from app.inputs.household import EditableForm
@@ -102,6 +103,19 @@ def future_note(month: str) -> str:
     )
 
 
+def support_note(country: str) -> str:
+    """Return when childcare support is paid under a country's rules."""
+    limit = "the country's income limit"
+    if country in JURISDICTIONS:
+        limit = f"£{load_jurisdiction(country).childcare_income_limit:,.0f}"
+    return (
+        "Taken off the fee in months when every adult has a job, including on parental leave, "
+        f"and each adult's income is at most {limit} a year. Income is salary after pension "
+        "contributions, plus bonuses and share awards so far that year. Enter fees before "
+        "this support is taken off."
+    )
+
+
 def _clear(form: EditableForm) -> None:
     for control in form._controls.values():
         label = next(iter(control.element), None)
@@ -156,6 +170,9 @@ def decorate(
         except (AttributeError, IndexError, KeyError, TypeError):
             definition = control.definition
         if definition.fixed_figure:
+            if path == ("config", "childcare_support_monthly_gbp"):
+                country = state.config.household.household.country
+                _add_note(control, support_note(country), "support-note")
             _add_note(control, FIXED_NOTE, f"fixed:{'.'.join(map(str, path))}")
             continue
         if not today or not definition.today or not control.element.visible:

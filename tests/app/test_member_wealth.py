@@ -95,24 +95,26 @@ def test_person_and_account_rows_follow_household_totals(
     assert names["primary"] == "Primary earner"
     assert names["partner"] == "Partner"
     assert person[:4] == [
-        "Primary earner: pension",
-        "Primary earner: pension added",
-        "Partner: pension",
-        "Partner: pension added",
+        "Primary earner: pension after tax",
+        "Primary earner: pension added after tax",
+        "Partner: pension after tax",
+        "Partner: pension added after tax",
     ]
     assert person[4:7] == ["Emergency cash", "ISA", "Other savings"]
     assert person[7:] == [
         "Primary earner: wealth",
         "Primary earner: share of savings",
         "Primary earner: share of home equity",
+        "Primary earner: share of unpaid balance",
         "Primary earner: wealth added",
         "Partner: wealth",
         "Partner: share of savings",
         "Partner: share of home equity",
+        "Partner: share of unpaid balance",
         "Partner: wealth added",
     ]
     assert [output.group for output in run.outputs[typical + 1 : swing]] == (
-        [Group.PENSION_PERSON] * 4 + [Group.SAVINGS_ACCOUNT] * 3 + [Group.WEALTH_PERSON] * 8
+        [Group.PENSION_PERSON] * 4 + [Group.SAVINGS_ACCOUNT] * 3 + [Group.WEALTH_PERSON] * 10
     )
 
     outputs = _by_key(run)
@@ -124,7 +126,7 @@ def test_person_and_account_rows_follow_household_totals(
         name = names[member.member]
         pension = outputs[member_output_key(member.member, "pension")]
         share = outputs[member_output_key(member.member, "savings_share")]
-        assert pension.label == f"{name}: pension"
+        assert pension.label == f"{name}: pension after tax"
         assert pension.value == member.end_pension
         assert outputs[member_output_key(member.member, "pension_added")].value == (
             member.pension_added
@@ -163,8 +165,8 @@ def test_one_adult_shows_that_pension_and_all_savings(config: ConfigSet) -> None
     assert [
         output.label for output in outputs.values() if output.group is Group.PENSION_PERSON
     ] == [
-        f"{name}: pension",
-        f"{name}: pension added",
+        f"{name}: pension after tax",
+        f"{name}: pension added after tax",
     ]
     assert outputs[member_output_key(member.member, "pension")].value == result.end_pension
     assert outputs[member_output_key(member.member, "savings_share")].value == result.end_liquid
@@ -187,10 +189,10 @@ def test_side_by_side_shows_the_new_groups(
 
     async def check(user: User, shell: Shell) -> None:
         await user.should_see("Typical outcome in Dec 2034")
-        await user.should_see("Typical pension by person")
+        await user.should_see("Typical pension after tax by person")
         await user.should_see("Typical savings, by account")
         await user.should_see("Typical wealth by person")
-        await user.should_see("Primary earner: pension")
+        await user.should_see("Primary earner: pension after tax")
         await user.should_see("Partner: share of savings")
         await user.should_see("Emergency cash")
         await user.should_see("ISA")
@@ -202,8 +204,12 @@ def test_side_by_side_shows_the_new_groups(
         await user.should_see(format_value(other_pension))
         await user.should_see(gap)
         page = " ".join(_texts(shell.results))
-        assert page.index("Typical outcome in Dec 2034") < page.index("Typical pension by person")
-        assert page.index("Typical pension by person") < page.index("Typical savings, by account")
+        assert page.index("Typical outcome in Dec 2034") < page.index(
+            "Typical pension after tax by person"
+        )
+        assert page.index("Typical pension after tax by person") < page.index(
+            "Typical savings, by account"
+        )
         assert page.index("Typical savings, by account") < page.index("Typical wealth by person")
         assert page.index("Typical wealth by person") < page.index(
             "How far total wealth could swing"
@@ -220,11 +226,11 @@ def test_side_by_side_shows_the_new_groups(
         card = next(iter(user.find(marker=f"card:{other.name}").elements))
         texts = _texts(card)
         assert "Total wealth" in texts
-        assert "Primary earner: pension" not in texts
+        assert "Primary earner: pension after tax" not in texts
         assert "Emergency cash" not in texts
         user.find(marker=f"more:{other.name}").click()
         texts = _texts(card)
-        assert "Primary earner: pension" in texts
+        assert "Primary earner: pension after tax" in texts
         assert "Partner: share of home equity" in texts
         assert "Partner: wealth added" in texts
         assert "Emergency cash" in texts

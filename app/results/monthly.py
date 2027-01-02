@@ -155,7 +155,10 @@ _ROWS: tuple[tuple[str, str, str, str], ...] = (
         "total_wealth",
         _W,
         "Total wealth",
-        "Accessible savings, pension, and home equity at each month's end.",
+        (
+            "Accessible savings, pension after tax, and home equity, minus any unpaid balance, at "
+            "each month's end."
+        ),
     ),
     (
         "accessible_savings",
@@ -164,12 +167,26 @@ _ROWS: tuple[tuple[str, str, str, str], ...] = (
         "Cash and savings you can draw on at each month's end.",
     ),
     ("emergency_cash", _W, "Emergency cash", "The cash balance at the end of each month."),
-    ("pension", _W, "Pension", "Everyone's pensions at the end of each month."),
+    (
+        "pension",
+        _W,
+        "Pension after tax",
+        "Everyone's pensions at the end of each month, after tax for later withdrawals.",
+    ),
     (
         "home_equity",
         _W,
         "Home equity",
         "The home's value minus the mortgage still owed, in today's money.",
+    ),
+    (
+        "unpaid",
+        _W,
+        "Unpaid balance",
+        (
+            "Spending that savings could not cover and that is still unpaid at each month's end. "
+            "It is taken off total wealth."
+        ),
     ),
     ("child_savings", _W, "Child savings", "Children's savings accounts at each month's end."),
     ("take_home_income", _F, "Take-home income", "Income received during each month."),
@@ -179,7 +196,7 @@ _ROWS: tuple[tuple[str, str, str, str], ...] = (
         "pension_contributions",
         _F,
         "Pension contributions",
-        "Contributions into all pensions during each month.",
+        "Contributions into all pensions during each month, before later tax.",
     ),
     ("mortgage_balance", _H, "Mortgage balance", "The outstanding loan at each month's end."),
     (
@@ -193,7 +210,7 @@ _ROWS: tuple[tuple[str, str, str, str], ...] = (
     ("low_cash_share", _R, "Chance cash has run low", _LOW_CASH),
 )
 _FLOWS = frozenset({key for key, group, *_ in _ROWS if group == _F} | {"mortgage_payment"})
-_COSTS = frozenset({"spending", "mortgage_balance", "mortgage_payment", "loan_to_value"})
+_COSTS = frozenset({"unpaid", "spending", "mortgage_balance", "mortgage_payment", "loan_to_value"})
 _NEUTRAL = frozenset({"spending", "home_value"})
 _SUBJECTS = {"left_over": "Typical amount left over"}
 _KNOWN = tuple(
@@ -253,13 +270,13 @@ def describe(key: str, values: MonthlyMetric, names: Mapping[str, str] | None = 
     member = _member_id(key)
     if known is None and member is not None:
         shown = (names or {}).get(member, member)
-        label = f"{shown}: pension"
+        label = f"{shown}: pension after tax"
         known = Metric(
             key,
             _W,
             label,
-            f"{shown}'s pension at the end of each month.",
-            subject=f"Typical {shown}: pension",
+            f"{shown}'s pension at the end of each month, after tax for later withdrawals.",
+            subject=f"Typical {label}",
         )
     elif known is None:
         label = _plain(key)

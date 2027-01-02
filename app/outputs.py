@@ -44,6 +44,7 @@ class Group(StrEnum):
     SAVINGS_ACCOUNT = "savings_account"
     WEALTH_PERSON = "wealth_person"
     SWING = "swing"
+    UNPAID = "unpaid"
     HOUSING = "housing"
     RISKS = "risks"
 
@@ -67,16 +68,16 @@ AFTER_END = "After the simulation ends"
 
 PENSION_PERSON_NOTE = (
     "Each pension belongs to the person who holds it. Adults can reach pension access at "
-    "different times. Pensions are shown after the tax rate set for later withdrawals. The household Pension row stays the "
-    "combined figure."
+    "different times. Pensions are shown after the tax rate set for later withdrawals. The "
+    "household Pension after tax row stays the combined figure."
 )
 SAVINGS_ACCOUNT_NOTE = (
     "Emergency cash, the household ISA, and other savings are household accounts. These parts "
     "are separate medians, so they need not add up to accessible savings."
 )
 WEALTH_PERSON_NOTE = (
-    "Savings and home equity are split equally among adults. Pensions stay with the person who "
-    "holds them. Children get no share. Child savings are listed separately. The parts are "
+    "Savings, home equity, and any unpaid balance are split equally among adults. Pensions, "
+    "after tax, stay with the person who holds them. Children get no share. Child savings are listed separately. The parts are "
     "separate medians, so they need not add up to household total wealth."
 )
 
@@ -85,6 +86,14 @@ ASSUMPTIONS_TOPIC = "Assumptions for this range"
 
 TODAYS_MONEY_NOTE = "Wealth is in today's money."
 """The money basis of the quoted wealth range."""
+
+
+def pension_tax_note(rate: float) -> str:
+    """Say how much later tax the run took off pension balances."""
+    if rate == 0:
+        return "Pensions count in full, with 0.00% taken off for tax in later life."
+    return f"Pensions count after {rate * 100:.2f}% tax for withdrawals in later life."
+
 
 PESSIMISTIC_NOTE = "Pessimistic means 1 in 10 futures ends below that figure. It is not a floor."
 """What the pessimistic end of the wealth range means."""
@@ -192,7 +201,8 @@ def stress_about(case: str) -> str:
 GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
     {
         Group.TYPICAL: (
-            "Total wealth is accessible savings plus pension plus home equity. Home equity is "
+            "Total wealth is accessible savings plus pension after tax plus home equity, minus "
+            "any unpaid balance. Home equity is "
             "the home's value minus the mortgage still owed. It is not cash. Child savings stay "
             "separate. The parts are separate medians, so they need not add up to the total."
         ),
@@ -203,6 +213,12 @@ GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
             "Only 1 in 10 simulated futures ends below the pessimistic outcome, and only 1 in 10 "
             "ends above the optimistic one."
         ),
+        Group.UNPAID: (
+            "Spending that savings could not cover. It carries no interest, and later surplus "
+            "repays it before anything is saved. Only 1 in 10 simulated futures ends with a "
+            "lower balance than the lower figure, and only 1 in 10 with a higher balance than "
+            "the higher one."
+        ),
         Group.HOUSING: BUDGET_NOTE,
     }
 )
@@ -211,10 +227,11 @@ GROUP_NOTES: Mapping[Group, str] = MappingProxyType(
 _GROUPS: Mapping[Group, tuple[str, str]] = MappingProxyType(
     {
         Group.TYPICAL: ("Typical outcome in {end}", "median, today's money"),
-        Group.PENSION_PERSON: ("Typical pension by person", "median, today's money"),
+        Group.PENSION_PERSON: ("Typical pension after tax by person", "median, today's money"),
         Group.SAVINGS_ACCOUNT: ("Typical savings, by account", "median, today's money"),
         Group.WEALTH_PERSON: ("Typical wealth by person", "median, today's money"),
         Group.SWING: ("How far total wealth could swing", "today's money"),
+        Group.UNPAID: ("How high the unpaid balance could go", "today's money"),
         Group.HOUSING: ("Typical housing costs and budget", "median"),
         Group.RISKS: ("Risks and chances", "share of simulated futures"),
     }
@@ -223,11 +240,14 @@ _GROUPS: Mapping[Group, tuple[str, str]] = MappingProxyType(
 _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ("end_wealth_p50", "Total wealth", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_liquid", "Accessible savings", Basis.TODAYS_MONEY, Group.TYPICAL),
-    ("end_pension", "Pension", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("end_pension", "Pension after tax", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_home_equity", "Home equity", Basis.TODAYS_MONEY, Group.TYPICAL),
+    ("unpaid_p50", "Unpaid balance (taken off total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_child_savings", "Child savings (not in total wealth)", Basis.TODAYS_MONEY, Group.TYPICAL),
     ("end_wealth_p10", "Pessimistic (10th percentile)", Basis.TODAYS_MONEY, Group.SWING),
     ("end_wealth_p90", "Optimistic (90th percentile)", Basis.TODAYS_MONEY, Group.SWING),
+    ("unpaid_p10", "Lower unpaid balance (10th percentile)", Basis.TODAYS_MONEY, Group.UNPAID),
+    ("unpaid_p90", "Higher unpaid balance (90th percentile)", Basis.TODAYS_MONEY, Group.UNPAID),
     ("home_budget_1", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
     ("home_price_1", "New home price {when}", Basis.NOMINAL, Group.HOUSING),
     ("home_budget_2", "Next-home budget {when}", Basis.NOMINAL, Group.HOUSING),
@@ -253,6 +273,18 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
         Group.RISKS,
     ),
     (
+        "unpaid_ever_pct",
+        "Chance savings run out and spending goes unpaid at some point",
+        Basis.PERCENTAGE,
+        Group.RISKS,
+    ),
+    (
+        "unpaid_end_pct",
+        "Chance spending is still unpaid at the end",
+        Basis.PERCENTAGE,
+        Group.RISKS,
+    ),
+    (
         "ltv_within_threshold_pct",
         "Chance loan-to-value is at or below {ltv:.2f}% at the current home's first remortgage",
         Basis.PERCENTAGE,
@@ -260,6 +292,39 @@ _OUTPUTS: tuple[tuple[str, str, Basis, Group], ...] = (
     ),
 )
 """Each output's result field, label, basis, and group, in display order."""
+
+
+UNPAID_FIELDS: Mapping[str, str] = MappingProxyType(
+    {
+        "unpaid_p50": "end_p50",
+        "unpaid_p10": "end_p10",
+        "unpaid_p90": "end_p90",
+        "unpaid_ever_pct": "ever_pct",
+        "unpaid_end_pct": "end_pct",
+    }
+)
+"""Each unpaid-balance output and its field in `UnpaidSummary`."""
+
+UNPAID_CHANCE = "unpaid_ever_pct"
+"""The chance of an unpaid balance, shown even when no future has one."""
+
+
+def is_unpaid(key: str) -> bool:
+    """Return whether an output describes the unpaid balance."""
+    return key in UNPAID_FIELDS or key.endswith(":unpaid_share")
+
+
+def hidden_unpaid(outputs: Iterable[Output]) -> frozenset[str]:
+    """Return the unpaid-balance outputs to hide across a set of results.
+
+    When no future in any scenario has an unpaid balance, only the chance of one stays.
+    """
+    found = [output for output in outputs if is_unpaid(output.key)]
+    if any(output.value for output in found):
+        return frozenset()
+    return frozenset(
+        output.key for output in found if output.key != UNPAID_CHANCE or output.value is None
+    )
 
 
 def is_budget(key: str) -> bool:
@@ -312,9 +377,10 @@ def member_output_key(member_id: str, field: str) -> str:
 def share_of_wealth_pct(share: int, household_wealth: int) -> float | None:
     """Return a savings share as a percentage of household total wealth, with 2 decimals.
 
-    Returns `None` when household total wealth is zero, so a percentage cannot be formed.
+    Returns `None` when household total wealth is zero or negative, so a percentage would
+    mean nothing.
     """
-    if household_wealth == 0:
+    if household_wealth <= 0:
         return None
     return round(share / household_wealth * 100.0, 2)
 
@@ -434,6 +500,9 @@ def describe_outputs(
             value = None if home is None or month is None or late else prices.get(key)
             if home is not None and home.config.amount_basis != "today" and date is not None:
                 text = f"New home price in {date} ({START_MONTH_MARK})"
+        elif key in UNPAID_FIELDS:
+            value = None if result.unpaid is None else getattr(result.unpaid, UNPAID_FIELDS[key])
+            late = False
         else:
             value = getattr(result, key)
             late = value is None and key in months and months[key] >= horizon
@@ -469,7 +538,7 @@ def _reporting_outputs(
         outputs.append(
             Output(
                 member_output_key(member.member, "pension"),
-                f"{name}: pension",
+                f"{name}: pension after tax",
                 Basis.TODAYS_MONEY,
                 member.end_pension,
                 period=period,
@@ -479,7 +548,7 @@ def _reporting_outputs(
         outputs.append(
             Output(
                 member_output_key(member.member, "pension_added"),
-                f"{name}: pension added",
+                f"{name}: pension added after tax",
                 Basis.TODAYS_MONEY,
                 member.pension_added,
                 period=period,
@@ -546,6 +615,16 @@ def _reporting_outputs(
                 f"{name}: share of home equity",
                 Basis.TODAYS_MONEY,
                 member.equity_share,
+                period=period,
+                in_group=Group.WEALTH_PERSON,
+            )
+        )
+        outputs.append(
+            Output(
+                member_output_key(member.member, "unpaid_share"),
+                f"{name}: share of unpaid balance",
+                Basis.TODAYS_MONEY,
+                member.unpaid_share,
                 period=period,
                 in_group=Group.WEALTH_PERSON,
             )

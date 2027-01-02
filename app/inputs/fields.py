@@ -207,7 +207,16 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     config.StartingHousehold: {
         "Country": {"country": _choice("Country", COUNTRY_NAMES)},
         "People and current jobs": {
-            "members": _section("People and current jobs", items=("Person {n}",))
+            "members": _section("People and current jobs", items=("Person {n}",)),
+            "pension_tax_rate": _share(
+                "Tax on pensions in later life",
+                "% of pension",
+                hint=(
+                    "Taken off every pension in the results to allow for tax on withdrawals. "
+                    "The 15% default is 20% basic-rate tax after a 25% tax-free share. "
+                    "0% shows full balances."
+                ),
+            ),
         },
         "Current home and mortgage": {
             "mortgage": _section(
@@ -225,11 +234,6 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         },
         "Starting balances": {
             "starting_balances": _section("Starting balances"),
-            "pension_tax_rate": _share(
-                "Tax on pensions in later life",
-                "% of pension",
-                hint="Taken off pension balances in the results. 0% shows full balances.",
-            ),
         },
         "Estate charge": {"estate_charge": _section("Estate charge")},
     },
@@ -237,7 +241,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         "": {
             "id": FieldDef("Id", Kind.TEXT, "identifier", readonly=True),
             "name": FieldDef("Name", Kind.TEXT, "text"),
-            "pension_gbp": _money("Pension balance"),
+            "pension_gbp": _money("Pension balance", hint="Enter the full balance before tax."),
             "pension_mix": _section("Pension investments", items=("Holding {n}",)),
             "current_job": _section("Current job"),
         }
@@ -272,12 +276,16 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "fixed_bills_growth": _section("Fixed bill growth"),
             "discretionary_monthly_gbp": _monthly("Discretionary spending"),
             "discretionary_growth": _section("Discretionary spending growth"),
-            "living_floor_monthly_gbp": _monthly("Lowest living costs"),
+            "living_floor_monthly_gbp": _monthly(
+                "Lowest living costs",
+                hint="Living costs never fall below this. The figure stays as entered.",
+            ),
             "living_noise_std_gbp": _monthly(
                 "Monthly variation in living costs",
                 subgroup=SURPRISES,
                 variation=True,
                 visible=lambda s: s.living_growth is None,
+                hint="Each month varies on its own, so a costly month does not carry over.",
             ),
             "shock_annual_probability": _rate(
                 "Yearly chance of an unexpected cost", "%", low=0, subgroup=SURPRISES
@@ -503,7 +511,12 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     IncomeCap: {
         "": {
             "member": _MEMBER,
-            "cap_gbp": _money("Yearly income cap", "£ per year", fixed_figure=True),
+            "cap_gbp": _money(
+                "Yearly income cap",
+                "£ per year",
+                fixed_figure=True,
+                hint="Salary, bonuses, and share awards above this go into the pension.",
+            ),
             "start": _month("Cap starts", low=0),
             "end": _month("Cap stops"),
         }
@@ -519,9 +532,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "childcare_late_monthly_gbp": _monthly("Later fee"),
             "childcare_fee_change_age_months": _age("Later fee from age"),
             "growth": _section("Childcare cost growth"),
-            "childcare_support_monthly_gbp": _monthly(
-                "Childcare support within the income limit", fixed_figure=True
-            ),
+            "childcare_support_monthly_gbp": _monthly("Childcare support", fixed_figure=True),
             "income_caps": _section("Income caps", items=("Income cap {n}",)),
         },
         "Later costs and savings": {
@@ -570,12 +581,22 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             ),
             "mortgage_term_months": _count("New mortgage term", above=0),
             "max_loan_to_income": _factor(
-                "Highest loan for income",
-                "times household salary",
+                "Largest loan based on income",
+                "× household salary",
                 above=0,
-                hint="Leave empty for no limit.",
+                hint=(
+                    "Counts everyone's base salary before tax and leaves out bonuses and share "
+                    "awards. Leave empty for no limit."
+                ),
             ),
-            "max_ltv": _share("Highest loan-to-value", "% of the price", low=None, above=0),
+            "max_ltv": _share(
+                "Largest loan based on price",
+                "% of the price",
+                low=None,
+                above=0,
+                hint="The highest loan-to-value. At 95%, the deposit is at least 5%. "
+                "100% removes this limit.",
+            ),
         },
         "Moving costs": {
             "move_fees_gbp": _money("Moving fees", today=True),
@@ -680,7 +701,7 @@ EVENT_LABELS: Mapping[str, str] = {
 EVENT_TYPES: Mapping[str, str] = {
     "job": "Replaces one person's job from its start month.",
     "child": "Birth, parental leave, childcare, income caps, and child savings.",
-    "new_home": "Buys a home at a set price in the start month.",
+    "new_home": "Buys a home in the start month if the household can afford it.",
     "spending_change": "Adds, changes, or stops a spending item from a later month.",
 }
 """Descriptions of the event types offered by Add event, in display order."""
@@ -895,6 +916,7 @@ def limit_problem(definition: FieldDef, value: float) -> tuple[str, float] | Non
 
 
 MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
+    (config.RentConfig, "monthly_gbp"): ("cpi", "", ""),
     (config.SpendingConfig, "living_monthly_gbp"): ("cpi", "living_growth", ""),
     (config.SpendingConfig, "fixed_bills_monthly_gbp"): ("cpi", "fixed_bills_growth", ""),
     (config.SpendingConfig, "discretionary_monthly_gbp"): ("cpi", "discretionary_growth", ""),

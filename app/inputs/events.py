@@ -57,12 +57,14 @@ _LEAVES: Path = ("config", "parental_leave")
 _CAPS: Path = ("config", "income_caps")
 _CHECKS: Path = ("config", "earlier_checks")
 CAP_NOTE = (
-    "An income cap holds a person's income at the cap by paying extra into their pension. "
-    "It applies to whichever job that person holds, so it carries on through a job change."
+    "An income cap holds a person's income at the cap by paying the part above it into their "
+    "pension, up to the yearly pension allowance. It can keep income within the childcare "
+    "support limit, but support does not need a cap. The cap applies to whichever job that "
+    "person holds, so it carries on through a job change."
 )
 HOME_NOTE = (
     "This event buys a new home in its start month. The budget is checked then and at each "
-    "earlier check."
+    "earlier check. The loan is the smallest that the payment, income, and price limits allow."
 )
 CHECK_NOTE = (
     "The budget is always checked in the move month. Earlier checks must fall before the move."

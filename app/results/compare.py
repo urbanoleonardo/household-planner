@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from app.adapter import ScenarioResult, wealth_gap
-from app.outputs import Basis, Output
+from app.outputs import UNPAID_CHANCE, Basis, Output, is_unpaid
 
 if TYPE_CHECKING:
     from app.state import AppState
@@ -23,7 +23,9 @@ MAIN_MEASURES: frozenset[str] = frozenset(
         "end_pension",
         "end_wealth_p10",
         "home_budget_1",
+        "unpaid_p50",
         "low_cash_pct",
+        UNPAID_CHANCE,
     }
 )
 """Outputs shown on a mobile scenario card before it is expanded."""
@@ -129,7 +131,8 @@ def is_better(output: Output, gap: float | None) -> bool | None:
     """Return whether a difference is an improvement, or `None` if there is none."""
     if not gap:
         return None
-    return gap < 0 if output.key in LOWER_IS_BETTER else gap > 0
+    lower = output.key in LOWER_IS_BETTER or is_unpaid(output.key)
+    return gap < 0 if lower else gap > 0
 
 
 def can_pair(run: ScenarioResult, base: ScenarioResult) -> bool:

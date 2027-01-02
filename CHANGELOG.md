@@ -62,6 +62,7 @@ release yet.
 - Carry a New home price in today's money forward with house prices, and cap the new loan at
   4.5 times household salary and 95% of the price. The optional `max_loan_to_income` and
   `max_ltv` keys change those limits.
+- See the unpaid balance and the chance of one in the app, with pensions labeled after tax.
 - Value share awards with the stock market and the exchange rate,
   and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.
