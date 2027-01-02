@@ -571,14 +571,16 @@ and a New job use the same job form. Validation problems appear where they can b
 
 The results column. It opens with a decision summary from `app/results/summary.py`, which
 shows how often each scenario ends ahead of the reference on the same futures, the typical
-paired gap and its range, and how often the household could not buy a New home. The summary
+paired gap and its range, how often the household could not buy a New home, and, when any
+future runs short, how often savings run out. The summary
 also lists events that start after the run ends and offers to extend the run and rerun it.
 The column then compares scenarios against the reference scenario and shows total wealth and
 the other monthly metrics in one chart across the simulation period. That chart can add a few
 simulated futures of total wealth. A side-by-side table and further charts follow, with the
 four stress cases at the end. `app/results/fold.py` folds away exact monthly values, the
 breakdown by person and account, and charts that are the same in every scenario. Housing
-checks after the run ends are summed up in one line.
+checks after the run ends are summed up in one line. Pensions are labeled after tax, and the
+unpaid balance rows appear when some future has one.
 
 ### `app/models/`
 

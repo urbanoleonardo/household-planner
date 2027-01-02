@@ -41,6 +41,7 @@ from app.outputs import (
     is_budget,
     is_price,
     month_label,
+    pension_tax_note,
     stress_about,
     stress_label,
     stress_money,
@@ -555,7 +556,8 @@ def wealth_chart(rows: Sequence[Series], width: float) -> Figure:
 def split_chart(rows: Sequence[Series], width: float) -> Figure:
     """Draw accessible savings and pension as one stacked bar per scenario."""
     notes = [
-        f"{short_money(row.value('end_liquid'))} savings · {short_money(row.value('end_pension'))} pension"
+        f"{short_money(row.value('end_liquid'))} savings · "
+        f"{short_money(row.value('end_pension'))} pension after tax"
         for row in rows
     ]
     stacked = _stacked(rows, notes, width)
@@ -572,7 +574,7 @@ def split_chart(rows: Sequence[Series], width: float) -> Figure:
             hatch=HATCH,
             edgecolor=row.color,
             linewidth=1,
-            label="Pension",
+            label="Pension after tax",
         )
         _row_label(axes, index, row.name, notes[index], width, stacked)
     axes.margins(x=0.03)
@@ -843,6 +845,10 @@ def render_assumptions(shell: Shell) -> None:
             with box("hp-fact"):
                 text("Money basis", tag="strong")
                 text(TODAYS_MONEY_NOTE, tag="p")
+                ran = shell.state.ran_with or shell.state.config
+                if ran is not None:
+                    rate = ran.household.household.pension_tax_rate
+                    text(pension_tax_note(rate), tag="p").mark("assumptions-pension-tax")
             with box("hp-fact"):
                 text("What Pessimistic means", tag="strong")
                 text(PESSIMISTIC_NOTE, tag="p")
@@ -958,12 +964,21 @@ def render_wealth(shell: Shell) -> None:
         render_assumptions(shell)
 
 
+def _has_unpaid(rows: Sequence[Series]) -> bool:
+    """Whether any future in these scenarios has an unpaid balance."""
+    return any(
+        "unpaid_ever_pct" in row.outputs and row.outputs["unpaid_ever_pct"].value for row in rows
+    )
+
+
 def _split(rows: Sequence[Series], reference: str) -> None:
     title = split_title(rows, reference)
-    caption = "Typical accessible savings beside typical pension."
+    caption = "Typical accessible savings beside typical pension after tax."
+    if _has_unpaid(rows):
+        caption += " The unpaid balance is left out here. The Side by side table shows it."
     with _card("Where the wealth sits", title, caption, "chart:split"):
         _image(partial(split_chart, rows), title, rows, "split")
-        _legend([("Accessible savings (solid)", ""), ("Pension (hatched)", "hp-hatched")])
+        _legend([("Accessible savings (solid)", ""), ("Pension after tax (hatched)", "hp-hatched")])
 
 
 def _house(
@@ -1229,7 +1244,7 @@ def render_others(shell: Shell) -> None:
             "Where the wealth sits",
             ("end_liquid", "end_pension"),
             f"{short_money(first.value('end_liquid'))} savings, "
-            f"{short_money(first.value('end_pension'))} pension",
+            f"{short_money(first.value('end_pension'))} pension after tax",
             partial(_split, rows, reference),
         )
         if any(row.budgets for row in rows):

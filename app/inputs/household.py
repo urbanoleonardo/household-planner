@@ -23,6 +23,7 @@ from household_planner.config import (
     SavingsPot,
     SpendingItem,
 )
+from household_planner.events.housing import NewHomeConfig
 from household_planner.events.job import JobConfig
 
 if TYPE_CHECKING:
@@ -209,6 +210,12 @@ class EditableForm(MixForm):
                 widget.props('placeholder="Until the end"')
             if isinstance(owner, SavingsPot) and path[-1] == "start":
                 widget.props('placeholder="From the start"')
+        if (
+            isinstance(widget, ui.input)
+            and path[-1] == "max_loan_to_income"
+            and isinstance(value_at(self.value, path[:-1]), NewHomeConfig)
+        ):
+            widget.props('placeholder="No limit"')
         if definition.hint:
             with control.element:
                 note = text(definition.hint, "hp-muted")
@@ -560,7 +567,9 @@ def render(shell: Shell) -> None:
         notes={
             "Estate charge": ESTATE_NOTE,
             **(
-                {"Rent": "Rent follows inflation."}
+                {
+                    "Rent": "Rent follows inflation. It stops in the month the household buys a new home."
+                }
                 if config.household.household.rent is not None
                 else {}
             ),

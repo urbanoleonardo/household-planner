@@ -104,7 +104,7 @@ def test_csv_includes_person_and_account_rows(runs: tuple[ScenarioResult, ...]) 
 
     first = runs[0]
     assert by_run[first.name, member_output_key("primary", "pension")]["label"] == (
-        "Primary earner: pension"
+        "Primary earner: pension after tax"
     )
     assert by_run[first.name, SAVINGS_CASH]["label"] == "Emergency cash"
     assert by_run[first.name, SAVINGS_ISA]["label"] == "ISA"
@@ -140,11 +140,11 @@ def test_inspect_shows_person_rows_and_reference_differences(
         await user.should_see("Back to comparison")
         await user.should_see(other.name)
         await user.should_see(f"Differences are against {runs[0].name}.")
-        await user.should_see("Typical pension by person")
+        await user.should_see("Typical pension after tax by person")
         await user.should_see("Typical savings, by account")
         await user.should_see("Typical wealth by person")
-        await user.should_see("Primary earner: pension")
-        await user.should_see("Partner: pension added")
+        await user.should_see("Primary earner: pension after tax")
+        await user.should_see("Partner: pension added after tax")
         await user.should_see("Emergency cash")
         await user.should_see("ISA")
         await user.should_see("Other savings")
@@ -170,8 +170,12 @@ def test_inspect_shows_person_rows_and_reference_differences(
         assert "How far total wealth could swing" in texts
         assert "Side by side" not in texts
         page = " ".join(texts)
-        assert page.index("Typical outcome in Dec 2034") < page.index("Typical pension by person")
-        assert page.index("Typical pension by person") < page.index("Typical savings, by account")
+        assert page.index("Typical outcome in Dec 2034") < page.index(
+            "Typical pension after tax by person"
+        )
+        assert page.index("Typical pension after tax by person") < page.index(
+            "Typical savings, by account"
+        )
         assert page.index("Typical savings, by account") < page.index("Typical wealth by person")
         headings = {output.group: True for output in other.outputs}
         assert Group.PENSION_PERSON in headings
@@ -201,7 +205,7 @@ def test_inspecting_the_reference_has_no_differences(
         view = next(iter(user.find(marker="inspect").elements))
         deltas = [text for text in _texts(view) if text.startswith(("+", "−"))]
         assert deltas == []
-        await user.should_see("Primary earner: pension")
+        await user.should_see("Primary earner: pension after tax")
         assert inspect.current(shell) is runs[0]
 
     _visit(state, check)
@@ -288,7 +292,7 @@ def test_one_scenario_can_be_inspected(config: ConfigSet, runs: tuple[ScenarioRe
     async def check(user: User, shell: Shell) -> None:
         user.find(marker=f"inspect:{runs[0].name}").click()
         await user.should_see("This is the reference scenario.")
-        await user.should_see("Primary earner: pension")
+        await user.should_see("Primary earner: pension after tax")
         await user.should_see("Emergency cash")
         await user.should_see("Primary earner: wealth")
         await user.should_see("Partner: share of savings")

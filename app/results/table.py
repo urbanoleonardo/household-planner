@@ -19,6 +19,7 @@ from app.outputs import (
     Group,
     Output,
     group_heading,
+    hidden_unpaid,
     housing_note,
     is_budget,
     is_home_check,
@@ -44,7 +45,18 @@ _BREAKDOWN_KEY = "results:breakdown"
 
 def shown_keys(runs: Sequence[ScenarioResult]) -> frozenset[str]:
     """Return the outputs that have a value inside the run for at least one scenario."""
-    return frozenset(o.key for run in runs for o in run.outputs if o.value is not None)
+    outputs = [o for run in runs for o in run.outputs]
+    return frozenset(o.key for o in outputs if o.value is not None) - hidden_unpaid(outputs)
+
+
+def _hidden(runs: Sequence[ScenarioResult]) -> frozenset[str]:
+    """Return the unpaid-balance rows left out because no future has a balance."""
+    return hidden_unpaid(o for run in runs for o in run.outputs)
+
+
+def _breakdown_count(run: ScenarioResult, runs: Sequence[ScenarioResult]) -> int:
+    hidden = _hidden(runs)
+    return sum(o.group in _BREAKDOWN and o.key not in hidden for o in run.outputs)
 
 
 def format_value(output: Output) -> str:
@@ -291,7 +303,8 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
     grid = box("hp-table-wrap").props("tabindex=0")
     with grid:
         element = box("hp-table", "table")
-    count = sum(o.group in _BREAKDOWN for o in base.outputs)
+    count = _breakdown_count(base, runs)
+    hidden = _hidden(runs)
     with element:
         with box(tag="thead"), box(tag="tr"):
             text("Measure", tag="th")
@@ -308,6 +321,8 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
             rows = zip(*(run.outputs for run in runs), strict=True)
             for outputs, base_output in zip(rows, base.outputs, strict=True):
                 first = outputs[0]
+                if first.key in hidden:
+                    continue
                 if (is_home_check(first.key) or first.key in _OPTIONAL_KEYS) and not _shown(
                     outputs
                 ):
@@ -372,7 +387,7 @@ def full_measures(
 ) -> None:
     """Draw every shown measure of one scenario, with the breakdown folded below."""
     _measures(run, base, True, True, shown, runs, breakdown=False)
-    count = sum(o.group in _BREAKDOWN for o in run.outputs)
+    count = _breakdown_count(run, runs)
     if count:
         label = f"Breakdown by person and account ({count} rows)"
         with fold.fold(state, "inspect-breakdown", label).body:
@@ -392,7 +407,10 @@ def _measures(
     group = None
     measures: ui.element | None = None
     check = 0
+    hidden = _hidden(runs)
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
+        if output.key in hidden:
+            continue
         if (is_home_check(output.key) or output.key in _OPTIONAL_KEYS) and output.key not in shown:
             continue
         check += is_budget(output.key)

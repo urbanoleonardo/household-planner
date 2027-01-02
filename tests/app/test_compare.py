@@ -15,7 +15,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import ScenarioResult, load_inputs, run_scenarios
 from app.layout import Shell
-from app.outputs import Basis, Group, Output, group_heading
+from app.outputs import Basis, Group, Output, group_heading, hidden_unpaid
 from app.results import compare
 from app.state import AppState
 from household_planner.comparison import compare_results
@@ -133,6 +133,8 @@ def test_picker_changes_the_reference(config: ConfigSet, runs: tuple[ScenarioRes
     """Check that choosing a reference updates every difference."""
     state = _state(config, runs)
 
+    hidden = hidden_unpaid(o for run in runs for o in run.outputs)
+
     def expected(base: ScenarioResult) -> list[str]:
         return [
             compare.format_difference(output, compare.difference(output, base_output))
@@ -140,7 +142,7 @@ def test_picker_changes_the_reference(config: ConfigSet, runs: tuple[ScenarioRes
                 base.outputs, zip(*(run.outputs for run in runs), strict=True), strict=True
             )
             for run, output in zip(runs, row, strict=True)
-            if run is not base
+            if run is not base and output.key not in hidden
         ]
 
     def shown(shell: Shell) -> list[str]:
@@ -177,17 +179,19 @@ def test_mobile_card_expands_to_all_results(
     """Check that a card shows the main measures and expands to all of them."""
     state = _state(config, runs)
     run = runs[1]
+    hidden = hidden_unpaid(o for r in runs for o in r.outputs)
+    visible = [o for o in run.outputs if o.key not in hidden]
 
     async def check(user: User, shell: Shell) -> None:
         card = next(iter(user.find(marker=f"card:{run.name}").elements))
-        main = [o.label for o in run.outputs if o.key in compare.MAIN_MEASURES]
+        main = [o.label for o in visible if o.key in compare.MAIN_MEASURES]
         assert [t for t in _texts(card) if t in {o.label for o in run.outputs}] == main
-        headings = {o.group: group_heading(o)[0] for o in run.outputs}
+        headings = {o.group: group_heading(o)[0] for o in visible}
         assert headings[Group.TYPICAL] in _texts(card)
 
         user.find(marker=f"more:{run.name}").click()
         texts = _texts(card)
-        assert all(o.label in texts for o in run.outputs)
+        assert all(o.label in texts for o in visible)
         assert all(heading in texts for heading in headings.values())
         assert "Show fewer results" in texts
 

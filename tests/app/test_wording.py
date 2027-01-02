@@ -86,11 +86,12 @@ def _texts(element: ui.element) -> list[str]:
 def test_outputs_are_grouped_by_question(runs: tuple[ScenarioResult, ...]) -> None:
     """Check the order, labels, and group headings of the outputs."""
     outputs = runs[0].outputs
-    assert [o.label for o in outputs[:5]] == [
+    assert [o.label for o in outputs[:6]] == [
         "Total wealth",
         "Accessible savings",
-        "Pension",
+        "Pension after tax",
         "Home equity",
+        "Unpaid balance (taken off total wealth)",
         "Child savings (not in total wealth)",
     ]
     swing = [o.label for o in outputs if o.group is Group.SWING]
@@ -98,7 +99,7 @@ def test_outputs_are_grouped_by_question(runs: tuple[ScenarioResult, ...]) -> No
     assert [o.group for o in outputs] == sorted((o.group for o in outputs), key=list(Group).index)
     headings = {o.group: group_heading(o) for o in outputs}
     assert headings[Group.TYPICAL] == ("Typical outcome in Dec 2034", "median, today's money")
-    assert headings[Group.PENSION_PERSON][0] == "Typical pension by person"
+    assert headings[Group.PENSION_PERSON][0] == "Typical pension after tax by person"
     assert headings[Group.SAVINGS_ACCOUNT][0] == "Typical savings, by account"
     assert headings[Group.WEALTH_PERSON][0] == "Typical wealth by person"
     assert headings[Group.SWING][0] == "How far total wealth could swing"
@@ -143,7 +144,7 @@ def test_results_page_wording(config: ConfigSet, runs: tuple[ScenarioResult, ...
         assert note.props["title"] == f"Seed {state.seed}"
         await user.should_see(compare.color_note(runs[0].name))
         for explanation in (*GROUP_NOTES.values(), compare.RATE_NOTE):
-            if explanation != BUDGET_NOTE:
+            if explanation not in (BUDGET_NOTE, GROUP_NOTES[Group.UNPAID]):
                 await user.should_see(explanation)
         await user.should_see("Next-home budget checks after the simulation ends")
         card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))

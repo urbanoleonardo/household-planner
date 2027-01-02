@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from app.layout import Shell
 
 CSS = """
+.hp-job-tax { grid-column: 1 / -1; }
 .hp-job-row { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .hp-job-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .hp-job-head .hp-btn { min-height: 40px; }
@@ -295,11 +296,27 @@ def _open_market(shell: Shell) -> None:
 
 
 SIGN_ON_NOTE = (
-    "Paid once in this job's first month, before tax. It is taxed like the annual bonus. "
-    "While an income cap applies, the part above the cap goes into the pension, up to the "
-    "yearly pension allowance. Anything above that allowance is paid as cash."
+    "A sign-on bonus is paid once in this job's first month, before tax. It is taxed like the "
+    "annual bonus. While an income cap applies, the part above the cap goes into the pension, "
+    "up to the yearly pension allowance. Anything above that allowance is paid as cash."
 )
 """How a New job's sign-on bonus is paid."""
+
+FLAT_SIGN_ON_NOTE = (
+    "A sign-on bonus is paid once in this job's first month, before tax. Like the annual "
+    "bonus, it keeps the share set in Bonus kept after tax."
+)
+"""How a sign-on bonus is paid under flat salary rules."""
+
+EXTRA_PAY_TAX = (
+    "Taxed on top of salary and any earlier extra pay that year, at the rates that apply to "
+    "that income. While an income cap applies, the part above the cap goes into the pension, "
+    "up to the yearly allowance."
+)
+"""How bonuses and share awards are taxed under full pay rules."""
+
+FLAT_BONUS_TAX = "Keeps the share set in Bonus kept after tax under More details."
+"""How a bonus is taxed under flat salary rules."""
 
 
 def decorate(
@@ -332,7 +349,9 @@ def decorate(
     with banner:
         text(note, "hp-job-note").mark("job-note")
         if sign_on:
-            text(SIGN_ON_NOTE, "hp-job-note").mark("job-sign-on")
+            text(
+                SIGN_ON_NOTE if job.pay_rules == "full" else FLAT_SIGN_ON_NOTE, "hp-job-note"
+            ).mark("job-sign-on")
         if pension_empty(job):
             with box("hp-job-warn").props("role=alert").mark("job-pension"):
                 text("No pension contributions. This job adds nothing to the pension. ")
@@ -345,11 +364,20 @@ def decorate(
                 link.on("click", partial(_open_more, form, "pay_rules"))
         if conflict:
             text(conflict, "hp-job-warn").props("role=alert").mark("job-cap")
+    bonus = form._group_elements.get("Annual bonus")
+    if bonus is not None:
+        body = next(child for child in bonus[0] if "hp-fields" in child.classes)
+        for child in list(body):
+            if "hp-job-tax" in child.classes:
+                child.delete()
+        with body:
+            note = EXTRA_PAY_TAX if job.pay_rules == "full" else FLAT_BONUS_TAX
+            text(note, "hp-job-note hp-job-tax").mark("job-bonus-tax")
     rsu = form._group_elements.get("Share awards (RSUs)")
     if rsu is not None and job.rsu_total_usd is not None and job.pay_rules == "full":
         rate = shell.state.config.market.usd_to_gbp if shell.state.config is not None else 0.0
         with rsu[0], box("hp-job-note hp-job-rate"):
-            text(f"Converted at £{rate:.2f} per US$, set in Market assumptions. ")
+            text(f"Converted at £{rate:.2f} per US$, set in Market assumptions. {EXTRA_PAY_TAX} ")
             market = text("Open Market assumptions", tag="button")
             market.classes("hp-driver-link")
             market.on("click", partial(_open_market, shell)).mark("job-market")

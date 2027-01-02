@@ -15,6 +15,7 @@ from app.outputs import (
     SAVINGS_CASH,
     SAVINGS_ISA,
     SAVINGS_OTHER,
+    UNPAID_FIELDS,
     Basis,
     Output,
     member_output_key,
@@ -36,6 +37,8 @@ def _reported_value(result: SimulationResult, key: str) -> int | float | None:
     """Return the engine figure behind one labeled output."""
     if key in OUTPUT_BASIS:
         return getattr(result, key)
+    if key in UNPAID_FIELDS:
+        return getattr(result.unpaid, UNPAID_FIELDS[key])
     if result.savings is not None:
         savings = {
             SAVINGS_CASH: result.savings.emergency_cash,
@@ -51,6 +54,7 @@ def _reported_value(result: SimulationResult, key: str) -> int | float | None:
             member_output_key(member.member, "wealth"): member.end_wealth,
             member_output_key(member.member, "savings_share"): member.savings_share,
             member_output_key(member.member, "equity_share"): member.equity_share,
+            member_output_key(member.member, "unpaid_share"): member.unpaid_share,
             member_output_key(member.member, "wealth_added"): member.wealth_added,
         }
         if key in figures:
@@ -208,6 +212,8 @@ def test_outputs_have_labels_and_bases(config: ConfigSet) -> None:
         assert output.label and key not in output.label
         if key.startswith("home_price_"):
             assert output.basis is Basis.NOMINAL
+        elif key in UNPAID_FIELDS and key.endswith("_pct"):
+            assert output.basis is Basis.PERCENTAGE
         else:
             assert output.basis is Basis.TODAYS_MONEY
     assert "future pounds" in BASIS_HEADINGS[Basis.NOMINAL]

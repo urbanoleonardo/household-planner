@@ -127,8 +127,8 @@ def test_lending_limits_are_edited_and_saved(tmp_path: Path) -> None:
 
     async def check(user: User, state: AppState) -> None:
         _open_home(user)
-        await user.should_see("Highest loan for income")
-        await user.should_see("Highest loan-to-value")
+        await user.should_see("Largest loan based on income")
+        await user.should_see("Largest loan based on price")
         _set(user, "config.max_ltv", "90")
         assert _home(state).config.max_ltv == pytest.approx(0.90)
         _set(user, "config.max_loan_to_income", "")
