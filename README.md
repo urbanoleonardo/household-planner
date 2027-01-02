@@ -24,7 +24,9 @@ The current examples cover a UK household and its UK taxes. In the local web app
   summary lists events that start after the run ends, offers to extend the run to include
   them, and shows how often the household could not buy a New home.
 - Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
-- Run four stress cases on request beside the wealth range: a 2008-style crash, 2022-style
+- Open the breakdown by person and account, and charts that are the same in every scenario,
+  when you need them. Housing checks after the run ends are summed up in one line.
+- Run four stress cases on request at the end of the results: a 2008-style crash, 2022-style
   inflation, job loss, and a Bank of England stress path.
 - Follow total wealth and other measures over time in one chart, with a shaded range of
   outcomes, optional sample futures, and exact values for each month.

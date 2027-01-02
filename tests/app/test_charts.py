@@ -272,3 +272,33 @@ def test_missing_housing_shows_empty_states(
     _visit(_state(config, (no_home[0], *runs[1:])), some)
     _visit(_state(config, no_home), remortgage_without_home)
     _visit(_state(config, bare), none)
+
+
+def test_identical_charts_fold(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that charts shared by every scenario fold and keep their takeaway."""
+    twin = replace(runs[1], outputs=runs[0].outputs)
+
+    def note(user: User, key: str) -> str:
+        return next(iter(user.find(kind=ui.label, marker=f"fold-note:chart-{key}").elements)).text
+
+    async def same(user: User, shell: Shell) -> None:
+        assert "savings" in note(user, "split")
+        assert "price, typically" in note(user, "house")
+        assert "could not buy" in note(user, "house")
+        assert "a month afterwards (in future pounds)" in note(user, "remortgage")
+        assert note(user, "low-cash").endswith("at any point")
+        with user.client:
+            next(iter(user.find(kind=ui.number, marker="target-low").elements)).set_value(0)
+        user.find(marker="target-apply").click()
+        assert "Reaches your £0 target" in note(user, "house")
+
+    async def unfolded(user: User, shell: Shell) -> None:
+        await user.should_see(marker="chart:house")
+        await user.should_not_see(marker="fold:chart-house")
+
+    _visit(_state(config, (runs[0], twin)), same)
+    _visit(_state(config, runs[:1]), unfolded)
+    other = tuple(
+        replace(o, value=50.5) if o.key == "could_not_buy_pct" else o for o in twin.outputs
+    )
+    _visit(_state(config, (runs[0], replace(twin, outputs=other))), unfolded)

@@ -13,7 +13,7 @@ from app.inputs import editor, events, job, mixes, period, scenarios
 from app.models import ModelsArea
 from app.models.links import add_links, register_pages
 from app.models.style import CSS as MODELS_CSS
-from app.results import inspect
+from app.results import inspect, summary
 from app.results.charts import CSS as CHARTS_CSS
 from app.run import RunControls
 from app.save_dialog import SaveDialog
@@ -202,6 +202,7 @@ class Shell:
         self.mark_unsaved()
         for element in self._run_buttons:
             self.runner.enable(element)
+        summary.follow_run_settings(self)
         self.runner.render_banner()
         add_links(self)
         if self.root.props.get("data-pane") == "models":

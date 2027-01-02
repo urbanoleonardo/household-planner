@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 SECTIONS: list[Callable[[Shell], None]] = [
     summary.render,
     charts.render_wealth,
-    charts.render_stress_cases,
     monthly.render,
     table.render,
     charts.render_others,
+    charts.render_stress_cases,
 ]
 """Builders of the sections shown once a run has results."""
 

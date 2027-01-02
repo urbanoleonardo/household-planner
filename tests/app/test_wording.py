@@ -142,8 +142,10 @@ def test_results_page_wording(config: ConfigSet, runs: tuple[ScenarioResult, ...
         note = next(iter(user.find("Based on 10 simulated futures per scenario").elements))
         assert note.props["title"] == f"Seed {state.seed}"
         await user.should_see(compare.color_note(runs[0].name))
-        for explanation in (*GROUP_NOTES.values(), BUDGET_NOTE, compare.RATE_NOTE):
-            await user.should_see(explanation)
+        for explanation in (*GROUP_NOTES.values(), compare.RATE_NOTE):
+            if explanation != BUDGET_NOTE:
+                await user.should_see(explanation)
+        await user.should_see("Next-home budget checks after the simulation ends")
         card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))
         texts = _texts(card)
         assert "Pessimistic (10th percentile)" in texts
@@ -152,7 +154,6 @@ def test_results_page_wording(config: ConfigSet, runs: tuple[ScenarioResult, ...
         for topic in (
             "Wealth in Dec 2034",
             "Where the wealth sits",
-            "Affording the next home",
             "First remortgage",
             "Running low on cash",
         ):

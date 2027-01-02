@@ -99,10 +99,10 @@ def test_section_follows_the_wealth_chart() -> None:
     """Check that Month by month sits between the wealth chart and the table."""
     assert results.SECTIONS[1:6] == [
         charts.render_wealth,
-        charts.render_stress_cases,
         monthly.render,
         table.render,
         charts.render_others,
+        charts.render_stress_cases,
     ]
 
 
