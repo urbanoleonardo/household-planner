@@ -55,6 +55,7 @@ class FieldDef:
         optional: Whether the field may be left empty and stored as `null`.
         today: Whether the amount is entered in today's money when the event uses that basis.
         fixed_figure: Whether the amount stays at the figure entered.
+        hint: A short explanation shown under the field.
     """
 
     label: str
@@ -73,6 +74,7 @@ class FieldDef:
     optional: bool = False
     today: bool = False
     fixed_figure: bool = False
+    hint: str = ""
 
     def item_label(self, index: int) -> str:
         """Return the label of one entry of a tuple field."""
@@ -146,6 +148,8 @@ def _section(label: str, **kw: Any) -> FieldDef:
 
 _BOUNDS = ("low", "high")
 SURPRISES = "Variation and surprises"
+ESTATE_RPI = "RPI for the estate charge"
+HOUSING_MARKET = "Housing and mortgage"
 VARIATION_NOTE = "A larger variation means a wider range of outcomes."
 MARGIN_LABEL = "Plus or minus"
 QUIET_UNITS = frozenset(
@@ -304,7 +308,11 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     },
     config.LoanConfig: {
         "": {
-            "purchase_price_gbp": _money("Purchase price", above=0),
+            "purchase_price_gbp": _money(
+                "Home value today",
+                above=0,
+                hint="Home equity starts from this value minus the outstanding mortgage.",
+            ),
             "current_balance_gbp": _money("Outstanding balance"),
             "initial_rate": _rate("Interest rate", low=0),
             "remaining_months": _count("Remaining term", above=0),
@@ -345,7 +353,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
         }
     },
     config.MarketPriors: {
-        "Inflation": {
+        ESTATE_RPI: {
             "cpi_path": _rate("CPI inflation", items=("year {n}",)),
             "cpi_std": _spread("CPI variation"),
             "cpi_bounds": _rate("CPI limit", items=_BOUNDS),
@@ -353,7 +361,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "rpi_wedge_post_reform": _rate("RPI above CPI after reform"),
             "rpi_reform_month_offset": _month("RPI reform"),
         },
-        "Housing and mortgage": {
+        HOUSING_MARKET: {
             "remortgage_valuation_mean": _factor("Home value at remortgage", "× purchase price"),
             "remortgage_valuation_std": _factor(
                 "Home value variation", "× purchase price", low=0, variation=True
@@ -371,7 +379,7 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "mortgage_rate_mapping_bounds": _factor(
                 "Remortgage rate position", "0 to 1", low=0, high=1, items=_BOUNDS
             ),
-            "mortgage_rate_bounds": _rate("Remortgage rate limit", items=_BOUNDS),
+            "mortgage_rate_bounds": _rate("New home mortgage rate limit", items=_BOUNDS),
             "min_remaining_term_months": _count("Shortest remaining term", above=0),
             "ltv_report_threshold": _rate("Loan-to-value level to report", "% of home value"),
         },
@@ -773,6 +781,37 @@ _UNSHOWN = frozenset(
 )
 """Fields that have no form control yet."""
 
+UNUSED_MARKET_FIELDS = frozenset(
+    {
+        "cpi_path",
+        "cpi_std",
+        "cpi_bounds",
+        "remortgage_valuation_mean",
+        "remortgage_valuation_std",
+        "remortgage_valuation_bounds",
+        "home_value_growth_mean",
+        "home_value_growth_std",
+        "home_value_growth_bounds",
+        "mortgage_rate_triangle",
+        "mortgage_rate_mapping_slope",
+        "mortgage_rate_mapping_bounds",
+        "central_bank_rate_initial",
+        "cash_isa_tracker_spread",
+        "cash_isa_rate_floor",
+        "isa_return_mean",
+        "isa_return_std",
+        "isa_tail_df",
+        "isa_macro_loading",
+        "pension_return_mean",
+        "pension_return_std",
+        "macro_correlation",
+        "rsu_value_multiplier_mean",
+        "rsu_value_multiplier_std",
+        "rsu_value_multiplier_bounds",
+    }
+)
+"""Market assumptions that saved fits replace in every run. Configs keep their values."""
+
 
 _DEDICATED_OPTIONAL = frozenset(
     {
@@ -802,6 +841,7 @@ def field_names(owner: Any) -> tuple[str, ...]:
         f.name
         for f in fields(owner)
         if (type(owner), f.name) not in _UNSHOWN
+        and not (isinstance(owner, config.MarketPriors) and f.name in UNUSED_MARKET_FIELDS)
         and not (getattr(owner, f.name) is None and (type(owner), f.name) in _DEDICATED_OPTIONAL)
     ]
     known = [name for name in FIELDS.get(type(owner), {}) if name in names]
@@ -856,7 +896,7 @@ MODELED_FIELDS: Mapping[tuple[type, str], tuple[str, str, str]] = {
     (ChildConfig, "childcare_late_monthly_gbp"): ("cpi", "growth", "Later childcare fee"),
     (ChildConfig, "after_childcare_monthly_gbp"): ("cpi", "growth", ""),
     (JobConfig, "base_salary_gbp"): ("", "growth", ""),
-    (config.LoanConfig, "purchase_price_gbp"): ("housing", "", "Home value (Purchase price)"),
+    (config.LoanConfig, "purchase_price_gbp"): ("housing", "", ""),
     (config.RemortgageConfig, "interval_months"): (
         "mortgage",
         "",

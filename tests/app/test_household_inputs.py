@@ -14,7 +14,8 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs, run_scenarios
 from app.edits import edited_paths, reset_at
-from app.inputs.household import ESTATE_NOTE, setup_summaries
+from app.inputs.fields import UNUSED_MARKET_FIELDS
+from app.inputs.household import ESTATE_NOTE, FORMS, MARKET_NOTE, market_summary, setup_summaries
 from app.layout import Shell
 from app.state import AppState
 from household_planner.calendar import Calendar, CalendarMonth
@@ -82,7 +83,10 @@ def test_shared_setup_shows_sections(config: ConfigSet) -> None:
         ):
             await user.should_see(name)
         await user.should_see("United Kingdom")
-        await user.should_see("Purchase price")
+        await user.should_see("Home value today")
+        await user.should_not_see("Purchase price")
+        hint = _find(user, "hint:mortgage.purchase_price_gbp")
+        assert "Home equity starts from this value" in hint.text
         await user.should_see("Spending items")
         await user.should_see("Savings pots")
         await user.should_not_see("Shared life events")
@@ -90,7 +94,9 @@ def test_shared_setup_shows_sections(config: ConfigSet) -> None:
         await user.should_see("Include in spending")
         await user.should_see("Jan 2030 to Dec 2034")
         await user.should_not_see(marker="members.0.id")
-        await user.should_see("CPI inflation, year 4 on")
+        await user.should_see("£0.80 per US$")
+        await user.should_not_see("in year 1")
+        await user.should_see(MARKET_NOTE)
 
     _visit(state, check)
 
@@ -108,14 +114,20 @@ def test_estate_charge_summary_follows_the_household_switch(config: ConfigSet) -
     assert setup_summaries(on, calendar)["Estate charge"] == "£150 a month"
 
 
-def test_cpi_path_renders_at_any_length(config: ConfigSet) -> None:
-    """Check that a longer CPI path gets a field per entry."""
+def test_unused_market_inputs_are_hidden_and_kept(config: ConfigSet) -> None:
+    """Check that replaced market inputs get no control and keep their loaded values."""
     longer = replace(config, market=replace(config.market, cpi_path=(0.02,) * 7))
     state = AppState(longer, "Example", n_paths=5)
+    assert market_summary(longer.market) == "£0.80 per US$"
 
     async def check(user: User, shell: Shell) -> None:
-        await user.should_see(marker="cpi_path.6")
-        await user.should_see("CPI inflation, year 7 on")
+        form = next(form for form in reversed(FORMS[shell]) if form.key == "market")
+        assert not {path[0] for path in form._controls} & UNUSED_MARKET_FIELDS
+        assert not {"Cash savings", "Investments"} & set(form._group_elements)
+        assert state.config == longer and not state.edited
+        _enter(user, "usd_to_gbp", "0.9")
+        assert state.config.market == replace(longer.market, usd_to_gbp=0.9)
+        await user.should_see("£0.90 per US$")
 
     _visit(state, check)
 
@@ -128,7 +140,7 @@ def test_edits_are_tracked_and_reset(config: ConfigSet) -> None:
         assert "disabled" in _find(user, "reset-all").props
         _enter(user, "starting_balances.cash_gbp", "9000")
         assert "disabled" not in _find(user, "reset-all").props
-        _enter(user, "cpi_std", "2")
+        _enter(user, "spillover_tax_rate", "40")
         await user.should_see("1 edit")
         assert state.edited
 
@@ -138,7 +150,7 @@ def test_edits_are_tracked_and_reset(config: ConfigSet) -> None:
 
         user.find(marker="reset-all").click()
         assert state.config == config
-        assert _find(user, "cpi_std").value == "1.20"
+        assert _find(user, "spillover_tax_rate").value == "42.00"
 
     _visit(state, check)
 

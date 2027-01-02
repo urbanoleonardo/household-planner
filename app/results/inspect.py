@@ -111,9 +111,12 @@ def render(shell: Shell) -> None:
         else:
             text(f"Differences are against {base.name}.", "hp-muted")
             text(compare.color_note(base.name), "hp-muted")
-            text(compare.ahead_sentence(run, base), "hp-ahead-line").mark(
+            gap = compare.paired_gap(run, base)
+            text(compare.ahead_sentence(run, base, gap), "hp-ahead-line").mark(
                 f"inspect-ahead:{run.name}"
             )
+            if gap is not None:
+                text(compare.gap_sentence(gap), "hp-ahead-line").mark(f"inspect-gap:{run.name}")
         ui.html(charts.CSS, sanitize=False, tag="style")
         charts.render_assumptions(shell)
         shown = frozenset(

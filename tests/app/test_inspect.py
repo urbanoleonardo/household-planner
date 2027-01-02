@@ -294,3 +294,17 @@ def test_one_scenario_can_be_inspected(config: ConfigSet, runs: tuple[ScenarioRe
         await user.should_see("Partner: share of savings")
 
     _visit(state, check)
+
+
+def test_inspect_shows_the_paired_gap(config: ConfigSet, runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that inspect repeats the typical paired gap and its range."""
+    state = _state(config, runs)
+    gap = compare.paired_gap(runs[1], runs[0])
+    assert gap is not None
+
+    async def check(user: User, shell: Shell) -> None:
+        user.find(marker=f"inspect:{runs[1].name}").click()
+        await user.should_see(compare.gap_sentence(gap))
+        await user.should_see(marker=f"inspect-gap:{runs[1].name}")
+
+    _visit(state, check)

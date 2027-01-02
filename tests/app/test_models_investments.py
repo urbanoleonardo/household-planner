@@ -15,7 +15,7 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app import adapter
-from app.fits import FITS_FOLDER
+from app.fits import FITS_FOLDER, load_fits
 from app.inputs.household import FORMS
 from app.layout import Shell
 from app.models import catalog, charts, links, page
@@ -365,8 +365,11 @@ def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path:
     _visit(config, check, tmp_path)
 
 
-def test_investments_without_fits(config: ConfigSet, tmp_path: Path) -> None:
+def test_investments_without_fits(
+    config: ConfigSet, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Check that investment drivers without saved fits use fixed values."""
+    monkeypatch.setattr("app.state.load_run_fits", load_fits)  # Reach the empty state.
     (tmp_path / FITS_FOLDER).mkdir()
 
     async def check(user: User, shell: Shell) -> None:

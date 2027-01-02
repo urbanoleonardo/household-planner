@@ -67,7 +67,7 @@ def test_home_shows_purchase_price_remortgage_and_paydown() -> None:
     """Check the current home labels, remortgage note, and paydown switch."""
 
     async def visit(user: User, state: AppState) -> None:
-        await user.should_see("Purchase price")
+        await user.should_see("Home value today")
         await user.should_see("Remortgaging")
         await user.should_see(REMORTGAGE_NOTE)
         await user.should_see("Paydown")

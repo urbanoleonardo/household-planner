@@ -24,7 +24,9 @@ from app.fits import (
     fixed_drivers,
     load_fits,
     load_ordinary_fits,
+    load_run_fits,
     registered_drivers,
+    source_note,
     supports,
 )
 from app.layout import Shell
@@ -308,8 +310,9 @@ def test_app_runs_with_fits_and_names_them(folder: Path) -> None:
     _visit(state, check)
 
 
-def test_app_without_fits_says_a_range_needs_fits(folder: Path) -> None:
-    """Check the empty state when an external folder has no saved fits."""
+def test_app_with_only_unsupported_fits_says_a_range_needs_fits(folder: Path) -> None:
+    """Check that a fits folder with no usable fit does not fall back."""
+    _save(folder, "unrelated")
 
     async def check(user: User, shell: Shell) -> None:
         await user.should_see("No complete saved-fit set. A wealth range needs saved fits.")
@@ -320,6 +323,100 @@ def test_app_without_fits_says_a_range_needs_fits(folder: Path) -> None:
         assert not shell.state.results
 
     _visit(_state(folder), check)
+
+
+@pytest.mark.parametrize("empty_folder", [False, True])
+def test_folder_without_fits_runs_with_uk_fits(folder: Path, empty_folder: bool) -> None:
+    """Check that a folder with no saved fits runs with the UK fits and names them."""
+    if empty_folder:
+        (folder / FITS_FOLDER).mkdir()
+        (folder / FITS_FOLDER / ".DS_Store").write_bytes(b"")
+    state = _state(folder)
+    assert state.fits.error is None and state.fits.folder == UK_FITS_FOLDER
+    uk = load_ordinary_fits(CALENDAR).used
+    assert {d: f.fit for d, f in state.fits.used.items()} == {d: f.fit for d, f in uk.items()}
+    note = "Using the built-in UK historical saved fits in fits/uk"
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see(note)
+        user.find("Run simulation").click()
+        await user.should_see("Economic drivers used for these results", retries=100)
+        for _ in range(500):
+            if not state.running:
+                break
+            await asyncio.sleep(0.02)
+        await user.should_see(note)
+        await user.should_see("This run used UK data-driven fits.")
+        assert note in source_note(state.results[0].fits)
+
+        _save(folder)
+        user.find("Reload saved fits").click()
+        await user.should_see("The saved fits changed since the last run.")
+        assert state.fits.folder == folder / FITS_FOLDER
+        assert not source_note(state.fits.used)
+        await user.should_see(note)  # The shown results still came from the UK fits.
+
+    _visit(state, check)
+
+
+def test_own_fits_win_over_uk_fits(folder: Path) -> None:
+    """Check that a folder's complete set is used as it is."""
+    fits = _save(folder)
+    loaded = load_run_fits(folder, CALENDAR)
+    assert loaded.error is None and loaded.folder == folder / FITS_FOLDER
+    assert {driver: fit.fit for driver, fit in loaded.used.items()} == fits
+    assert not source_note(loaded.used)
+
+
+@pytest.mark.parametrize("dropped", [macro.CPI, "usd_gbp"])
+def test_partial_own_fits_stop_the_run(folder: Path, dropped: str) -> None:
+    """Check that an incomplete own set stops the run and is not replaced."""
+    _save(folder)
+    (folder / FITS_FOLDER / f"{dropped}.json").unlink()
+    _assert_blocked(folder)
+
+
+def test_missing_process_in_own_fits_stops_the_run(folder: Path) -> None:
+    """Check that an own set without a whole process stops the run."""
+    for driver in macro.InflationProcess.drivers:
+        write_fit(synthetic_fits()[driver], folder / FITS_FOLDER / f"{driver}.json")
+    _assert_blocked(folder, "complete saved-fit set")
+
+
+@pytest.mark.parametrize("name", ["cpi.json", "cpi.txt"])
+def test_unusable_own_files_stop_the_run(folder: Path, name: str) -> None:
+    """Check that an invalid fit or a folder of other files stops the run."""
+    (folder / FITS_FOLDER).mkdir()
+    (folder / FITS_FOLDER / name).write_text("{", encoding="utf-8")
+    _assert_blocked(folder)
+
+
+def _assert_blocked(folder: Path, message: str = "") -> None:
+    """Check that running from a folder shows an error and gives no results."""
+    state = _state(folder)
+    assert state.fits.folder == folder / FITS_FOLDER
+
+    async def check(user: User, shell: Shell) -> None:
+        user.find("Run simulation").click()
+        for _ in range(500):
+            if (state.error or state.fits.error) and not state.running:
+                break
+            await asyncio.sleep(0.02)
+        assert message in (state.fits.error or state.error or "")
+        assert (state.fits.error or state.error) and not state.results
+        await user.should_not_see("built-in UK historical saved fits")
+
+    _visit(state, check)
+
+
+def test_missing_uk_fits_stop_a_folder_without_fits(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a failed fallback names both places."""
+    monkeypatch.setattr("app.fits.UK_FITS_FOLDER", folder / "missing")
+    loaded = load_run_fits(folder, CALENDAR)
+    assert not loaded.used and loaded.error
+    assert str(folder / FITS_FOLDER) in loaded.error and "fits/uk" in loaded.error
 
 
 def test_ordinary_app_runs_with_uk_fits() -> None:

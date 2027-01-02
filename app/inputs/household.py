@@ -11,7 +11,7 @@ from weakref import WeakKeyDictionary
 from nicegui import ui
 
 from app.edits import Path, edited_paths, replace_at, value_at
-from app.inputs.fields import JOB_DEPENDENTS, FieldDef, Kind
+from app.inputs.fields import ESTATE_RPI, HOUSING_MARKET, JOB_DEPENDENTS, FieldDef, Kind
 from app.inputs.form import Form, month_label
 from app.inputs.mixes import MixForm, can_hedge
 from app.style import box, button, text
@@ -30,6 +30,17 @@ if TYPE_CHECKING:
 
 ESTATE_NOTE = "Turn the estate charge on to include it in ordinary spending."
 ADVANCED = "Market assumptions (advanced)"
+MARKET_NOTE = (
+    "Settings used by every scenario. Inflation, investment returns, interest rates, and "
+    "house prices come from the fitted models in Models."
+)
+MARKET_GROUP_NOTES = {
+    ESTATE_RPI: "Used only when the estate charge is on and rises with RPI.",
+    HOUSING_MARKET: (
+        "The mortgage rate limits apply only to a New home in the stress cases that replay "
+        "a market downturn or high inflation."
+    ),
+}
 
 CSS = """
 .hp-banner.hp-stale {
@@ -180,8 +191,6 @@ class EditableForm(MixForm):
         return control
 
     def _plain_field(self, path: Path, definition: FieldDef, label: str) -> Any:
-        if path[0] == "cpi_path" and path[1] == len(self.value.cpi_path) - 1:
-            label = f"{label} on"
         control = Form._render_field(self, path, definition, label)
         head, widget, *_ = list(control.element)
         head.on("click", js_handler=_FOCUS_INPUT)
@@ -200,6 +209,11 @@ class EditableForm(MixForm):
                 widget.props('placeholder="Until the end"')
             if isinstance(owner, SavingsPot) and path[-1] == "start":
                 widget.props('placeholder="From the start"')
+        if definition.hint:
+            with control.element:
+                note = text(definition.hint, "hp-muted")
+            note.mark(f"hint:{'.'.join(map(str, path))}")
+            note.move(control.element, 2)
         if self._has_month_hint(path):
             hint = self._month_hint(path, value_at(self.value, path)) or ""
             with control.element:
@@ -466,8 +480,7 @@ def setup_summaries(household: Any, calendar: Calendar) -> dict[str, str]:
 
 def market_summary(market: Any) -> str:
     """Return the Market assumptions header summary."""
-    cpi = market.cpi_path[0] * 100 if market.cpi_path else 0.0
-    return f"£{market.usd_to_gbp:.2f} per US$ · CPI {cpi:.2f}% in year 1"
+    return f"£{market.usd_to_gbp:.2f} per US$"
 
 
 def render(shell: Shell) -> None:
@@ -576,9 +589,6 @@ def render_market(shell: Shell) -> None:
             return
         state.config = _set_market(state.config, value)
         state.error = None
-        for form in FORMS.get(shell, []):
-            if form.key == "household":
-                form._sync_growth()
         advanced_count.set_text(_count_label(market.edit_count))
         market_note.set_text(market_summary(state.config.market))
         reset = next(
@@ -598,7 +608,7 @@ def render_market(shell: Shell) -> None:
             market_note = text(market_summary(config.market), "hp-summary", "span")
             advanced_count = text("", "hp-count", "span")
         with box("hp-advanced-body"):
-            text("Market assumptions used by every scenario.", "hp-muted")
+            text(MARKET_NOTE, "hp-muted")
             market = EditableForm(
                 shell,
                 "market",
@@ -606,6 +616,7 @@ def render_market(shell: Shell) -> None:
                 config.market,
                 calendar,
                 update,
+                notes=MARKET_GROUP_NOTES,
             )
     advanced_count.set_text(_count_label(market.edit_count))
     _remember(shell, "advanced", advanced, False)

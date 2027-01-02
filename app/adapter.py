@@ -11,6 +11,7 @@ from app.fits import NO_FITS, LoadedFits, engine_fits
 from app.outputs import Output, describe_outputs
 from app.wealth_path import PathCollector
 from household_planner.calendar import CalendarMonth, SimulationPeriod
+from household_planner.comparison import PairedDifference, compare_results
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
@@ -38,6 +39,21 @@ STRESS_DATA_FOLDER = "stress-data"
 
 
 @dataclass(frozen=True)
+class SkippedEvent:
+    """A life event that starts after the run ends.
+
+    Attributes:
+        id: Identifier of the event.
+        name: Label of the event.
+        start: First active month, counted from 0 at the start of the simulation.
+    """
+
+    id: str
+    name: str
+    start: int
+
+
+@dataclass(frozen=True)
 class ScenarioResult:
     """The result of one scenario.
 
@@ -47,6 +63,7 @@ class ScenarioResult:
         period: The months of the run that produced the result.
         fits: The saved fits the run used, by driver.
         wealth_paths: A few simulated futures of total wealth, one series per future.
+        skipped: Life events that start after the run ends, in date order.
     """
 
     result: SimulationResult
@@ -54,6 +71,7 @@ class ScenarioResult:
     period: SimulationPeriod
     fits: LoadedFits = NO_FITS
     wealth_paths: tuple[tuple[float, ...], ...] = ()
+    skipped: tuple[SkippedEvent, ...] = ()
 
     @property
     def name(self) -> str:
@@ -102,6 +120,25 @@ def _choose(
     return resolve_scenarios(chosen_only, current_month=current_month)
 
 
+def skipped_events(scenario: ResolvedScenario, months: int) -> tuple[SkippedEvent, ...]:
+    """Return the life events of a scenario that start after a run of `months` months."""
+    late = [
+        SkippedEvent(event.id, event.name, event.timing.start)
+        for event in scenario.view(months).events
+        if event.timing.start >= months
+    ]
+    return tuple(sorted(late, key=lambda event: event.start))
+
+
+def wealth_gap(run: ScenarioResult, base: ScenarioResult) -> PairedDifference:
+    """Return the engine's paired difference in total wealth between a result and a reference.
+
+    Raises:
+        ValueError: If the two results do not share the same simulated futures.
+    """
+    return compare_results(run.result, base.result)["total_wealth"]
+
+
 def _run(
     scenarios: tuple[ResolvedScenario, ...],
     market: MarketPriors,
@@ -128,7 +165,8 @@ def _run(
         period = SimulationPeriod(scenario.calendar.start, length)
         cpi = engine_fits(fits).get("cpi")
         outputs = describe_outputs(result, scenario, market, length, cpi)
-        yield ScenarioResult(result, outputs, period, fits, paths.paths())
+        skipped = skipped_events(scenario, length)
+        yield ScenarioResult(result, outputs, period, fits, paths.paths(), skipped)
 
 
 def run_scenarios(
