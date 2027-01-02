@@ -638,14 +638,17 @@ def draw_differences(shell: Shell, holder: ui.element) -> None:
     config, scenario = current(shell)
     calendar = Calendar(shell.state.period.start)
     members = {m.id: m.name for m in config.household.members}
+    from app.inputs import overrides
+
     shared = {e.id: e for e in config.shared_events}
     items = item_names(config, scenario.name) if scenario.events else {}
     holder.clear()
     with holder:
         text("What differs from the shared setup", tag="h3")
-        if not (scenario.events or scenario.remove_events):
+        if not (scenario.events or scenario.remove_events or scenario.overrides):
             text(
-                "Nothing yet. Add an event, or open a shared event to change it or leave it out.",
+                "Nothing yet. Add an event, open a shared event to change it or leave it out, "
+                "or add a household override.",
                 "hp-muted",
             )
             return
@@ -663,6 +666,10 @@ def draw_differences(shell: Shell, holder: ui.element) -> None:
             for event_id in scenario.remove_events:
                 if event_id in shared:
                     text(f"Left out {shared[event_id].name}", tag="li")
+            chosen = overrides.editable(config.household, scenario.overrides)
+            for override in scenario.overrides:
+                line = overrides.describe(config.household, override, chosen, calendar)
+                text(line, tag="li")
 
 
 def render_differences(shell: Shell) -> ui.element | None:

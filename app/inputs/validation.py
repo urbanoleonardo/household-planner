@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
 HOUSEHOLD, MARKET, EVENT, SCENARIO, JOB = "household", "market", "event", "scenario", "job"
 PERIOD = "period"
+OVERRIDE = "override"
 
 CSS = """
 .hp-banner.hp-problems { max-height: 40vh; overflow-y: auto; }
@@ -125,6 +126,8 @@ def _form_key(scope: str | None, area: str, event_id: str | None) -> str:
         return f"event.{scope}.{event_id}"
     if area == JOB:
         return f"job.{event_id}"
+    if area == OVERRIDE:
+        return f"overrides.{scope}"
     return area
 
 
@@ -472,6 +475,55 @@ def _current_job_problem(
     return Problem(scope, JOB, member_id, path, where, message)
 
 
+def _override_problem(name: str, target: Any, message: str) -> Problem:
+    where = f"{name} › {_SCENARIO_LABELS['overrides']} › {target.label}"
+    return Problem(name, OVERRIDE, None, target.path, where, message)
+
+
+def _override_limits(checker: _Checker, scenario: Any, chosen: dict[str, Any]) -> None:
+    for override in scenario.overrides:
+        target = chosen.get(override.key)
+        message = (
+            None if target is None else _limit(target.definition, override.value, checker.calendar)
+        )
+        if message is not None:
+            checker.add(_override_problem(scenario.name, target, message))
+
+
+def override_message(
+    error: ConfigError,
+    household: Any,
+    target: Any,
+    calendar: Calendar,
+    names: dict[str, str] | None = None,
+) -> str:
+    """Describe an engine error caused by an override, naming any other field it concerns."""
+    message = readable_message(_detail(error), household, calendar, names or {})
+    path = _path(household, error.key)
+    if path is None or path == target.path or (error.key or "").startswith("overrides"):
+        return message
+    other = _field_label(household, path).rsplit(" › ", 1)[-1]
+    return f"{other}: {message[:1].lower()}{message[1:]}"
+
+
+def _override_error(
+    checker: _Checker, scenario: Any, chosen: dict[str, Any], error: ConfigError
+) -> Problem | None:
+    """Place an engine error on the override field that causes it, if the form shows it."""
+    from app.inputs import overrides
+
+    if not chosen:
+        return None
+    household = checker.household
+    failed = _failed_override(scenario, error) or overrides.culprit(household, scenario.overrides)
+    target = None if failed is None else chosen.get(failed.key)
+    if target is None:
+        return None
+    names = _plain_names(household, scenario.name)
+    message = override_message(error, household.household, target, checker.calendar, names)
+    return _override_problem(scenario.name, target, message)
+
+
 def _scope_of(household: EventHousehold, scenario: str, event_id: str) -> str | None:
     """Return where an event of a scenario is stored."""
     own = next(s for s in household.scenarios if s.name == scenario)
@@ -512,10 +564,14 @@ def check(
     except ConfigError as error:
         checker.engine(None, MARKET, config.market, error)
 
+    from app.inputs import overrides
+
     seen: set[tuple[str | None, str]] = set()
     for scenario in household.scenarios:
         if scenario.name not in names:
             continue
+        chosen = overrides.editable(household.household, scenario.overrides)
+        _override_limits(checker, scenario, chosen)
         try:
             if shared_ok:
                 (resolved,) = resolve_scenarios(
@@ -531,6 +587,10 @@ def check(
                     household.simulation_months,
                 )
         except ConfigError as error:
+            placed = _override_error(checker, scenario, chosen, error) if shared_ok else None
+            if placed is not None:
+                checker.add(placed)
+                continue
             key = (error.key or "").split("[")[0].split(".")[0]
             label = _SCENARIO_LABELS.get(key, _SCENARIO_LABELS["overrides"])
             override = _failed_override(scenario, error)
@@ -558,6 +618,10 @@ def check(
             error = _located(caught)
             event = next((e for e in resolved.events if e.id == error.event_id), None)
             if event is None:
+                placed = _override_error(checker, scenario, chosen, error) if shared_ok else None
+                if placed is not None:
+                    checker.add(placed)
+                    continue
                 if _current_job_key(error.key):
                     checker.add(_current_job_problem(checker, scenario, household, error))
                     continue
@@ -740,9 +804,18 @@ class Validation:
         config = self.shell.state.config
         assert config is not None
         checker = _Checker(config, self.shell.state.current_month)
+        from app.inputs import overrides
+
         for (key, path), (_, message) in self._entries.items():
             scope, area, event_id = self._owner(key)
             if scope is not None and scope not in names:
+                continue
+            if area == OVERRIDE and scope is not None:
+                scenario = next(s for s in config.household.scenarios if s.name == scope)
+                chosen = overrides.editable(config.household.household, scenario.overrides)
+                for target in chosen.values():
+                    if target.path == path:
+                        checker.add(_override_problem(scope, target, message))
                 continue
             root = _root(config, scope, area, event_id)
             if root is None or not _applies(root, path):
@@ -767,6 +840,8 @@ class Validation:
     def _owner(self, key: str) -> tuple[str | None, str, str | None]:
         if key in (HOUSEHOLD, MARKET):
             return None, key, None
+        if key.startswith("overrides."):
+            return key.removeprefix("overrides."), OVERRIDE, None
         if key.startswith("job."):
             return None, JOB, key.removeprefix("job.")
         rest = key.removeprefix("event.")
@@ -776,8 +851,21 @@ class Validation:
                 return scope, EVENT, rest.removeprefix(prefix)
         return None, EVENT, rest
 
+    def _follow_rename(self, form: EditableForm) -> None:
+        """Move an override form's entries when its scenario is renamed in place."""
+        selected = self.shell.state.selected
+        if not form.key.startswith("overrides.") or selected is None:
+            return
+        old, new = form.key, _form_key(selected, OVERRIDE, None)
+        if old == new:
+            return
+        form.key = new
+        for key, path in [slot for slot in self._entries if slot[0] == old]:
+            self._entries[(new, path)] = self._entries.pop((key, path))
+
     def _remember_entries(self) -> None:
         for form in self._forms():
+            self._follow_rename(form)
             for path, control in form._controls.items():
                 slot = (form.key, path)
                 message = form.problems.get(path)
