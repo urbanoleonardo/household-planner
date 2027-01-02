@@ -36,7 +36,8 @@ ISA again, in the existing order. After a New home purchase, cash above the emer
 target is saved to the ISA the same way leftover surplus is saved.
 
 Rent, a later home purchase, reported total wealth, and the market drivers are unchanged.
-Total wealth is still accessible savings plus pensions.
+Total wealth is still accessible savings plus pensions. **Superseded:** total wealth now includes home
+equity, as [Home equity](home-equity.md) describes.
 
 ## Sources
 
@@ -135,6 +136,7 @@ the estate charge off, the share of futures marked with cash stress is 0.17% for
 income cap, 0.11% for Offer A without income cap, 0.16% for Offer B with income cap, and 0.14%
 for Offer B without income cap. Those shares are `low_cash_pct` in `tests/golden_baseline.json`.
 Median ending wealth is £680,320, £655,848, £691,179, and £670,501 on those four scenarios.
+**Superseded:** `tests/golden_baseline.json` now holds later figures, recorded after [New home purchase](new-home.md) was built.
 
 ## Limits
 
@@ -145,9 +147,11 @@ Median ending wealth is £680,320, £655,848, £691,179, and £670,501 on those 
 - Savings pots still start at zero, and nothing spends a pot on a chosen date.
 - A first remortgage can still pay the loan down from the remortgage pot, and in one mode
   from the ISA.
-- Reported total wealth still leaves out home equity.
-- Rent stays at the entered amount.
-- New home still reports a budget. It does not buy a home.
+- Reported total wealth still leaves out home equity. **Superseded:** total wealth now includes home
+  equity. See [Home equity](home-equity.md).
+- Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes.
+- New home still reports a budget. It does not buy a home. **Superseded:** a New home now buys a home.
+  See [New home purchase](new-home.md).
 - Market drivers are unchanged.
 
 ## Reproducing

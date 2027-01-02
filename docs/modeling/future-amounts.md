@@ -63,7 +63,7 @@ aside are scaled. The mortgage term is not an amount and is unchanged.
   check compare them with balances in that same month's money.
 
 New home adopts this rule when buying the home is built. Until then its budget checks keep their
-current inputs.
+current inputs. **Superseded:** buying is now built, and New home follows this rule. See [New home purchase](new-home.md).
 
 ### Amounts that stay at the figure entered
 
@@ -94,7 +94,7 @@ amount times a typical factor, which the simulator computes from the market assu
 simulation itself always uses each path's own factor.
 
 - With the fixed assumptions, the typical factor compounds `cpi_path`, limited to `cpi_bounds`,
-  over months `0` to `s - 1`.
+  over months `0` to `s - 1`. **Superseded:** the app now computes this figure only from a saved CPI fit.
 - With a saved CPI fit, each parameter draw follows its expected yearly CPI from the latest
   observed value without shocks: `next = mean + persistence * (current - mean)`. The typical
   factor is the median of those compounded paths.
@@ -114,7 +114,7 @@ simulation itself always uses each path's own factor.
 | `amount_basis` | `today` or `start_month`, on a New job, Spending change, or New home | `start_month` on a New job or Spending change; `today` on a New home |
 
 Any other value is rejected with an error that names the scenario, the event, and the key. The
-factor uses the run's CPI, from the fixed assumptions, a saved fit, or supplied market paths.
+factor uses the run's CPI, from the fixed assumptions, a saved fit, or supplied market paths. **Superseded:** for the fixed assumptions: every run now needs saved fits. See [Data-driven market run](default-market-run.md).
 
 ```yaml
 amount_basis: today
@@ -148,7 +148,7 @@ Unless stated otherwise, CPI is 3% a year in every month and `amount_basis` is `
 - **Start-month basis.** With `amount_basis: start_month`, a £50,000 salary at month 12 stays
   £50,000.
 - **Illustrative figure.** With the example market assumptions, the typical factor at month 24
-  is 1.03 × 1.028 = 1.05884, so a £90,000 salary is shown as about £95,296.
+  is 1.03 × 1.028 = 1.05884, so a £90,000 salary is shown as about £95,296. **Superseded:** the app now computes this figure only from a saved CPI fit.
 
 ## Expected effect
 
@@ -163,6 +163,8 @@ The factor's 10th, 50th, and 90th percentiles, with 50,000 paths and seed 2026:
 | 12 | 1.0239 / 1.0300 / 1.0362 | 1.0062 / 1.0288 / 1.0513 |
 | 24 | 1.0480 / 1.0589 / 1.0702 | 1.0143 / 1.0548 / 1.0975 |
 | 60 | 1.1080 / 1.1334 / 1.1606 | 1.0435 / 1.1306 / 1.2285 |
+
+**Superseded:** for the fixed assumptions column: every run now needs saved fits. See [Data-driven market run](default-market-run.md).
 
 In a variant of the example, the primary earner holds Offer B from month 0 and moves to Offer A
 at month 24. Median wealth after 120 months, in today's money, with the synthetic fit set,

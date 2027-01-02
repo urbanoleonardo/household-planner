@@ -29,7 +29,7 @@ months is added the same way.
 
 Home equity reporting, the savings-draw rule, rent, and market models are unchanged.
 Home equity stays the home's value minus the mortgage still owed. Buying and selling a
-home is later work.
+home is later work. **Superseded:** a New home now buys a home and sells the current one. See [New home purchase](new-home.md).
 
 ## Sources
 
@@ -113,7 +113,7 @@ interest.
 - The savings-draw rule is unchanged.
 - Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes.
 - Market models are unchanged.
-- Buying and selling a home is later work. New home still reports a budget.
+- Buying and selling a home is later work. New home still reports a budget. **Superseded:** a New home now buys a home and sells the current one. See [New home purchase](new-home.md).
 
 ## Reproducing
 

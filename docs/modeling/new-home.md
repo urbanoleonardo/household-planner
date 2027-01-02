@@ -10,7 +10,7 @@ its current housing.
 
 A New home buys a home in its start month at a price the household sets. The price is required.
 A scenario holds at most one New home. Until this rule is built, New home still only reports a
-budget.
+budget. **Superseded:** this rule is now built.
 
 ### Amounts
 
@@ -34,13 +34,13 @@ the New home amounts. The reserve is then in the same money as that month's bala
 
 A New home newly created in the app stores `amount_basis: today` and enters the price in
 today's money. A config that leaves out `amount_basis` is read as `today`, so the entered
-price is start-month money and is converted to the purchase month. A file that already names
+price is today's money and is carried forward to the purchase month. A file that already names
 `today` or `start_month` keeps that basis. New home events carried over from before the
 future-amounts rule store `amount_basis: start_month`.
 
 A New home with no price is rejected before the run, with an error that names the scenario, the
 event, and the key. When the price field is added, the synthetic example uses the published
-mover average of £335,551.00 in today's money.
+mover average of £335,551.00 in today's money. **Superseded:** this rule is now built. The synthetic example has this price.
 
 ### Budget checks
 
@@ -127,7 +127,8 @@ The new loan takes the loan-to-value premium, because the price and the deposit 
   loan-to-value band. A loan takes the lowest quoted band at or above its loan-to-value.
 - Without those fits, the rate is the fixed assumptions' market mortgage rate plus the
   loan-to-value spread. The spread is -0.24 percentage points at or below 60%, -0.14 at or
-  below 75%, zero at or below 85%, +0.15 at or below 90%, and +0.35 above 90%.
+  below 75%, zero at or below 85%, +0.15 at or below 90%, and +0.35 above 90%. **Superseded:** every run
+  now needs saved fits. See [Data-driven market run](default-market-run.md).
 - A supplied mortgage-rate path is the market rate before that premium or spread.
 
 The loan is the largest amount that meets the payment limit at the rate for its own band. A
@@ -201,7 +202,7 @@ names the scenario, the event, and the key.
 ```
 
 The price is the published mover average. The other figures above are invented. The synthetic
-example keeps its other New home fields and gains this price when the field is added.
+example keeps its other New home fields and gains this price when the field is added. **Superseded:** this rule is now built.
 
 ## Worked examples
 
@@ -256,7 +257,7 @@ in that month's money, including the later target after it has been carried forw
 ## Expected effect
 
 This note changes no engine or app behavior. `tests/golden_baseline.json` stays unchanged
-while buying is still unbuilt.
+while buying is still unbuilt. **Superseded:** this rule is now built. `tests/golden_baseline.json` includes its effect.
 
 When buying is later built, a scenario with a New home can leave its current housing path.
 Paths that buy turn accessible savings into home equity, and total wealth falls by selling
@@ -270,11 +271,11 @@ are £83,500.00. In the rent example, they are £23,000.00, and each later month
 rent. The synthetic example's current mixed-basis budgets at month 108 are £563,732 to
 £580,454. Those budgets are not yet on one price basis, so they are not a purchase test. A
 £335,551.00 price in today's money is about £437,817.95 at month 108 with 3% CPI, before
-house-price moves and path-by-path inflation.
+house-price moves and path-by-path inflation. **Superseded:** this rule is now built. Budgets now use one price basis.
 
 Building the purchase will change the golden baseline, because the synthetic example has a
 New home. That later change reports every golden field and the gaps between the example
-scenarios.
+scenarios. **Superseded:** this rule is now built.
 
 ## Limits
 
@@ -312,4 +313,5 @@ other historical data is used.
 
 This note does not change the engine. A run of `configs/example_household.yaml` and
 `configs/example_market.yaml` with 50,000 paths, 120 months, seed 2026, the estate charge off,
-and NumPy 2.5.5 should still match `tests/golden_baseline.json`.
+and NumPy 2.5.5 should still match `tests/golden_baseline.json`. **Superseded:** this rule is now built. A matching run uses
+the synthetic fit set.

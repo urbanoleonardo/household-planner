@@ -21,10 +21,10 @@ is the annual rate divided by 12.
   balloon payment, and it does not draw savings to clear the loan.
 
 A payment smaller than the interest still leaves the balance unchanged, as it does today. The
-shortfall is not added to the loan.
+shortfall is not added to the loan. **Superseded:** unpaid interest is now added to the balance. See [Mortgage interest shortfall](mortgage-interest-shortfall.md).
 
 Rent, a later home purchase, and reported total wealth are unchanged. Total wealth is still
-accessible savings plus pensions.
+accessible savings plus pensions. **Superseded:** total wealth now includes home equity. See [Home equity](home-equity.md).
 
 ## Sources
 
@@ -80,12 +80,14 @@ month charges £20.00 and the balance stays £10,000.00. The remaining term is t
 balance is still owed. The run leaves that balance and does not add a balloon payment of
 £10,000.00.
 
+**Superseded:** the balance now ends at £10,017.50, as the same case in [Mortgage interest shortfall](mortgage-interest-shortfall.md) shows. There is still no balloon payment.
+
 ## Expected effect
 
 A household whose loan is paid off during the run keeps the cash that used to leave as a
 mortgage payment after payoff. Accessible savings rise by those unpaid amounts and by the
 returns that cash can earn. Reported total wealth rises with accessible savings. Home equity
-is still left out.
+is still left out. **Superseded:** total wealth now includes home equity. See [Home equity](home-equity.md).
 
 The synthetic example starts with 300 months left and simulates 60 months, so its loan does
 not pay off inside that run. `tests/golden_baseline.json` still records a 120-month run, and
@@ -96,11 +98,14 @@ stay unchanged.
 
 - A path that still owes money when the term ends keeps that balance. No balloon payment, sale,
   or savings draw is applied.
-- A payment smaller than the interest still does not raise the balance.
+- A payment smaller than the interest still does not raise the balance. **Superseded:** unpaid interest is now added to the balance. See [Mortgage interest shortfall](mortgage-interest-shortfall.md).
 - The current loan still keeps its starting rate and payment until a remortgage.
 - Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes.
 - New home still reports a budget. It does not buy a home.
 - Reported total wealth still leaves out home equity.
+
+**Superseded:** a New home now buys a home and sells the current one. See
+[New home purchase](new-home.md). **Superseded:** total wealth now includes home equity. See [Home equity](home-equity.md).
 
 ## Reproducing
 

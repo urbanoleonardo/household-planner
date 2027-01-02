@@ -6,10 +6,11 @@ Household Planner is a general household wealth simulator for running and compar
 built from life events. The starting setup describes the household today: its country, each
 person's current job, the current home and mortgage, named spending items, and savings pots.
 A scenario adds life events that change that setup. A New job replaces one person's job. A
-Child event covers birth, childcare, and income caps. A New home checks the budget for a
-planned move. A Spending change adds, changes, or stops a named spending item. Each kind of
-event is reusable and has its own config. Amounts for a later New job or Spending change are
-entered in today's money and carried forward with inflation. The simulator runs thousands of
+Child event covers birth, childcare, and income caps. A New home buys a home at a set price,
+selling the current home if the household owns one. A future that cannot afford the price
+stays where it is. A Spending change adds, changes, or stops a named spending item. Each kind
+of event is reusable and has its own config. Amounts for a later New job, New home, or
+Spending change are entered in today's money and carried forward with inflation. The simulator runs thousands of
 possible futures and shows the range of outcomes that could follow.
 
 The current examples cover a UK household and its UK taxes. In the local web app you can:
@@ -18,15 +19,23 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Add and edit New job, Child, New home, and Spending change events on a timeline, for one
   scenario or for all of them.
 - Choose which scenarios to run and simulate 10,000 or 50,000 futures for each.
+- Start with a decision summary that shows, for each scenario, how often it ends ahead of a
+  chosen scenario on the same futures and the typical gap between them, with its range. The
+  summary lists events that start after the run ends, offers to extend the run to include
+  them, and shows how often the household could not buy a New home.
 - Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
+- See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
+  loss, and a Bank of England stress path.
 - See total wealth over the simulated months, with the typical line, the pessimistic and optimistic lines, and a few simulated futures.
 - Follow wealth and other measures month by month, with a shaded range of outcomes.
 - See which economic drivers a run used and inspect the economic models in the Models area.
-- Save and reload sets of inputs, and export inputs as YAML and results as CSV.
+- Save and reload sets of inputs, and export inputs as YAML and results as CSV. Saved sets go
+  in `~/.household-planner/saved-sets`, or in the folder named by
+  `HOUSEHOLD_PLANNER_SAVED_SETS`.
 - Use the same features on desktop and on mobile.
 
 <p>
-  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side compares the example scenarios' wealth ranges from January 2030 to December 2034 and shows total wealth over that 5-year run.">
+  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side shows a decision summary and compares the example scenarios' wealth ranges from January 2030 to December 2034.">
   <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Inputs view shows Partner's current job form, with salary, yearly growth, and annual bonus, and Inputs, Results, Models, and Run buttons along the bottom.">
 </p>
 
@@ -63,9 +72,10 @@ and starts the server. You can also run `uv run --extra app python -m app.main` 
 repository root.
 
 It opens at `http://127.0.0.1:8080`. Choose **Run simulation**, or **Run** on mobile, to see the
-results. The **Models** area shows how the economic models work. The ordinary run uses the UK
-historical saved fits in `fits/uk`. Those files hold parameter draws, not the raw investment
-series. An external config folder with its own complete fit set still runs with those fits.
+results. The **Models** area shows how the economic models work. Every run needs a complete
+set of saved fits. The ordinary run uses the UK historical saved fits in `fits/uk`. Those
+files hold parameter draws, not the raw investment series. An external config folder uses the
+same set unless it has its own, as [Private data](#private-data) explains.
 A household file without `simulation_months` runs for 60 months. The app can still set a longer
 length, up to 600 months.
 
@@ -77,6 +87,11 @@ To use your own household, pass the folder that holds your config files:
 
 [Private data](#private-data) explains how to set up that folder. Add `--port` to change the
 port or `--no-browser` to start without opening a browser.
+
+The three market stress cases need market data kept outside the repository. See
+[Evaluate the simulator](#evaluate-the-simulator) for the files. The app looks for them in the
+folder named by `HOUSEHOLD_PLANNER_STRESS_SOURCES`. Without that variable, an external config
+folder supplies them from its `stress-data/` folder, or from the config folder itself.
 
 ## Run from Python
 
@@ -137,13 +152,19 @@ The command writes `household.yaml` and `market.yaml` in the new folder and leav
 folder unchanged. Start the app with the new folder. A household with no jobs also needs
 `--usd-to-gbp`.
 
+You do not need to fit any models for your own household. When the config folder has no
+`fits/` folder, or an empty one, the app runs with the UK historical fits in `fits/uk` and
+says so in the **Economic drivers used for these results** panel above the results.
+
 To use your own fitted models, [fit them](#fit-economic-models) into a `fits/` folder inside
 that config folder. A complete set there is used instead of the committed UK historical fits.
+An incomplete or invalid set stops the run. The Python example always uses the fits folder
+named in its code.
 
 ## Fit economic models
 
-The ordinary app run loads the UK historical fits stored in `fits/uk`. To fit every model again,
-or to fit a personal config folder, run this command with a folder outside the repository:
+The app loads the UK historical fits stored in `fits/uk` by default. To fit every model again,
+or to give a personal config folder its own fits, run this command with a folder outside the repository:
 
 ```bash
 uv run python -m household_planner.fit_all ~/household-planner-data
@@ -169,7 +190,9 @@ uv run python -m household_planner.correlations \
   ~/household-planner-data/fits ~/household-planner-data/investment-data
 ```
 
-The app uses a folder's own fits when you start it with that config folder. Fitting writes only
+Fitting a single group into an empty `fits/` folder leaves an incomplete set, which stops the
+run, so fit every model first. The app uses a folder's own complete set when you start it with
+that config folder. Fitting writes only
 outside the repository. Refreshing the committed UK set is a separate copy of the JSON fits
 into `fits/uk`; do not copy the downloaded investment series. In Python, pass fits to the engine:
 
@@ -198,7 +221,7 @@ scenario's life events, and settles the household's balances.
 
 `config.py` loads the starting setup. `events/job.py` applies a current job and a New job,
 including an optional sign-on bonus. `events/child.py` applies a Child and its income caps.
-`events/housing.py` remortgages the current home and reports the New home budget.
+`events/housing.py` remortgages the current home, buys a New home, and reports its budget.
 `events/spending_change.py` adds, changes, or stops a named spending item. `spending.py` applies
 the named spending items and savings pots. The web app in `app/` runs this engine locally.
 The [module map](docs/modules.md) names every module.
@@ -209,14 +232,18 @@ The [module map](docs/modules.md) names every module.
   omits the 12% band above £1.5m, and the pension annual allowance is applied month by month.
 - Total wealth is accessible savings plus pensions plus home equity. Home equity is the
   home's value minus the mortgage still owed. It is not cash. A rent start adds zero home
-  equity. Child savings stay separate.
+  equity until a New home buys. Child savings stay separate.
+- By default, living costs vary from month to month around a level that follows CPI.
 - When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
   The remortgage pot, pensions, and child savings are not drawn.
-- A household starts with either a mortgage or rent. A rent start pays the entered rent as
-  housing spending, with no mortgage, no home-value growth, and no home equity. The mortgage
-  payment stops when the loan is paid off. When the payment is smaller than that month's
-  interest, the unpaid interest is added to the balance. Next-home budgets combine a loan in
-  future pounds with a deposit in today's money.
+- A household starts with either a mortgage or rent. Until a New home buys, a rent start pays
+  the entered rent, adjusted for CPI, as housing spending, with no mortgage, no home-value
+  growth, and no home equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
+  than that month's interest, the unpaid interest is added to the balance.
+- A scenario holds at most one New home, and each future tries to buy once, in its start
+  month. The highest monthly mortgage payment is the only limit on borrowing. A New home
+  budget compares the loan, the deposit, and the costs on one price basis: the money of the
+  month in which the budget is checked.
 - The estate charge is off by default. A household file turns it on with
   `estate_charge.enabled`. Pension access and state pension ages are not used yet.
 - Each [modeling note](docs/modeling/) lists the limits of its own model.
@@ -231,6 +258,42 @@ uv run pytest
 
 App tests are skipped without the `app` extra, and the PyMC tests are skipped without the
 `calibration` extra.
+
+## Evaluate the simulator
+
+The evaluation command checks the simulator against historical market data and prints a
+scorecard. It replays past periods, compares wealth with resampled history, checks scenario
+ranking and sensitivity, and runs the stress cases:
+
+```bash
+uv run python -m household_planner.evaluation --sources ~/household-planner-market-data
+```
+
+The `--sources` folder sits outside the repository and holds these downloaded files:
+
+- `Developed_3_Factors_CSV.zip`, `Portfolios_Formed_on_ME_CSV.zip`, and `XUDLUSS.csv`, which
+  the investment fitting command downloads. See
+  [sources downloaded locally](data/README.md#sources-downloaded-locally).
+- `UK-HPI-full-file-2026-10.csv`, the full monthly UK House Price Index file.
+- `variable-paths-for-the-2025-bank-capital-stress-test.xlsx`, the Bank of England stress
+  paths.
+
+The [stress cases note](docs/modeling/stress-cases.md#sources) names their publishers. The
+command uses the example household and `fits/uk` by default. Add `--fits`, `--paths`, or
+`--seed` to change the run, and `--out` to write the scorecard to a file. Add `--scenario NAME`
+to check chosen scenarios only, and repeat it to choose several.
+
+To run the same checks on your own household, add `--household-check`. The scorecard is then
+written in that household's folder:
+
+```bash
+uv run python -m household_planner.evaluation \
+  --household-check ~/household-planner-data --sources ~/household-planner-market-data
+```
+
+If that folder holds `household-check.yaml`, the command also compares the household with its
+own records. Each group of records in that file is optional, and a missing group is skipped.
+Use `--household-check` alone to run only those [household checks](docs/household-checks.md).
 
 ## How it's built
 
@@ -252,6 +315,8 @@ and an independent check of behavior.
 - [Household sheet](docs/household-sheet.md): how to fill the private workbook and export a
   snapshot of today. Keep the filled sheet, the export, and the converted config outside this
   repository.
+- [Household checks](docs/household-checks.md): comparing an entered household with its
+  records.
 - [SECURITY.md](SECURITY.md): how to report a security problem.
 - [CHANGELOG.md](CHANGELOG.md): release notes for each version.
 

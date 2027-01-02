@@ -1,6 +1,7 @@
 # UK historical saved fits
 
-These JSON files are the saved fits for the ordinary Household Planner run. Each file holds
+These JSON files are the saved fits for the ordinary Household Planner run. The app also uses
+them for an external config folder with no `fits/` folder or an empty one. Each file holds
 parameter draws, a source label, and a seed. They are not raw market series.
 
 The public inflation, rate, house-price, and gilt series used to fit them live in `data/`.
