@@ -299,6 +299,10 @@ If that folder holds `household-check.yaml`, the command also compares the house
 own records. Each group of records in that file is optional, and a missing group is skipped.
 Use `--household-check` alone to run only those [household checks](docs/household-checks.md).
 
+`--save-snapshot FOLDER` saves a dated forecast, and `--compare-snapshot FILE --actuals FILE`
+shows whether later balances fell inside its range. See
+[forecast tracking](docs/household-checks.md#forecast-tracking).
+
 ## How it's built
 
 Household Planner is developed with AI coding agents. Changes land as pull requests that each

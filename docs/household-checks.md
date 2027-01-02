@@ -36,7 +36,8 @@ uv run python -m household_planner.evaluation \
 
 The folder then needs the household file and `market.yaml`, or `example_market.yaml`. The
 command uses saved fits from `--fits`, then from a `fits/` folder inside the household
-folder, then from `fits/uk`. The scorecard goes to `household-check-scorecard.md` in the
+folder, then from `fits/uk`. A `fits/` folder that is empty, or holds only hidden files,
+counts as absent. The scorecard goes to `household-check-scorecard.md` in the
 household folder, or to another path outside the repository given with `--out`.
 
 ### Choosing scenarios
@@ -51,8 +52,8 @@ uv run python -m household_planner.evaluation --sources ~/market-data \
 
 The first scenario given is used for every check. The others take part in the scenario
 ranking. The scorecard notes which scenarios ran. An unknown name stops the command and
-lists the available names. `--scenario` needs `--sources` and leaves the household checks
-unchanged.
+lists the available names. `--scenario` needs `--sources` or one of the
+[forecast tracking](#forecast-tracking) commands, and leaves the household checks unchanged.
 
 ## Records
 
@@ -113,9 +114,76 @@ The synthetic fixture for these checks is
 `configs/example_household.yaml`. `household_check_payslips.yaml` in the same folder is a
 partial example with only payslips.
 
+## Forecast tracking
+
+A forecast snapshot keeps today's forecast so that later balances can be compared with it.
+The result is informational. It has no pass or miss and does not change the simulator.
+
+### Save a snapshot
+
+```bash
+uv run python -m household_planner.evaluation --save-snapshot ~/household-planner-data
+```
+
+The folder holds the household file and the market file. Fits come from the same places as
+for the whole-engine checks. The command writes `forecast-snapshot-YYYY-MM-DD.json` in that
+folder, dated today. It never overwrites a file. `--out` chooses another path, `--date
+YYYY-MM-DD` sets the date, and `--scenario`, `--fits`, `--paths`, and `--seed` work as above.
+A household whose `start_month` is `current` starts in the month of the snapshot's date.
+
+The snapshot holds the 10th, 50th, and 90th percentiles of each balance at the end of each
+simulated month. Amounts are in the pounds of that month, as a statement shows them, so they
+are usually higher than the same forecast shown in today's money.
+
+### Compare with actual balances
+
+Record actual balances at the end of each month in a YAML file outside the repository. Give
+any of the balances for each month. These values are synthetic:
+
+```yaml
+actuals:
+  - month: "2030-06"
+    total_wealth: 250000
+    accessible_savings: 40000
+    "pension:primary": 60000
+  - month: "2030-12"
+    total_wealth: 262000
+```
+
+| Balance | Meaning |
+| --- | --- |
+| `total_wealth` | Accessible savings, pensions, and home equity, less unpaid shortfalls |
+| `accessible_savings` | Cash, ISA, and other savings pots, without children's savings |
+| `emergency_cash` | Cash held outside the ISA and savings pots |
+| `pension` | All pensions together, at their full balance |
+| `pension:ID` | One member's pension, by the member's `id` |
+| `home_equity` | Home value less the mortgage balance |
+| `child_savings` | Children's savings, which total wealth leaves out |
+| `unpaid` | Shortfalls that savings could not cover |
+| `home_value` | Value of the home |
+| `mortgage_balance` | Mortgage still owed |
+
+```bash
+uv run python -m household_planner.evaluation \
+  --compare-snapshot ~/household-planner-data/forecast-snapshot-2030-01-15.json \
+  --actuals ~/household-planner-data/actuals.yaml
+```
+
+The command writes `forecast-snapshot-2030-01-15-comparison.md` beside the snapshot, or to
+`--out`, and replaces an earlier comparison there. For each scenario, or those chosen with
+`--scenario`, it marks each balance `below`, `inside`, or `above` the range from the 10th to
+the 90th percentile. A balance on either edge is inside. A month that the forecast does not
+cover is listed as `outside forecast period`. Snapshots, actual balances, and comparisons
+are refused inside the repository.
+
+A well-calibrated range holds about 80% of outcomes. One household follows a single path,
+though, so its months and balances move together, and a run of misses is weak evidence about
+the model. Life events that happened differently from the scenario also show up as misses.
+
 ## What a pass does not show
 
 Matching today's records does not calibrate the next decade. Whole-engine replay applies
 today's household to past markets. It is not a record of that household's past wealth.
 A personal reading of the range still needs the independent-window counts, and a saved
-forecast compared with later actual balances.
+forecast compared with later actual balances, as [forecast tracking](#forecast-tracking)
+describes.

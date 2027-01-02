@@ -393,6 +393,16 @@ skipped. See [Household checks](household-checks.md).
 - **Inputs:** a household folder with the household file and `household-check.yaml`.
 - **Outputs:** a scorecard with each check's value, band, status, and data version.
 
+### `src/household_planner/evaluation/tracking.py`
+
+Saves dated forecast snapshots and compares later actual balances with them. The comparison
+is informational. See [Forecast tracking](household-checks.md#forecast-tracking).
+
+- **Inputs:** scenarios, market assumptions, and saved fits for a snapshot; a snapshot and a
+  YAML file of actual balances for a comparison.
+- **Outputs:** a JSON snapshot of monthly balance percentiles in nominal pounds, and a report
+  that places each actual balance below, inside, or above the forecast range.
+
 ### `src/household_planner/evaluation/__main__.py`
 
 Writes the whole-engine scorecard, the household-check scorecard, or both. The command
@@ -401,7 +411,8 @@ and `--household-check FOLDER` runs the household checks. With both, the whole-e
 run on that household and `household-check.yaml` is optional. `--scenario NAME` chooses the
 scenarios for the whole-engine checks. A household
 folder outside the repository keeps its scorecard in that folder. The market series folder
-must sit outside the repository.
+must sit outside the repository. `--save-snapshot FOLDER` saves a forecast snapshot, and
+`--compare-snapshot FILE --actuals FILE` compares actual balances with it.
 
 ### `src/household_planner/trace.py`
 
