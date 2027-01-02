@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from household_planner import config, engine, household_sheet
+from household_planner import config, engine
 from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import synthetic_fits
 
@@ -28,7 +28,6 @@ def _earlier_config_file(folder: Path, kind: str) -> Path:
 
 # Test modules load the default config set at import time, so this applies at once.
 config._config_file = _earlier_config_file
-household_sheet.EXAMPLE_HOUSEHOLD = EARLIER_EXAMPLE
 
 
 @wraps(_ORIGINAL_RUN)

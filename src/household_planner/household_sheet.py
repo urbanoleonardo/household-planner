@@ -29,6 +29,7 @@ from household_planner.config import (
     EmergencyFundConfig,
     EstateChargeSettings,
     EventHousehold,
+    EventScenario,
     EventSchema,
     GrowthSetting,
     LoanConfig,
@@ -51,6 +52,7 @@ from household_planner.jurisdictions import COUNTRY_NAMES
 
 READ_COMMAND = "python -m household_planner.household_sheet"
 EXAMPLE_HOUSEHOLD = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+FIRST_SCENARIO = "Current path"
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 
 TABLES = {
@@ -124,7 +126,8 @@ def merge_snapshot(
     Args:
         snapshot: Folder of exported snapshot CSV tables.
         destination: Household YAML file, or a folder that will receive `household.yaml`.
-        household: Existing household file. Defaults to the synthetic example.
+        household: Existing household file. Defaults to the synthetic example without its
+            jobs, life events, or scenarios.
 
     Returns:
         The path of the written household file.
@@ -135,14 +138,28 @@ def merge_snapshot(
     """
     destination_path = _destination_file(destination)
     _check_outside_repository(destination_path)
-    base_path = Path(household).expanduser() if household is not None else EXAMPLE_HOUSEHOLD
-    merged = _merge(load_event_household(base_path, SCHEMA), Path(snapshot).expanduser())
+    if household is None:
+        base = _first_merge_base(load_event_household(EXAMPLE_HOUSEHOLD, SCHEMA))
+    else:
+        base = load_event_household(Path(household).expanduser(), SCHEMA)
+    merged = _merge(base, Path(snapshot).expanduser())
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     destination_path.write_text(
         yaml.safe_dump(event_household_to_mapping(merged), sort_keys=False, allow_unicode=True),
         encoding="utf-8",
     )
     return destination_path
+
+
+def _first_merge_base(example: EventHousehold) -> EventHousehold:
+    """Return the example without its jobs and plans, with one scenario that adds nothing."""
+    members = tuple(replace(member, current_job=None) for member in example.household.members)
+    return replace(
+        example,
+        household=replace(example.household, members=members),
+        shared_events=(),
+        scenarios=(EventScenario(FIRST_SCENARIO, (), (), ()),),
+    )
 
 
 def _destination_file(destination: str | Path) -> Path:
@@ -904,7 +921,10 @@ def main(argv: list[str] | None = None) -> None:
         "--household",
         type=Path,
         default=None,
-        help="Existing household file. Defaults to the synthetic example.",
+        help=(
+            "Existing household file. Without one, jobs come only from the snapshot and the "
+            "file starts with one scenario and no life events."
+        ),
     )
     args = parser.parse_args(argv)
     try:

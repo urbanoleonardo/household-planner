@@ -117,8 +117,10 @@ Reads a folder of exported household-sheet snapshot tables and merges a Mortgage
 or Rent snapshot into a household file. It starts from a given household file, or from the
 synthetic example when none is given. Today and Income must be present. A Rent snapshot
 writes rent and does not need the loan fields. A Rent snapshot that also carries those loan
-fields is an error. The sheet updates the fields it holds. Scenarios, shared events, and
-fields the sheet leaves empty stay as they are. The command
+fields is an error. The sheet updates the fields it holds. In a given file, scenarios, shared
+events, and fields the sheet leaves empty stay as they are. Without one, current jobs come
+only from the snapshot, and the result has one scenario, Current path, with no life events.
+Other fields the sheet leaves empty come from the example. The command
 `python -m household_planner.household_sheet SNAPSHOT DESTINATION` writes only outside the
 repository.
 

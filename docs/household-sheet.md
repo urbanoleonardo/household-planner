@@ -399,5 +399,10 @@ As of and other calendar months export as `YYYY-MM`. Percents export with two de
 Rent snapshot uses the same files. Today then omits purchase price, outstanding balance,
 interest rate, remaining term, and monthly payment, and the housing line has type Rent.
 
-The sheet updates the fields it holds. Scenarios, shared events, the market file, and any
-starting-setup field the sheet leaves empty stay as they are.
+The sheet updates the fields it holds. In an existing household file, scenarios, shared
+events, the market file, and any starting-setup field the sheet leaves empty stay as they are.
+
+A first merge, with no `--household` file, builds current jobs only from the snapshot. A
+person with no Income row has no job, and job settings left empty stay unset. Each Income
+row needs Pay rules on More, and a flat salary also needs Bonus kept after tax. The result
+has one scenario, Current path, with no life events. Other settings the sheet leaves empty come from the synthetic example.
