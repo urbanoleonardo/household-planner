@@ -91,6 +91,37 @@ CSS = """
 }
 """
 
+KEEP_STRESS_IN_PLACE = """
+<script>
+(() => {
+  // Hold the stress section still while its content and the progress banner change.
+  let held = null, top = 0, active = false, release = 0;
+  const remember = () => {
+    held = document.querySelector('.hp-stress');
+    if (held) top = held.getBoundingClientRect().top;
+  };
+  document.addEventListener('scroll', remember, true);
+  document.addEventListener('click', (event) => {
+    if (event.target.closest?.('.hp-stress button')) { clearTimeout(release); remember(); active = true; }
+  }, true);
+  new MutationObserver((changes) => {
+    if (!held?.isConnected) { remember(); return; }
+    const inside = changes.some((c) => held.contains(c.target));
+    const banner = changes.some((c) => c.target.closest?.('.hp-banner'));
+    const running = !!document.querySelector('.hp-banner.hp-run');
+    if (inside && running) active = true;
+    if (active && (inside || banner) && held.offsetParent) {
+      const change = held.getBoundingClientRect().top - top;
+      if (change) window.scrollBy(0, change);
+      clearTimeout(release);
+      if (!running) release = setTimeout(() => { active = false; }, 300);
+    }
+    remember();
+  }).observe(document, {childList: true, subtree: true});
+})();
+</script>
+"""
+
 Simulate = Callable[..., Iterator[ScenarioResult]]
 
 
@@ -132,6 +163,7 @@ class RunControls:
         self.ran_names: tuple[str, ...] | None = None
         self.total = 0
         self.stressing = False
+        self._stress_views: list[tuple[ui.element, Callable[[], None]]] = []
         self._cancel: asyncio.Event | None = None
         self._leftover: asyncio.Future[Any] | None = None
         self._sizes: list[ui.element] = []
@@ -141,16 +173,19 @@ class RunControls:
         self._progress_body: ui.element | None = None
         self.validation = Validation(shell)
         ui.add_css(CSS)
+        ui.add_head_html(KEEP_STRESS_IN_PLACE)
 
     def move_to(self, shell: Shell) -> None:
         """Show these run controls on a newer page, keeping a run in progress."""
         entries = self.validation._entries
         self.shell = shell
         self._sizes = []
+        self._stress_views = []
         self._none_note = self._empty_note = self._empty_button = self._progress_body = None
         self.validation = Validation(shell)
         self.validation._entries = entries
         ui.add_css(CSS)
+        ui.add_head_html(KEEP_STRESS_IN_PLACE)
 
     @property
     def included(self) -> tuple[str, ...]:
@@ -557,6 +592,22 @@ class RunControls:
         """Return the stress cases that cannot run because their market data is missing."""
         return missing_stress_cases(stress_sources_folder(self.state.config_folder))
 
+    def on_stress_change(self, element: ui.element, redraw: Callable[[], None]) -> None:
+        """Call `redraw` when stress cases change, for as long as `element` exists."""
+        self._stress_views = [view for view in self._stress_views if not view[0].is_deleted]
+        self._stress_views.append((element, redraw))
+
+    def _refresh_stress(self) -> None:
+        """Redraw only what stress cases affect, so the page keeps its scroll position."""
+        self.shell.refresh_banner()
+        for element, redraw in self._stress_views:
+            if not element.is_deleted:
+                redraw()
+        for element in self.shell.results.descendants():
+            if "extend-run" in element._markers:
+                self.enable(element)
+        self.shell.saver.refresh()
+
     async def run_stress(self) -> None:
         """Run the available stress cases for the results shown, keeping the Monte Carlo range."""
         state = self.state
@@ -579,8 +630,7 @@ class RunControls:
             for index, (case, name) in enumerate(steps):
                 state.current = f"{stress_label(case)} · {name}"
                 state.completed = index
-                self.shell.refresh_banner()
-                self.shell.refresh_results()
+                self._refresh_stress()
                 if self._leftover is not None:
                     if not await self._until_cancelled(self._leftover, cancel):
                         state.stress = earlier
@@ -613,5 +663,4 @@ class RunControls:
         finally:
             self._cancel = None
             state.running = self.stressing = False
-            self.shell.refresh_banner()
-            self.shell.refresh_results()
+            self._refresh_stress()

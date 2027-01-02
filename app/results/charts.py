@@ -867,39 +867,51 @@ def _stress_outcome(state: AppState, case: str, scenario: str) -> StressOutcome 
 
 def render_stress_cases(shell: Shell, names: tuple[str, ...] | None = None) -> None:
     """Draw the named stress cases beside the wealth range, with the action that runs them."""
-    state, runner = shell.state, shell.runner
-    rows = [row for row in series_of(state) if names is None or row.name in names]
+    rows = [row for row in series_of(shell.state) if names is None or row.name in names]
     if not rows:
         return
+    ui.html(CSS, sanitize=False, tag="style")
+    section = box("hp-card hp-stress").mark("stress-cases")
+
+    def draw() -> None:
+        section.clear()
+        with section:
+            _stress_body(shell, rows)
+
+    draw()
+    shell.runner.on_stress_change(section, draw)
+
+
+def _stress_body(shell: Shell, rows: Sequence[Series]) -> None:
+    """Fill the stress-case section for the scenarios on screen."""
+    state, runner = shell.state, shell.runner
     done = {item.case for item in state.stress}
     missing = tuple(case for case in runner.missing_stress() if case not in done)
     cases = [case for case, _label, _about in STRESS_CASES if case not in missing]
-    ui.html(CSS, sanitize=False, tag="style")
-    with box("hp-card hp-stress").mark("stress-cases"):
-        text(STRESS_TOPIC, "hp-topic")
-        text(STRESS_BADGE, "hp-stress-badge", "span")
-        text("Named cases beside the range" if missing else STRESS_TITLE, tag="h3")
-        text(stress_note(_end(rows)), "hp-muted")
-        if missing:
-            labels = [stress_label(case) for case in missing]
-            listed = ", ".join(labels)
-            text(
-                f"Market data is missing for: {listed}. {stress_data_help(state.config_folder)}",
-                "hp-stress-missing",
-            ).mark("stress-missing")
-        if not state.stress and not runner.stressing:
-            text(f"Available: {', '.join(map(stress_label, cases))}.", "hp-muted")
-            action = button("Run stress cases", runner.run_stress).mark("stress-run")
-            if state.running:
-                action.props("disabled")
-            return
-        with box("hp-stress-grid"):
-            for case in cases:
-                _stress_card(shell, case, rows)
-        if any(item.error for item in state.stress) and not runner.stressing:
-            retry = button("Try stress cases again", runner.run_stress).mark("stress-retry")
-            if state.running:
-                retry.props("disabled")
+    text(STRESS_TOPIC, "hp-topic")
+    text(STRESS_BADGE, "hp-stress-badge", "span")
+    text("Named cases beside the range" if missing else STRESS_TITLE, tag="h3")
+    text(stress_note(_end(rows)), "hp-muted")
+    if missing:
+        labels = [stress_label(case) for case in missing]
+        listed = ", ".join(labels)
+        text(
+            f"Market data is missing for: {listed}. {stress_data_help(state.config_folder)}",
+            "hp-stress-missing",
+        ).mark("stress-missing")
+    if not state.stress and not runner.stressing:
+        text(f"Available: {', '.join(map(stress_label, cases))}.", "hp-muted")
+        action = button("Run stress cases", runner.run_stress).mark("stress-run")
+        if state.running:
+            action.props("disabled")
+        return
+    with box("hp-stress-grid"):
+        for case in cases:
+            _stress_card(shell, case, rows)
+    if any(item.error for item in state.stress) and not runner.stressing:
+        retry = button("Try stress cases again", runner.run_stress).mark("stress-retry")
+        if state.running:
+            retry.props("disabled")
 
 
 def _stress_card(shell: Shell, case: str, rows: Sequence[Series]) -> None:

@@ -377,21 +377,29 @@ def _measures(
 
 def _card_stress(shell: Shell, run: ScenarioResult) -> None:
     """Repeat the finished named stress-case figures on a phone card."""
-    outcomes = {item.case: item for item in shell.state.stress if item.scenario == run.name}
-    if not outcomes:
-        return
-    with box("hp-card-stress").mark(f"card-stress:{run.name}"):
-        text(STRESS_TOPIC, "hp-topic")
-        for case, _label, _about in STRESS_CASES:
-            outcome = outcomes.get(case)
-            if outcome is None:
-                continue
-            with box("hp-case-row"):
-                text(stress_label(case), tag="span")
-                if outcome.end_wealth_p50 is None:
-                    text("Did not finish", tag="span")
-                else:
-                    text(stress_money(outcome.end_wealth_p50), tag="span")
+    section = box("hp-card-stress").mark(f"card-stress:{run.name}")
+
+    def draw() -> None:
+        outcomes = {item.case: item for item in shell.state.stress if item.scenario == run.name}
+        section.clear()
+        section.set_visibility(bool(outcomes))
+        if not outcomes:
+            return
+        with section:
+            text(STRESS_TOPIC, "hp-topic")
+            for case, _label, _about in STRESS_CASES:
+                outcome = outcomes.get(case)
+                if outcome is None:
+                    continue
+                with box("hp-case-row"):
+                    text(stress_label(case), tag="span")
+                    if outcome.end_wealth_p50 is None:
+                        text("Did not finish", tag="span")
+                    else:
+                        text(stress_money(outcome.end_wealth_p50), tag="span")
+
+    draw()
+    shell.runner.on_stress_change(section, draw)
 
 
 def _card(

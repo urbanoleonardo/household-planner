@@ -287,9 +287,13 @@ def test_missing_market_data_shows_one_message(
         assert "HOUSEHOLD_PLANNER_STRESS_SOURCES" in message.text
         assert "Available: Job loss." in _card_text(user, "stress-cases")
         await user.should_not_see(marker=f"card-stress:{runs[0].name}")
+        (section,) = user.find(marker="stress-cases").elements
+        (extend,) = user.find(marker="extend-run").elements
 
         user.find(marker="stress-run").click()
         await _until(lambda: bool(state.stress) and not state.running)
+        assert not section.is_deleted and not extend.is_deleted
+        assert "disabled" not in extend.props
         assert {item.case for item in state.stress} == {JOB_LOSS}
         assert len(user.find(marker="stress-missing").elements) == 1
         assert "£333,000" in _card_text(user, f"stress:{JOB_LOSS}")
@@ -325,6 +329,8 @@ def test_progress_cancel_and_failed_run_keep_the_range(
         await user.should_see(f"Running {CASES[0]} · {quoted[0].name} (1 of {total})")
         await user.should_see(STRESS_PENDING)
         await user.should_see("Typical")
+        (extend,) = user.find(marker="extend-run").elements
+        assert "disabled" in extend.props
 
         await user.open("/")
         await user.should_see(STRESS_PENDING)
