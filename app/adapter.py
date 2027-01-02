@@ -28,14 +28,27 @@ from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.fits import FitError
 from household_planner.result import SimulationResult
-from household_planner.stress_cases import CASES, run_stress_case
+from household_planner.stress_cases import (
+    BANK,
+    BANK_FILE,
+    CASES,
+    CRASH,
+    DEVELOPED_FILE,
+    EXCHANGE_FILE,
+    HPI_FILE,
+    INFLATION,
+    US_LARGE_CAP_FILE,
+    run_stress_case,
+)
 
-DEFAULT_PATHS = 50_000
+DEFAULT_PATHS = 10_000
 DEFAULT_SEED = 2026
 STRESS_SOURCES_VARIABLE = "HOUSEHOLD_PLANNER_STRESS_SOURCES"
 """Folder of downloaded market series for the named stress cases, outside the repository."""
 STRESS_DATA_FOLDER = "stress-data"
 """Folder inside an external config folder that can hold those market series."""
+_HISTORICAL_FILES = (HPI_FILE, DEVELOPED_FILE, US_LARGE_CAP_FILE, EXCHANGE_FILE)
+_STRESS_FILES = {CRASH: _HISTORICAL_FILES, INFLATION: _HISTORICAL_FILES, BANK: (BANK_FILE,)}
 
 
 @dataclass(frozen=True)
@@ -243,6 +256,32 @@ def stress_sources_folder(config_folder: str | Path | None = None) -> Path | Non
     if resolved.is_relative_to(REPOSITORY_ROOT):
         return None
     return folder
+
+
+def missing_stress_cases(sources: str | Path | None) -> tuple[str, ...]:
+    """Return the market stress cases whose data files are not in the sources folder."""
+    folder = None if sources is None else Path(sources).expanduser().resolve()
+    if folder is None or folder.is_relative_to(REPOSITORY_ROOT):
+        return tuple(_STRESS_FILES)
+    return tuple(
+        case
+        for case, files in _STRESS_FILES.items()
+        if not all((folder / name).is_file() for name in files)
+    )
+
+
+def stress_data_help(config_folder: str | Path | None = None) -> str:
+    """Say where to put the market data for the stress cases."""
+    if os.environ.get(STRESS_SOURCES_VARIABLE):
+        where = f"the folder named by {STRESS_SOURCES_VARIABLE}"
+    elif config_folder is not None and stress_sources_folder(config_folder) is not None:
+        where = f"a {STRESS_DATA_FOLDER} folder inside your config folder"
+    else:
+        where = (
+            f"a folder outside the repository, then restart the app with "
+            f"{STRESS_SOURCES_VARIABLE} set to that folder"
+        )
+    return f"To get it, follow the stress cases setup in the README and save the files in {where}."
 
 
 def run_one_stress(

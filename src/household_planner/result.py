@@ -59,7 +59,8 @@ class MemberResult:
 
     Money figures are whole pounds in today's money. `member` is the member id.
     Each figure is its own median, so a person's wealth need not equal that person's
-    pension plus the savings share plus an equal share of home equity.
+    pension plus the savings share plus an equal share of home equity less `unpaid_share`,
+    an equal share of the unpaid balance.
     """
 
     member: str
@@ -69,6 +70,7 @@ class MemberResult:
     equity_share: int
     end_wealth: int
     wealth_added: int
+    unpaid_share: int = 0
 
 
 @dataclass(frozen=True)
@@ -84,12 +86,30 @@ class SavingsBreakdown:
     other_savings: int
 
 
+@dataclass(frozen=True)
+class UnpaidSummary:
+    """Spending that savings could not cover, carried as an unpaid balance.
+
+    `end_p10`, `end_p50`, and `end_p90` are percentiles of the balance at the end of the run,
+    in whole pounds of today's money. `ever_pct` is the share of futures that had a balance
+    in any month and `end_pct` the share that still have one at the end, on a 0 to 100 scale.
+    """
+
+    end_p10: int
+    end_p50: int
+    end_p90: int
+    ever_pct: float
+    end_pct: float
+
+
 @dataclass(frozen=True, eq=False)
 class PerPathResults:
     """Each simulated future's results at the end of the run.
 
     Wealth arrays hold unrounded amounts in today's money, one per future. `low_cash` says
-    whether each future's cash ran low during the run. `seed` and `months` identify the run.
+    whether each future's cash ran low during the run. `unpaid` is the unpaid balance, already
+    subtracted from `total_wealth`, and is zero when left out. `seed` and `months` identify
+    the run.
     """
 
     seed: int
@@ -100,13 +120,18 @@ class PerPathResults:
     home_equity: np.ndarray
     child_savings: np.ndarray
     low_cash: np.ndarray
+    unpaid: np.ndarray = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.unpaid is None:
+            object.__setattr__(self, "unpaid", np.zeros_like(self.total_wealth))
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, PerPathResults):
             return NotImplemented
         return (self.seed, self.months) == (other.seed, other.months) and all(
             np.array_equal(getattr(self, name), getattr(other, name))
-            for name in (*PER_PATH_WEALTH, "home_equity", "low_cash")
+            for name in (*PER_PATH_WEALTH, "home_equity", "low_cash", "unpaid")
         )
 
 
@@ -191,7 +216,8 @@ class SimulationResult:
     `market_paths` holds the simulated market drivers by name when the run asked for them.
     `members` holds each adult's pension, savings share, and wealth. `savings` splits
     accessible savings into cash, the ISA, and other savings. These reporting figures leave
-    the household totals unchanged.
+    the household totals unchanged. `unpaid` summarizes the unpaid balance, which the total
+    wealth outputs subtract.
     """
 
     name: str
@@ -214,6 +240,7 @@ class SimulationResult:
     market_paths: Mapping[str, MarketOutput] | None = None
     members: tuple[MemberResult, ...] = ()
     savings: SavingsBreakdown | None = None
+    unpaid: UnpaidSummary | None = None
 
 
 OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(

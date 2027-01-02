@@ -80,7 +80,7 @@ def test_per_path_percentiles_match_the_summary() -> None:
         assert getattr(paths, name).shape == (200,)
     np.testing.assert_array_equal(
         paths.total_wealth,
-        paths.accessible_savings + paths.pension + paths.home_equity,
+        paths.accessible_savings + paths.pension + paths.home_equity - paths.unpaid,
     )
     assert np.all(np.isfinite(paths.home_equity))
     assert [round(float(v)) for v in np.percentile(paths.total_wealth, (10, 50, 90))] == [

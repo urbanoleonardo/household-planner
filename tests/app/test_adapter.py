@@ -173,10 +173,11 @@ def test_results_arrive_one_at_a_time(config: ConfigSet, monkeypatch: pytest.Mon
     assert [run.name for run in runs] == _names(config)[1:]
 
 
-def test_defaults_match_engine() -> None:
-    """Check that the adapter's run defaults are the engine's."""
+def test_run_defaults() -> None:
+    """Check that the app defaults to 10,000 futures and otherwise matches the engine."""
     defaults = inspect.signature(run_simulation).parameters
-    assert adapter.DEFAULT_PATHS == defaults["n_paths"].default
+    assert adapter.DEFAULT_PATHS == 10_000
+    assert defaults["n_paths"].default == 50_000
     assert adapter.DEFAULT_SEED == defaults["seed"].default
     assert defaults["months"].default is None
     assert inspect.signature(run_scenarios).parameters["months"].default is None

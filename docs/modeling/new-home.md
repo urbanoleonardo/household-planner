@@ -58,7 +58,7 @@ money:
 - Usable savings are cash, the savings pots, and the ISA, plus the net sale proceeds if the
   household owns a home, less the later emergency-fund target carried into that month and the
   scaled extra savings kept aside. Net sale proceeds are the home value less selling costs and
-  the mortgage still owed. They can be negative. The remortgage pot is left out.
+  the mortgage still owed. They can be negative. The remortgage pot is left out. **Superseded:** usable savings now also deduct the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - Moving fees and property transaction tax are taken off that sum with the loan.
 
 The check keeps today's typical summary of the budget. The purchase itself is decided on each
@@ -80,7 +80,7 @@ If the household owns a home:
 - Selling costs are the selling-cost rate times that value. A missing rate means 10%.
 - The old mortgage is repaid from the sale proceeds after those costs.
 - A shortfall, when the mortgage and the selling costs exceed the sale price, is paid from
-  cash, then the savings pots in declaration order, then the ISA.
+  cash, then the savings pots in declaration order, then the ISA. **Superseded:** the funds for that shortfall now deduct the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 If the household rents, there is no sale, no selling cost, and no old mortgage. Current equity
 and the current mortgage are zero.
@@ -93,7 +93,7 @@ The path can buy only when cash, the savings pots, and the ISA, after any sale a
 repayment, can pay the deposit, the moving fees, and the property transaction tax, while
 keeping the later emergency-fund target carried into the start month and the scaled extra
 savings kept aside. Those reserved amounts stay in accessible savings. The remortgage pot,
-pensions, and child savings are not used.
+pensions, and child savings are not used. **Superseded:** those funds now deduct the unpaid balance, and a path that buys repays it in the same step. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 The deposit and the costs are paid from cash, then the savings pots in declaration order, then
 the ISA. Sale proceeds are cash by the time that payment is taken.

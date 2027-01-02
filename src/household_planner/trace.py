@@ -25,6 +25,7 @@ from household_planner.tax_and_mortgage import mortgage_cash_payment, mortgage_c
 CASH = "cash"
 MORTGAGE = "mortgage"
 HOME_VALUE = "home_value"
+UNPAID = "unpaid"
 SPILLOVER = "pension_spillover"
 
 Amounts = Mapping[str, np.ndarray]
@@ -51,8 +52,8 @@ class Transfer:
     """An amount moved between two balances during a month.
 
     Attributes:
-        source: Balance the amount leaves.
-        target: Balance the amount reaches. Reaching `mortgage` pays the loan down.
+        source: Balance the amount leaves. Leaving `unpaid` adds a shortfall to that balance.
+        target: Balance the amount reaches. Reaching `mortgage` or `unpaid` pays it down.
         amount: Amount moved on each future.
     """
 
@@ -75,7 +76,8 @@ class MonthTrace:
         closing: Balances at the end of the month.
         income: Net income by member and pension spillover, paid into cash.
         outflows: Spending by category, paid from cash.
-        transfers: Amounts moved between balances.
+        transfers: Amounts moved between balances, including shortfalls carried into `unpaid`
+            and repayments of it. Fixed transfers appear only as paid.
         contributions: Pension contributions by pension.
         returns: Growth of each balance. For `mortgage`, the interest charged.
         repayments: Mortgage payments taken off the loan. The same payment is also the
@@ -109,9 +111,12 @@ class MonthTrace:
         for amount in self.outflows.values():
             expected[CASH] -= amount
         for transfer in self.transfers:
-            expected[transfer.source] -= transfer.amount
-            if transfer.target == MORTGAGE:
-                expected[MORTGAGE] -= transfer.amount
+            if transfer.source == UNPAID:
+                expected[UNPAID] += transfer.amount
+            else:
+                expected[transfer.source] -= transfer.amount
+            if transfer.target in (MORTGAGE, UNPAID):
+                expected[transfer.target] -= transfer.amount
             else:
                 expected[transfer.target] += transfer.amount
         for flows in (self.contributions, self.returns, self.dropped):
@@ -171,6 +176,7 @@ class Tracer:
         balances |= {account_key(name): a.balance for name, a in state.accounts.items()}
         balances |= {pension_key(member): value for member, value in state.pensions.items()}
         balances |= {MORTGAGE: state.mortgage.balance, HOME_VALUE: state.home_value}
+        balances[UNPAID] = state.unpaid
         return {name: self._paths(values) for name, values in balances.items()}
 
     def _transfer(self, source: str, target: str, amount: Amount) -> None:
@@ -185,6 +191,7 @@ class Tracer:
         self._dropped = {name: self._paths(0.0) for name in self._opening}
         self._transfers: list[Transfer] = []
         self._funded_saving: dict[str, Amount] = {}
+        self._paid_transfers: dict[str, list[Amount]] | None = None
         self._repayment = self._paths(0.0)
         self._purchase_cash = self._paths(0.0)
         self._purchase_loan = self._paths(0.0)
@@ -211,6 +218,10 @@ class Tracer:
             if np.any(taken):
                 self._transfer(key, CASH, taken)
                 drawn = drawn + taken
+        repaid = before[UNPAID] - after[UNPAID]
+        if np.any(repaid):
+            self._transfer(CASH, UNPAID, repaid)
+            drawn = drawn - repaid
         self._purchase_cash = after[CASH] - before[CASH] - drawn
         self._purchase_loan = after[MORTGAGE] - before[MORTGAGE]
         self._returns[HOME_VALUE] += after[HOME_VALUE] - before[HOME_VALUE]
@@ -251,10 +262,17 @@ class Tracer:
         """Record the surplus saving actually paid into a pot this month."""
         self._funded_saving[name] = amount
 
-    def cash(self, to_isa: Amount, unfloored: Amount) -> None:
-        """Record the surplus moved into the ISA and the shortfall the cash floor absorbs."""
+    def pay_transfers(self, transfers: dict[str, list[Amount]]) -> None:
+        """Record the fixed transfers actually paid this month."""
+        self._paid_transfers = transfers
+
+    def cash(self, to_isa: Amount, carried: Amount, repaid: Amount = 0.0) -> None:
+        """Record surplus moved into the ISA and changes in the unpaid balance."""
         self._transfer(CASH, account_key(ISA), to_isa)
-        self._dropped[CASH] += _floor(unfloored)
+        if np.any(carried):
+            self._transfer(UNPAID, CASH, carried)
+        if np.any(repaid):
+            self._transfer(CASH, UNPAID, repaid)
 
     def _grow(
         self,
@@ -299,7 +317,8 @@ class Tracer:
     def close(self, ledger: Ledger, cpi_cum: np.ndarray) -> None:
         """Hand the finished month to the callback."""
         members = self._state.members
-        for name, entries in ledger.transfer.items():
+        paid = ledger.transfer if self._paid_transfers is None else self._paid_transfers
+        for name, entries in paid.items():
             self._transfer(CASH, account_key(name), entries_total(entries))
         savings = self._funded_saving or {
             name: entries_total(entries) for name, entries in ledger.surplus_saving.items()

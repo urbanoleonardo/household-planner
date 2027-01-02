@@ -18,20 +18,23 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Edit the starting setup and create, rename, duplicate, or delete scenarios.
 - Add and edit New job, Child, New home, and Spending change events on a timeline, for one
   scenario or for all of them.
-- Choose which scenarios to run and simulate 10,000 or 50,000 futures for each.
+- Choose which scenarios to run and simulate 10,000 futures (the default) or 50,000 for each.
 - Start with a decision summary that shows, for each scenario, how often it ends ahead of a
   chosen scenario on the same futures and the typical gap between them, with its range. The
   summary lists events that start after the run ends, offers to extend the run to include
   them, and shows how often the household could not buy a New home.
 - Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
-- See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
-  loss, and a Bank of England stress path.
+- Run four stress cases on request beside the wealth range: a 2008-style crash, 2022-style
+  inflation, job loss, and a Bank of England stress path.
 - See total wealth over the simulated months, with the typical line, the pessimistic and optimistic lines, and a few simulated futures.
 - Follow wealth and other measures month by month, with a shaded range of outcomes.
 - See which economic drivers a run used and inspect the economic models in the Models area.
 - Save and reload sets of inputs, and export inputs as YAML and results as CSV. Saved sets go
   in `~/.household-planner/saved-sets`, or in the folder named by
   `HOUSEHOLD_PLANNER_SAVED_SETS`.
+- Reload the page without losing unsaved edits and results while the app is running. Restarting
+  the app discards them, and changes to a config folder on disk need a restart. One tab is
+  active at a time.
 - Use the same features on desktop and on mobile.
 
 <p>
@@ -88,10 +91,13 @@ To use your own household, pass the folder that holds your config files:
 [Private data](#private-data) explains how to set up that folder. Add `--port` to change the
 port or `--no-browser` to start without opening a browser.
 
+To open the app privately from your phone, follow [Private access](docs/private-access.md).
+
 The three market stress cases need market data kept outside the repository. See
 [Evaluate the simulator](#evaluate-the-simulator) for the files. The app looks for them in the
 folder named by `HOUSEHOLD_PLANNER_STRESS_SOURCES`. Without that variable, an external config
-folder supplies them from its `stress-data/` folder, or from the config folder itself.
+folder supplies them from its `stress-data/` folder, or from the config folder itself. When
+files are missing, the app skips those cases and says how to add them.
 
 ## Run from Python
 
@@ -230,12 +236,14 @@ The [module map](docs/modules.md) names every module.
 
 - Only UK tax, National Insurance, pension, and stamp duty rules are implemented. Stamp duty
   omits the 12% band above £1.5m, and the pension annual allowance is applied month by month.
-- Total wealth is accessible savings plus pensions plus home equity. Home equity is the
+- Total wealth is accessible savings plus pensions plus home equity, minus any unpaid balance. Home equity is the
   home's value minus the mortgage still owed. It is not cash. A rent start adds zero home
   equity until a New home buys. Child savings stay separate.
 - By default, living costs vary from month to month around a level that follows CPI.
 - When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
-  The remortgage pot, pensions, and child savings are not drawn.
+  The remortgage pot, pensions, and child savings are not drawn. Spending they cannot cover is
+  carried as an interest-free unpaid balance. Later surplus repays it first, fixed transfers
+  pause while it is owed, and a New home purchase deducts it from available funds.
 - A household starts with either a mortgage or rent. Until a New home buys, a rent start pays
   the entered rent, adjusted for CPI, as housing spending, with no mortgage, no home-value
   growth, and no home equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
@@ -317,6 +325,8 @@ and an independent check of behavior.
   repository.
 - [Household checks](docs/household-checks.md): comparing an entered household with its
   records.
+- [Private access](docs/private-access.md): reaching the app from your own devices with
+  Tailscale Serve.
 - [SECURITY.md](SECURITY.md): how to report a security problem.
 - [CHANGELOG.md](CHANGELOG.md): release notes for each version.
 

@@ -18,7 +18,12 @@ Do not send personal financial data.
 ## Scope
 
 The app is meant to run locally for one user. It listens on `127.0.0.1` and has no sign-in, so
-do not expose it to a network or the internet.
+do not expose it to a shared network or the internet.
+
+To reach the app from your own devices, use Tailscale Serve as described in
+[Private access](docs/private-access.md). The app still listens only on `127.0.0.1`, and
+Tailscale decides who can connect. Anyone Tailscale lets through has full access to the app
+and its data. Never use Tailscale Funnel or another public tunnel.
 
 Relevant reports include:
 

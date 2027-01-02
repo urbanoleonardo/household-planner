@@ -104,6 +104,10 @@ class HouseholdState:
         mortgage: The household's mortgage.
         home_value: Starting value of the home.
         owns_home: Whether each path starts with a home, or one flag for every path.
+
+    Attributes:
+        unpaid: Interest-free balance of spending that savings could not cover.
+        ever_unpaid: Whether each path has had an unpaid balance in any month.
     """
 
     def __init__(
@@ -126,6 +130,8 @@ class HouseholdState:
             np.full(n_paths, bool(flag)) if flag.shape == () else flag.astype(bool, copy=True)
         )
         self.cash_stress = np.zeros(n_paths, dtype=bool)
+        self.unpaid = np.zeros(n_paths)
+        self.ever_unpaid = np.zeros(n_paths, dtype=bool)
         self.bought_new_home = np.zeros(n_paths, dtype=bool)
 
     @property

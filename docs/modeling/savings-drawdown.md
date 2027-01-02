@@ -24,7 +24,7 @@ only what it holds. The withdrawn amounts are spent. They are not left in cash.
   are also gone. Allowed savings are the savings pots and the ISA. A remaining remortgage
   pot, pension, or child savings balance does not prevent that mark.
 - If cash, the savings pots, and the ISA are all gone, any unpaid remainder is still dropped.
-  Later spending is not reduced. Cash stays at zero.
+  Later spending is not reduced. Cash stays at zero. **Superseded:** the remainder is now carried as an unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 A savings pot is filled only from surplus. Cash does not fund pot saving. A month with no
 surplus after spending and transfers adds nothing to a savings pot, even when cash still
@@ -33,18 +33,18 @@ surplus. A month that cannot cover its spending adds no pot saving, so a drawn p
 refilled in the same month. The draw happens before that month's growth, so money spent this
 month does not earn this month's return. A later surplus can fill the pots, cash, and the
 ISA again, in the existing order. After a New home purchase, cash above the emergency-fund
-target is saved to the ISA the same way leftover surplus is saved.
+target is saved to the ISA the same way leftover surplus is saved. **Superseded:** for the order: surplus now repays any unpaid balance first, and fixed transfers are skipped while a balance is owed or when they would leave a shortfall. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 Rent, a later home purchase, reported total wealth, and the market drivers are unchanged.
 Total wealth is still accessible savings plus pensions. **Superseded:** total wealth now includes home
-equity, as [Home equity](home-equity.md) describes.
+equity, as [Home equity](home-equity.md) describes. **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 ## Sources
 
 - The household's cash, savings pots, ISA, remortgage pot, pensions, and child savings are
   household balances.
 - The current settlement path fills savings pots, then cash up to the emergency target, then
-  the ISA, and floors cash at zero.
+  the ISA, and floors cash at zero. **Superseded:** surplus now repays any unpaid balance first, and a shortfall below zero is carried. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - The earlier settlement path still moved the requested pot saving out of cash when the month
   had no surplus. This rule fills a pot only from surplus, so cash no longer funds that
   saving.
@@ -95,7 +95,7 @@ Cash is £0.00. Spending exceeds income by £500.00. The savings pots are empty.
 - The ISA gives £100.00 and ends at £0.00.
 - The remortgage pot, pensions, and child savings are unchanged.
 - Cash ends at £0.00.
-- The unpaid remainder of £400.00 is dropped.
+- The unpaid remainder of £400.00 is dropped. **Superseded:** the £400.00 is now carried as an unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - Cash is below £100.00 and the savings pots and the ISA are gone, so cash stress is marked.
 
 ### Cash below the warning level with savings left
@@ -143,12 +143,12 @@ Median ending wealth is £680,320, £655,848, £691,179, and £670,501 on those 
 - The remortgage pot is not used to cover ordinary spending.
 - Pensions and child savings are not accessible.
 - A remainder that cash, the savings pots, and the ISA cannot cover is dropped. Spending is
-  not reduced.
+  not reduced. **Superseded:** the remainder is now carried as an unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - Savings pots still start at zero, and nothing spends a pot on a chosen date.
 - A first remortgage can still pay the loan down from the remortgage pot, and in one mode
   from the ISA.
 - Reported total wealth still leaves out home equity. **Superseded:** total wealth now includes home
-  equity. See [Home equity](home-equity.md).
+  equity. See [Home equity](home-equity.md). **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 - Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes.
 - New home still reports a budget. It does not buy a home. **Superseded:** a New home now buys a home.
   See [New home purchase](new-home.md).

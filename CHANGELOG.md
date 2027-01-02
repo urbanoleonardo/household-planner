@@ -15,6 +15,7 @@ release yet.
 
 - Run the local web app, on desktop or mobile, to edit the starting setup, add life events on
   a timeline, and compare scenarios side by side and month by month.
+- Reach the app privately from your own phone or other devices through Tailscale Serve.
 - Start with a decision summary that shows, for each scenario, how often it ends ahead of a
   chosen scenario on the same futures and the typical gap between them, with its range. The
   summary lists events that start after the run ends, offers to extend the run to include
@@ -23,8 +24,12 @@ release yet.
   input is labeled **Home value today**.
 - Change or leave out a shared event in one scenario, and override starting values there.
 - Link an event's start or end, or an income cap's timing, to a milestone of another event.
-- See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
-  loss, and a Bank of England stress path.
+- Simulate 10,000 futures by default in the app, or choose 50,000.
+- Run four stress cases on request beside the wealth range, and cancel them: a 2008-style
+  crash, 2022-style inflation, job loss, and a Bank of England stress path. When market data
+  is missing, one message explains how to get it.
+- Reload the page and keep edits and results. The app warns before you leave with unsaved
+  edits and keeps one tab active.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the
   README uses the UK historical fits in `fits/uk`.
 - Model life events with reusable building blocks: a New job that replaces one person's
@@ -62,12 +67,14 @@ The [README](README.md) explains how to install the tool, run the app, and fit t
 - Only UK tax, National Insurance, pension, and stamp duty rules are included. Stamp duty
   leaves out the 12% band above £1.5m, and the pension annual allowance is applied month by
   month.
-- Total wealth is accessible savings plus pensions plus home equity. Home equity is the home's
+- Total wealth is accessible savings plus pensions plus home equity, minus any unpaid balance. Home equity is the home's
   value minus the mortgage still owed. It is not cash. A rent start adds zero home equity
   until a New home buys. Child savings stay separate.
 - By default, living costs vary from month to month around a level that follows CPI.
 - When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
-  The remortgage pot, pensions, and child savings are not drawn.
+  The remortgage pot, pensions, and child savings are not drawn. Spending they cannot cover is
+  carried as an interest-free unpaid balance. Later surplus repays it first, fixed transfers
+  pause while it is owed, and a New home purchase deducts it from available funds.
 - A household starts with either a mortgage or rent. Until a New home buys, a rent start pays
   the entered rent, adjusted for CPI, as housing spending, with no mortgage, no home-value
   growth, and no home equity. The mortgage payment stops when the loan is paid off. When the payment is smaller

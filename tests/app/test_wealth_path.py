@@ -197,3 +197,30 @@ def test_missing_monthly_wealth_says_so(
         await user.should_see(path.MISSING)
 
     _visit(state, check)
+
+
+def test_sampled_wealth_subtracts_the_unpaid_balance(config: ConfigSet) -> None:
+    """Check that sampled wealth matches per-path wealth when savings run out."""
+    from dataclasses import replace
+
+    from app.wealth_path import total_wealth
+    from household_planner.engine import run_simulation
+    from household_planner.events.scenario import resolve_scenarios
+
+    scenario = resolve_scenarios(config.household)[0]
+    household = scenario.household
+    spending = replace(household.spending, discretionary_monthly_gbp=20_000.0)
+    scenario = replace(scenario, household=replace(household, spending=spending))
+    months: list[np.ndarray] = []
+    result = run_simulation(
+        scenario,
+        config.market,
+        n_paths=5,
+        months=6,
+        per_path=True,
+        trace=lambda trace: months.append(total_wealth(trace)),
+    )
+
+    assert result.per_path is not None
+    assert np.all(result.per_path.unpaid > 0)
+    np.testing.assert_allclose(months[-1], result.per_path.total_wealth)
