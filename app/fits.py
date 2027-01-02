@@ -1,9 +1,9 @@
-"""Reads saved fits. The ordinary run uses the UK historical set stored in the repository."""
+"""Reads saved fits, falling back to the UK historical set stored in the repository."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -75,10 +75,17 @@ def supports(driver: str) -> bool:
 
 @dataclass(frozen=True)
 class LoadedFit:
-    """A saved fit and the file it was read from."""
+    """A saved fit and the file it was read from.
+
+    Attributes:
+        file: Name of the file.
+        fit: The saved fit.
+        source_note: Which set the fit came from, when the app chose that set for the user.
+    """
 
     file: str
     fit: SavedFit
+    source_note: str = ""
 
     @property
     def label(self) -> str:
@@ -205,6 +212,44 @@ def load_ordinary_fits(calendar: Calendar) -> FitSet:
     if error:
         return FitSet(folder, loaded.used, loaded.unsupported, error=error)
     return loaded
+
+
+def _has_no_fits(folder: Path) -> bool:
+    """Return whether a fits folder is missing or holds nothing but hidden files."""
+    try:
+        if not folder.exists() and not folder.is_symlink():
+            return True
+        return folder.is_dir() and all(path.name.startswith(".") for path in folder.iterdir())
+    except OSError:
+        return False
+
+
+def load_run_fits(config_folder: str | Path | None, calendar: Calendar) -> FitSet:
+    """Load the saved fits for the next app run.
+
+    A config folder's own `fits` folder is used whenever it holds files, even an incomplete or
+    invalid set. When that folder is missing or empty, the committed UK historical set is used
+    and each fit says so in `source_note`.
+    """
+    if config_folder is None:
+        return load_ordinary_fits(calendar)
+    own = Path(config_folder).expanduser() / FITS_FOLDER
+    if not _has_no_fits(own):
+        return _load_folder(own, calendar)
+    loaded = load_ordinary_fits(calendar)
+    if loaded.error:
+        return replace(
+            loaded,
+            error=f"No saved fits in {own}. The built-in UK fits in fits/uk failed: {loaded.error}",
+        )
+    note = "Using the built-in UK historical saved fits in fits/uk, as the config folder has none."
+    used = {driver: replace(fit, source_note=note) for driver, fit in loaded.used.items()}
+    return replace(loaded, used=MappingProxyType(used))
+
+
+def source_note(fits: LoadedFits) -> str:
+    """Return the note on where a set of fits came from, or an empty string."""
+    return next((fit.source_note for fit in fits.values()), "")
 
 
 def fixed_drivers(fits: LoadedFits) -> tuple[str, ...]:
