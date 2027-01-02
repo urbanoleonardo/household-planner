@@ -88,6 +88,8 @@ To use your own household, pass the folder that holds your config files:
 [Private data](#private-data) explains how to set up that folder. Add `--port` to change the
 port or `--no-browser` to start without opening a browser.
 
+To open the app privately from your phone, follow [Private access](docs/private-access.md).
+
 The three market stress cases need market data kept outside the repository. See
 [Evaluate the simulator](#evaluate-the-simulator) for the files. The app looks for them in the
 folder named by `HOUSEHOLD_PLANNER_STRESS_SOURCES`. Without that variable, an external config
@@ -317,6 +319,8 @@ and an independent check of behavior.
   repository.
 - [Household checks](docs/household-checks.md): comparing an entered household with its
   records.
+- [Private access](docs/private-access.md): reaching the app from your own devices with
+  Tailscale Serve.
 - [SECURITY.md](SECURITY.md): how to report a security problem.
 - [CHANGELOG.md](CHANGELOG.md): release notes for each version.
 
