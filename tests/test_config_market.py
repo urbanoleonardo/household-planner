@@ -112,3 +112,10 @@ def test_non_mapping_file_raises(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match="expected a mapping"):
         load_market_priors(path)
+
+
+def test_retired_spillover_tax_rate_is_ignored(tmp_path: Path) -> None:
+    """Check that an older file with the flat tax rate on bonuses still loads."""
+    older = _write(tmp_path / "market.yaml", _example_raw() | {"spillover_tax_rate": 0.42})
+
+    assert load_market_priors(older) == load_market_priors(EXAMPLE_PATH)

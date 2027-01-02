@@ -11,7 +11,8 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Investment models](investment.md) | Equity returns are independent monthly draws, bond returns follow a mean-reverting gilt yield, and USD/GBP is a random walk with no trend. | Accepted |
 | [Correlations between drivers](correlations.md) | The yearly shocks of seven drivers are drawn together with fitted correlations, and the gilt yield reverts toward a level that moves with Bank Rate. | Accepted |
 | [Linked growth for pay and spending](linked-growth.md) | Pay and spending can grow at a fixed yearly rate or follow CPI plus or minus a margin, with personal variation off by default. | Accepted |
-| [Sign-on bonus](sign-on-bonus.md) | A New job can pay a one-off bonus in its start month, taxed like its annual bonus or paid into the pension while an income cap applies. | Accepted |
+| [Sign-on bonus](sign-on-bonus.md) | A New job can pay a one-off bonus in its start month, taxed like its annual bonus. | Accepted |
+| [Tax on bonuses and share awards](bonus-tax.md) | Bonuses and share awards are taxed at marginal rates, an income cap moves only the excess into the pension, and the pension allowance applies per simulation year. | Accepted |
 | [Amounts for future events](future-amounts.md) | Amounts for a later event entered in today's money are scaled by the CPI accumulated before the event's start month. | Accepted |
 | [Spending change](spending-change.md) | A Spending change adds, changes, or stops a named spending item from its start month, and the latest change for an item applies. | Accepted |
 | [Rent housing](rent-housing.md) | A rent start treats rent as monthly housing spending, with no mortgage, no home-value growth, no remortgage, and no home equity. | Accepted |

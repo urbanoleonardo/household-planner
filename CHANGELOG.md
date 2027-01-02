@@ -46,6 +46,9 @@ release yet.
   historical fits stored in `fits/uk`. An external config folder with no `fits/` folder, or an
   empty one, uses the same set. A complete set in that folder replaces it, and an incomplete
   or invalid set stops the run.
+- Tax bonuses and share awards at the marginal Income Tax and National Insurance rates. An
+  income cap moves only income above the cap into the pension, and the pension allowance
+  applies per simulation year. The retired `spillover_tax_rate` market key is ignored.
 - Value share awards with the stock market and the exchange rate,
   and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.
@@ -66,8 +69,8 @@ The [README](README.md) explains how to install the tool, run the app, and fit t
 ### Known limitations
 
 - Only UK tax, National Insurance, pension, and stamp duty rules are included. Stamp duty
-  leaves out the 12% band above £1.5m, and the pension annual allowance is applied month by
-  month.
+  leaves out the 12% band above £1.5m, and each simulation year is one tax year for
+  bonuses, share awards, and the pension annual allowance, with no carry-forward.
 - Total wealth is accessible savings plus pensions plus home equity, minus any unpaid balance. Home equity is the home's
   value minus the mortgage still owed. It is not cash. A rent start adds zero home equity
   until a New home buys. Child savings stay separate.

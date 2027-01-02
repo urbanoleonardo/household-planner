@@ -30,11 +30,13 @@ from household_planner.events.base import (
 )
 from household_planner.events.child import ChildConfig, IncomeCap
 from household_planner.events.job import (
+    ADJUSTED_NET_INCOME,
     DEPENDENTS,
     INCOME_CAP_ACTIVE,
     PARENTAL_LEAVE,
     JobConfig,
     LeaveFact,
+    adjusted_net_income,
     extra_sacrifice,
 )
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
@@ -383,9 +385,12 @@ def test_rsus_use_the_market_exchange_rate() -> None:
     doubled = _run(event, months=13, priors=dataclasses.replace(PRIORS, usd_to_gbp=1.6))
     plain = _run(_job("primary_job", dataclasses.replace(config, rsu_total_usd=None)), months=13)
 
-    rsu = _income(base[12]) - _income(plain[12])
-    assert np.all(rsu > 0)
-    np.testing.assert_allclose(_income(doubled[12]) - _income(plain[12]), 2 * rsu)
+    def rsu(ledger: Ledger) -> np.ndarray:
+        return adjusted_net_income(ledger, "primary") - adjusted_net_income(plain[12], "primary")
+
+    assert np.all(rsu(base[12]) > 0)
+    assert np.all(_income(base[12]) > _income(plain[12]))
+    np.testing.assert_allclose(rsu(doubled[12]), 2 * rsu(base[12]))
 
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
@@ -592,28 +597,27 @@ def test_sign_on_bonus_income_cap_example() -> None:
     np.testing.assert_allclose(_cash(ledgers[0]), _cash(plain[0]))
 
 
-def test_sign_on_bonus_above_the_pension_limit_example() -> None:
-    """Check that a capped sign-on bonus above the monthly pension limit is paid as cash."""
+def test_one_off_contribution_within_the_yearly_allowance_example() -> None:
+    """Check that a one-off contribution above a twelfth of the allowance is not spilled."""
     job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=10_000.0)
     cap = _capped(IncomeCap("primary", 48_000.0, 0, None))
     ledgers = _run(_job("offer", job), cap, months=1)
     plain = _run(_job("offer", NOTE_JOB), cap, months=1)
 
-    np.testing.assert_allclose(_pension(ledgers[0]), 5_000.0)
-    np.testing.assert_allclose(_cash(ledgers[0]) - _cash(plain[0]), 3_770.0)
-    np.testing.assert_allclose(entries_total(ledgers[0].pension_spillover), 3_770.0)
+    np.testing.assert_allclose(_pension(ledgers[0]), 11_500.0)
+    np.testing.assert_allclose(_cash(ledgers[0]), _cash(plain[0]))
 
 
-def test_sign_on_bonus_with_salary_below_the_cap_example() -> None:
-    """Check that an active cap still sends the sign-on bonus to the pension below the cap."""
-    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=2_000.0)
+def test_variable_pay_below_the_cap_example() -> None:
+    """Check that variable pay below the cap is taxed and paid as cash."""
+    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=10_000.0)
     cap = _capped(IncomeCap("primary", 100_000.0, 0, None))
     ledgers = _run(_job("offer", job), cap, months=1)
     plain = _run(_job("offer", NOTE_JOB), cap, months=1)
 
-    np.testing.assert_allclose(_pension(plain[0]), 1_000.0)
-    np.testing.assert_allclose(_pension(ledgers[0]), 3_000.0)
-    np.testing.assert_allclose(_cash(ledgers[0]), _cash(plain[0]))
+    np.testing.assert_allclose(_pension(ledgers[0]), 1_000.0)
+    np.testing.assert_allclose(_cash(ledgers[0]) - _cash(plain[0]), 5_800.0)
+    np.testing.assert_allclose(adjusted_net_income(ledgers[0], "primary"), 64_000.0)
 
 
 def test_sign_on_bonus_after_the_cap_ends_example() -> None:
@@ -627,7 +631,7 @@ def test_sign_on_bonus_after_the_cap_ends_example() -> None:
 
 
 def test_sign_on_bonus_with_an_annual_bonus_example() -> None:
-    """Check that a sign-on bonus shares the monthly pension limit with an annual bonus."""
+    """Check that a sign-on bonus and an annual bonus in one month both go into the pension."""
     job = dataclasses.replace(
         NOTE_JOB,
         bonus_target_pct=0.05,
@@ -643,8 +647,8 @@ def test_sign_on_bonus_with_an_annual_bonus_example() -> None:
     plain = _run(_job("offer", without), cap, months=1)
 
     np.testing.assert_allclose(_pension(plain[0]), 4_500.0)
-    np.testing.assert_allclose(_pension(ledgers[0]) - _pension(plain[0]), 500.0)
-    np.testing.assert_allclose(_cash(ledgers[0]) - _cash(plain[0]), 870.0)
+    np.testing.assert_allclose(_pension(ledgers[0]) - _pension(plain[0]), 2_000.0)
+    np.testing.assert_allclose(_cash(ledgers[0]), _cash(plain[0]))
 
 
 def test_sign_on_bonus_flat_salary_example() -> None:
@@ -703,3 +707,145 @@ def test_income_cap_applies_to_a_current_job() -> None:
     assert INCOME_CAP_ACTIVE not in ledgers[8].facts
     np.testing.assert_array_equal(_income(ledgers[3]), _income(ledgers[4]))
     assert np.all(_income(ledgers[3]) < _net(90_000.0))
+
+
+BARE = dataclasses.replace(NOTE_JOB, employee_pension_pct=0.0, employer_pension_pct=0.0)
+
+
+def _with_bonus(job: JobConfig, salary: float, bonus: float, month: int = 3) -> JobConfig:
+    """Return a job with a fixed salary and a fixed annual bonus."""
+    share = bonus / salary
+    return dataclasses.replace(
+        job,
+        base_salary_gbp=salary,
+        bonus_target_pct=share,
+        bonus_std=0.0,
+        bonus_max_pct=share,
+        bonus_month_of_year=month,
+        bonus_variation=False,
+    )
+
+
+def _extra_cash(job: JobConfig, *events: EventConfig, month: int = 0) -> np.ndarray:
+    """Return the cash that a job's variable pay adds in `month`."""
+    plain = dataclasses.replace(job, sign_on_bonus_gbp=None, bonus_target_pct=None)
+    paid = _run(_job("offer", job), *events, months=month + 1)[month]
+    unpaid = _run(_job("offer", plain), *events, months=month + 1)[month]
+    return _cash(paid) - _cash(unpaid)
+
+
+@pytest.mark.parametrize(
+    ("salary", "variable", "cash"),
+    [
+        (30_000.0, 5_000.0, 3_600.00),
+        (45_000.0, 10_000.0, 6_537.80),
+        (60_000.0, 10_000.0, 5_800.00),
+        (100_000.0, 10_000.0, 3_800.00),
+        (120_000.0, 10_000.0, 4_529.00),
+        (150_000.0, 10_000.0, 5_300.00),
+    ],
+)
+def test_marginal_tax_examples(salary: float, variable: float, cash: float) -> None:
+    """Check that variable pay is taxed at the marginal rates above salary."""
+    job = dataclasses.replace(BARE, base_salary_gbp=salary, sign_on_bonus_gbp=variable)
+
+    np.testing.assert_allclose(_extra_cash(job), cash, atol=0.005)
+
+
+def test_two_payments_in_one_year_example() -> None:
+    """Check that payments stack within a year and the total resets in the next."""
+    job = dataclasses.replace(_with_bonus(BARE, 45_000.0, 5_000.0), sign_on_bonus_gbp=5_000.0)
+    ledgers = _run(_job("offer", job), months=16)
+    salary = _cash(ledgers[1])
+
+    np.testing.assert_allclose(_cash(ledgers[0]) - salary, 3_600.0)
+    np.testing.assert_allclose(_cash(ledgers[3]) - salary, 2_937.8)
+    np.testing.assert_allclose(_cash(ledgers[15]) - salary, 3_600.0)
+    np.testing.assert_allclose(adjusted_net_income(ledgers[11], "primary"), 55_000.0)
+    np.testing.assert_allclose(adjusted_net_income(ledgers[12], "primary"), 45_000.0)
+
+
+def test_taxed_pay_carries_over_to_a_new_job() -> None:
+    """Check that the year's taxed variable pay follows the member into a new job."""
+    first = dataclasses.replace(BARE, base_salary_gbp=45_000.0, sign_on_bonus_gbp=5_000.0)
+    ledgers = _run(_job("first", first), _job("second", first, 3), months=5)
+
+    np.testing.assert_allclose(_cash(ledgers[3]) - _cash(ledgers[4]), 2_937.8)
+
+
+def test_variable_pay_without_salary_sacrifice_example() -> None:
+    """Check that National Insurance starts from gross salary without salary sacrifice."""
+    job = dataclasses.replace(
+        BARE,
+        base_salary_gbp=50_000.0,
+        employee_pension_pct=0.10,
+        salary_sacrifice=False,
+        sign_on_bonus_gbp=5_000.0,
+    )
+
+    np.testing.assert_allclose(_extra_cash(job), 3_883.8)
+    np.testing.assert_allclose(
+        adjusted_net_income(_run(_job("offer", job), months=1)[0], "primary"), 50_000.0
+    )
+
+
+FIVE_EACH = dataclasses.replace(NOTE_JOB, employee_pension_pct=0.05, employer_pension_pct=0.05)
+
+
+@pytest.mark.parametrize(("sacrifice", "cash"), [(True, 8_410.0), (False, 8_300.0)])
+def test_variable_pay_partly_above_the_cap_example(sacrifice: bool, cash: float) -> None:
+    """Check that only the part above the cap goes into the pension."""
+    job = dataclasses.replace(
+        _with_bonus(FIVE_EACH, 90_000.0, 20_000.0), salary_sacrifice=sacrifice
+    )
+    cap = _capped(IncomeCap("primary", 100_000.0, 0, None))
+    ledgers = _run(_job("offer", job), cap, months=4)
+
+    np.testing.assert_allclose(adjusted_net_income(ledgers[2], "primary"), 85_500.0)
+    np.testing.assert_allclose(_cash(ledgers[3]) - _cash(ledgers[2]), cash)
+    np.testing.assert_allclose(_pension(ledgers[3]), 6_250.0)
+    np.testing.assert_allclose(adjusted_net_income(ledgers[3], "primary"), 100_000.0)
+
+
+def test_variable_pay_fully_above_the_cap_example() -> None:
+    """Check that all variable pay goes into the pension when salary is at the cap."""
+    job = _with_bonus(FIVE_EACH, 110_000.0, 10_000.0)
+    ledgers = _run(_job("offer", job), _capped(IncomeCap("primary", 100_000.0, 0, None)), months=12)
+
+    np.testing.assert_allclose(_pension(ledgers[3]), 11_291.67, atol=0.005)
+    np.testing.assert_allclose(sum(_pension(ledger) for ledger in ledgers), 25_500.0)
+
+
+def test_used_up_allowance_example() -> None:
+    """Check that regular contributions come first and the excess is taxed."""
+    job = _with_bonus(NOTE_JOB, 150_000.0, 10_000.0)
+    ledgers = _run(_job("offer", job), _capped(IncomeCap("primary", 100_000.0, 0, None)), months=13)
+
+    np.testing.assert_allclose(_cash(ledgers[3]) - _cash(ledgers[2]), 3_800.0)
+    np.testing.assert_allclose(_cash(ledgers[10]), _cash(ledgers[2]))
+    np.testing.assert_allclose(_cash(ledgers[11]) - _cash(ledgers[2]), 1_900.0)
+    np.testing.assert_allclose(sum(_pension(ledger) for ledger in ledgers[:12]), 60_000.0)
+    np.testing.assert_allclose(adjusted_net_income(ledgers[11], "primary"), 115_000.0)
+    np.testing.assert_allclose(_pension(ledgers[12]), _pension(ledgers[0]))
+
+
+def test_variable_pay_leaves_room_for_later_regular_contributions() -> None:
+    """Check that capped variable pay uses only the allowance the year has spare."""
+    job = dataclasses.replace(NOTE_JOB, sign_on_bonus_gbp=50_000.0)
+    ledgers = _run(_job("offer", job), _capped(IncomeCap("primary", 48_000.0, 0, None)), months=12)
+
+    np.testing.assert_allclose(_pension(ledgers[0]), 1_500.0 + 42_000.0)
+    np.testing.assert_allclose(_pension(ledgers[11]), 1_500.0)
+    np.testing.assert_allclose(adjusted_net_income(ledgers[0], "primary"), 56_000.0)
+
+
+def test_adjusted_net_income_for_flat_salary_and_without_a_job() -> None:
+    """Check that flat salary counts gross bonuses and a member without a job has none."""
+    job = dataclasses.replace(_with_bonus(NOTE_JOB, 60_000.0, 6_000.0), pay_rules="flat_salary")
+    ledgers = _run(_job("offer", job, 0, 5), months=6)
+
+    np.testing.assert_allclose(adjusted_net_income(ledgers[2], "primary"), 54_000.0)
+    np.testing.assert_allclose(adjusted_net_income(ledgers[4], "primary"), 60_000.0)
+    assert adjusted_net_income(ledgers[4], "partner") == 0.0
+    assert "partner" not in ledgers[4].facts[ADJUSTED_NET_INCOME]
+    assert adjusted_net_income(ledgers[5], "primary") == 0.0

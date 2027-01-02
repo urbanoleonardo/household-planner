@@ -45,6 +45,28 @@ class Jurisdiction(Protocol):
         """
         ...
 
+    def extra_pay_after_tax(
+        self,
+        gross: np.ndarray,
+        contribution: np.ndarray,
+        extra: np.ndarray,
+        extra_contribution: np.ndarray,
+        salary_sacrifice: bool = True,
+    ) -> np.ndarray:
+        """Return the take-home pay that extra pay adds on top of existing annual pay.
+
+        Args:
+            gross: Annual gross pay already received.
+            contribution: Annual employee pension contribution from `gross`.
+            extra: Additional gross pay.
+            extra_contribution: Part of `extra` paid into the pension.
+            salary_sacrifice: Whether the contributions are paid through salary sacrifice.
+
+        Returns:
+            The change in take-home pay, after tax and the extra contribution.
+        """
+        ...
+
     def property_transaction_tax(self, price: float) -> float:
         """Return the tax due on buying a home at `price`."""
         ...

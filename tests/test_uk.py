@@ -84,3 +84,20 @@ def test_net_pay_with_scalar_extra_sacrifice(uk: Jurisdiction) -> None:
 def test_property_transaction_tax(uk: Jurisdiction, price: float, expected_sdlt: float) -> None:
     """Check SDLT below, at, and above each band threshold."""
     assert uk.property_transaction_tax(price) == pytest.approx(expected_sdlt)
+
+
+def test_extra_pay_after_tax(uk: Jurisdiction) -> None:
+    """Check the marginal charge on extra pay, with and without salary sacrifice."""
+    gross = np.array([30_000.0, 45_000.0, 60_000.0, 100_000.0, 120_000.0, 150_000.0])
+    extra = np.array([5_000.0, 10_000.0, 10_000.0, 10_000.0, 10_000.0, 10_000.0])
+    none = np.zeros(6)
+
+    cash = uk.extra_pay_after_tax(gross, none, extra, none)
+
+    np.testing.assert_allclose(extra - cash, [1_400.0, 3_462.2, 4_200.0, 6_200.0, 5_471.0, 4_700.0])
+    one = np.ones(1)
+    for sacrifice, expected in ((True, 8_410.0), (False, 8_300.0)):
+        cash = uk.extra_pay_after_tax(
+            one * 90_000.0, one * 4_500.0, one * 20_000.0, one * 5_500.0, sacrifice
+        )
+        np.testing.assert_allclose(cash, [expected])

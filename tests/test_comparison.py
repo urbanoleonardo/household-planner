@@ -28,7 +28,7 @@ def _stressed() -> ResolvedScenario:
     """Return the example scenario with living costs high enough to exhaust savings."""
     household = SCENARIO.household
     spending = dataclasses.replace(
-        household.spending, living_monthly_gbp=2_400.0, living_floor_monthly_gbp=1_900.0
+        household.spending, living_monthly_gbp=2_700.0, living_floor_monthly_gbp=1_900.0
     )
     return dataclasses.replace(
         SCENARIO, household=dataclasses.replace(household, spending=spending)
@@ -125,7 +125,7 @@ def test_paired_differences_subtract_the_reference() -> None:
 
 def test_each_metric_is_compared_with_its_own() -> None:
     """Check that every wealth metric is paired with the same metric of the reference."""
-    scenario, reference = _run(SCENARIOS[1]), _run()
+    scenario, reference = _run(SCENARIOS[2]), _run()
 
     differences = compare_results(scenario, reference)
 

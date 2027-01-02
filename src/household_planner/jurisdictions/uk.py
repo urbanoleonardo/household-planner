@@ -55,6 +55,25 @@ class UKJurisdiction:
         net = ni_gross - tax - ni - (0.0 if salary_sacrifice else emp_contrib)
         return net, emp_contrib
 
+    def extra_pay_after_tax(
+        self,
+        gross: np.ndarray,
+        contribution: np.ndarray,
+        extra: np.ndarray,
+        extra_contribution: np.ndarray,
+        salary_sacrifice: bool = True,
+    ) -> np.ndarray:
+        """Return the take-home pay that extra pay adds on top of existing annual pay.
+
+        Income Tax and National Insurance are charged at the marginal rates above `gross`.
+        Without salary sacrifice, National Insurance is also due on `extra_contribution`.
+        """
+        before, _ = self.net_pay(gross, 0.0, contribution, salary_sacrifice)
+        after, _ = self.net_pay(
+            gross + extra, 0.0, contribution + extra_contribution, salary_sacrifice
+        )
+        return after - before
+
     def property_transaction_tax(self, price: float) -> float:
         """England & NI home-mover SDLT."""
         sdlt = 0.0

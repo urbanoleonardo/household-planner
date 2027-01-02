@@ -68,9 +68,6 @@ pension_return_std: 0.120
 macro_correlation: 0.30
 
 # Pay and bills
-# Flat tax rate on bonus and RSU income taken as cash and on pension contributions above the
-# annual allowance.
-spillover_tax_rate: 0.42
 # Value of RSUs when they vest as a ratio of their grant value.
 rsu_value_multiplier_mean: 0.95
 rsu_value_multiplier_std: 0.20
