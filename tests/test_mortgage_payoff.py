@@ -119,7 +119,7 @@ def test_rent_and_wealth_are_unchanged() -> None:
         per_path=True,
     )
 
-    np.testing.assert_array_equal(rent_month.outflows[Outflow.RENT], np.full(N_PATHS, RENT))
+    np.testing.assert_allclose(rent_month.outflows[Outflow.RENT], RENT * rent_month.cpi_cum)
     np.testing.assert_array_equal(rent_month.outflows[Outflow.MORTGAGE], np.zeros(N_PATHS))
     assert mortgage.per_path is not None
     np.testing.assert_allclose(

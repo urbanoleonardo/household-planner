@@ -111,7 +111,7 @@ interest.
 - Home equity reporting is unchanged. Equity is still value minus the mortgage still
   owed, as [Home equity](home-equity.md) describes.
 - The savings-draw rule is unchanged.
-- Rent stays at the entered amount.
+- Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes.
 - Market models are unchanged.
 - Buying and selling a home is later work. New home still reports a budget.
 

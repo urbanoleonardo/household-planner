@@ -113,12 +113,12 @@ def test_shortfall_does_not_change_equity_reporting_or_savings_draw() -> None:
 
 
 def test_rent_is_unchanged() -> None:
-    """Check that a rent start still has no mortgage and still pays the entered rent."""
+    """Check that a rent start still has no mortgage and still pays rent."""
     household = replace(SCENARIO.household, mortgage=None, rent=RentConfig(RENT))
     rent = replace(SCENARIO, household=household, events=())
     month = _traced(rent, 1)[0]
 
-    np.testing.assert_array_equal(month.outflows[Outflow.RENT], np.full(N_PATHS, RENT))
+    np.testing.assert_allclose(month.outflows[Outflow.RENT], RENT * month.cpi_cum)
     np.testing.assert_array_equal(month.outflows[Outflow.MORTGAGE], np.zeros(N_PATHS))
     np.testing.assert_array_equal(month.closing["mortgage"], np.zeros(N_PATHS))
 

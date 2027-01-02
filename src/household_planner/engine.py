@@ -246,7 +246,7 @@ def run_simulation(
 
         ledger.add_outflow(Outflow.SHOCK, spending.shock(inflation))
 
-        rent = spending.rent()
+        rent = spending.rent(inflation)
         owns = state.owns_home
         if rent is not None:
             ledger.add_outflow(Outflow.RENT, np.where(owns, 0.0, rent))
