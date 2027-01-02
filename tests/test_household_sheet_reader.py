@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 import yaml
 
-from household_planner import household_sheet
 from household_planner.config import (
     DEFAULT_CONFIG_FOLDER,
     ConfigError,
@@ -22,14 +21,13 @@ from household_planner.engine import run_simulation
 from household_planner.events import REGISTRY, housing
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import load_scenarios
-from household_planner.household_sheet import FIRST_SCENARIO, SnapshotError, merge_snapshot
+from household_planner.household_sheet import SnapshotError, merge_snapshot
 from household_planner.ledger import Outflow
 from household_planner.trace import MonthTrace
-from tests.example_fixture import EARLIER_EXAMPLE
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "tests" / "household_sheet"
-EXAMPLE = EARLIER_EXAMPLE
+EXAMPLE = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 RENT = 1_400.0
@@ -131,7 +129,7 @@ def _capture_budget(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
 
 def test_synthetic_mortgage_snapshot_writes_a_loadable_household(tmp_path: Path) -> None:
     """Check that the synthetic mortgage snapshot writes the snapshot's starting values."""
-    written = merge_snapshot(SNAPSHOT, tmp_path / "household.yaml", household=EXAMPLE)
+    written = merge_snapshot(SNAPSHOT, tmp_path / "household.yaml")
     loaded = _load(written)
     example = load_event_household(EXAMPLE, SCHEMA)
     household = loaded.household
@@ -198,78 +196,74 @@ def test_merge_without_a_household_file_starts_from_the_synthetic_example(tmp_pa
     )
     assert loaded.household.members[1].current_job is not None
     assert loaded.household.members[1].current_job.config.pay_rules == "flat_salary"
-    assert loaded.simulation_months == example.simulation_months
+    assert loaded.scenarios[0].name == example.scenarios[0].name
 
 
-def test_first_merge_takes_no_jobs_or_plans_from_the_example(tmp_path: Path) -> None:
-    """Check that a first-time merge leaves out the example's jobs, events, and scenarios."""
-    example = _load(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
-    assert example.household.members[0].current_job is not None
+def test_first_merge_gives_no_job_to_a_person_without_income(tmp_path: Path) -> None:
+    """Check that a first-time merge drops the example job of anyone with no Income row."""
+    assert _load(EXAMPLE).household.members[0].current_job is not None
+    assert _load(merge_snapshot(SNAPSHOT, tmp_path)).household.members[0].current_job is None
 
-    written = merge_snapshot(SNAPSHOT, tmp_path)
-    loaded = _load(written)
-
-    assert loaded.household.members[0].current_job is None
-    assert loaded.shared_events == ()
-    (scenario,) = loaded.scenarios
-    assert scenario.name == FIRST_SCENARIO
-    assert (scenario.events, scenario.remove_events, scenario.overrides) == ((), (), ())
-    assert _traced(written, 2)
-
-
-def test_first_merge_builds_each_job_from_the_snapshot_alone(tmp_path: Path) -> None:
-    """Check that job settings the snapshot omits stay empty in a first-time merge."""
     snapshot = _copy_snapshot(tmp_path / "snapshot")
+    _rewrite(snapshot / "income.csv", [])
+    _rewrite(snapshot / "people.csv", _rows(snapshot / "people.csv")[:1])
+    written = merge_snapshot(snapshot, tmp_path / "none.yaml")
+
+    assert [member.current_job for member in _load(written).household.members] == [None, None]
+    for scenario in load_scenarios(written):
+        run_simulation(scenario, MARKET, n_paths=N_PATHS, months=40, seed=7)
+
+
+def test_first_merge_needs_only_a_salary_for_each_job(tmp_path: Path) -> None:
+    """Check that Income rows in a first-time merge take omitted job settings from the example."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    (snapshot / "more.csv").unlink()
     (row,) = _rows(snapshot / "income.csv")
-    blank = {key: "" for key in row}
+    blank = {key: "" for key in row} | {"Yearly salary before tax (£)": "30000"}
     _rewrite(
         snapshot / "income.csv",
         [
-            blank
-            | {"Person": "Primary earner", "Id": "primary", "Yearly salary before tax (£)": "30000"}
+            blank | {"Person": "Primary earner", "Id": "primary"},
+            blank | {"Person": "Partner", "Id": "partner"},
         ],
     )
-    more = [item for item in _rows(snapshot / "more.csv") if not item["Person"]]
-    _rewrite(snapshot / "more.csv", more)
 
-    with pytest.raises(SnapshotError, match="missing Pay rules"):
-        merge_snapshot(snapshot, tmp_path / "household.yaml")
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
 
-    more.append({"Field": "Pay rules", "Person": "Primary earner", "Value": "full"})
-    _rewrite(snapshot / "more.csv", more)
-    primary, partner = _load(
-        merge_snapshot(snapshot, tmp_path / "household.yaml")
-    ).household.members
-
-    assert partner.current_job is None
-    assert primary.current_job is not None
-    job = primary.current_job.config
-    assert job.base_salary_gbp == 30000
-    assert job.salary_growth_mean is None
-    assert job.bonus_target_pct is None
-    assert job.employee_pension_pct is None
-    assert job.employer_pension_pct is None
-    assert job.paid_parental_leave_weeks is None
+    for member, default in zip(loaded.household.members, _load(EXAMPLE).household.members):
+        assert member.current_job is not None and default.current_job is not None
+        job, expected = member.current_job.config, default.current_job.config
+        assert job.base_salary_gbp == 30000
+        assert job.pay_rules == expected.pay_rules
+        assert job.salary_growth_mean == expected.salary_growth_mean
+        assert job.bonus_target_pct == expected.bonus_target_pct
+        assert job.employer_pension_pct == expected.employer_pension_pct
 
 
-def test_first_merge_ignores_changes_to_example_jobs_and_plans(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Check that two examples that differ only in jobs and plans give the same first merge."""
-    current = merge_snapshot(SNAPSHOT, tmp_path / "current.yaml")
-    monkeypatch.setattr(household_sheet, "EXAMPLE_HOUSEHOLD", EARLIER_EXAMPLE)
-    earlier = merge_snapshot(SNAPSHOT, tmp_path / "earlier.yaml")
+def test_first_merge_flat_salary_keeps_a_share_of_the_bonus(tmp_path: Path) -> None:
+    """Check that choosing a flat salary alone in a first-time merge still pays some bonus."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = [row for row in _rows(snapshot / "more.csv") if row["Field"] != "Bonus kept after tax"]
+    _rewrite(snapshot / "more.csv", rows)
 
-    assert current.read_text(encoding="utf-8") == earlier.read_text(encoding="utf-8")
+    job = (
+        _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+        .household.members[1]
+        .current_job
+    )
+
+    assert job is not None
+    assert job.config.pay_rules == "flat_salary"
+    assert job.config.bonus_net_share == 0.6
 
 
 def test_merge_into_a_named_file_keeps_its_jobs(tmp_path: Path) -> None:
     """Check that a named household file keeps the job of a person with no Income row."""
-    base = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+    loaded = _load(merge_snapshot(SNAPSHOT, tmp_path / "household.yaml", household=EXAMPLE))
 
-    loaded = _load(merge_snapshot(SNAPSHOT, tmp_path / "household.yaml", household=base))
-
-    assert loaded.household.members[0].current_job == _load(base).household.members[0].current_job
+    assert (
+        loaded.household.members[0].current_job == _load(EXAMPLE).household.members[0].current_job
+    )
 
 
 def test_budget_only_folder_is_refused(tmp_path: Path) -> None:
@@ -525,7 +519,7 @@ def test_rent_snapshot_writes_a_loadable_rent_setup(tmp_path: Path) -> None:
     """Check that a Rent snapshot writes rent and does not need the loan fields."""
     snapshot = _rent_snapshot(tmp_path / "snapshot")
 
-    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml", household=EXAMPLE))
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
     example = load_event_household(EXAMPLE, SCHEMA)
 
     assert loaded.household.rent is not None
@@ -577,24 +571,22 @@ def test_rent_overlay_on_the_example_removes_the_mortgage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Check that overlaying Rent drops the example loan, home, and remortgage."""
-    written = merge_snapshot(
-        _rent_snapshot(tmp_path / "snapshot"), tmp_path / "household.yaml", household=EXAMPLE
-    )
+    written = merge_snapshot(_rent_snapshot(tmp_path / "snapshot"), tmp_path / "household.yaml")
     loaded = _load(written)
     example = load_event_household(EXAMPLE, SCHEMA)
     rent_seen = _capture_budget(monkeypatch)
-    months = 109
-    run_simulation(load_scenarios(written)[0], MARKET, n_paths=N_PATHS, months=months, seed=7)
+    months = 37
+    run_simulation(load_scenarios(written)[1], MARKET, n_paths=N_PATHS, months=months, seed=7)
     rent_usable = rent_seen["usable"]
 
     mortgage_seen = _capture_budget(monkeypatch)
-    run_simulation(load_scenarios(EXAMPLE)[0], MARKET, n_paths=N_PATHS, months=months, seed=7)
+    run_simulation(load_scenarios(EXAMPLE)[1], MARKET, n_paths=N_PATHS, months=months, seed=7)
 
     assert loaded.household.mortgage is None
     assert loaded.household.rent is not None
     assert loaded.shared_events == example.shared_events
     assert loaded.scenarios == example.scenarios
-    assert any(event.type == "new_home" for event in loaded.shared_events)
+    assert any(event.type == "new_home" for event in loaded.scenarios[1].events)
     assert rent_usable < mortgage_seen["usable"]
     assert mortgage_seen["usable"] - rent_usable > 50_000.0
 
@@ -627,13 +619,12 @@ def test_mortgage_snapshot_replaces_rent_on_the_base_household(tmp_path: Path) -
 
 def test_example_household_file_is_unchanged_by_a_merge(tmp_path: Path) -> None:
     """Check that merging does not edit the synthetic example household."""
-    example = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
-    before = example.read_text(encoding="utf-8")
+    before = EXAMPLE.read_text(encoding="utf-8")
 
     merge_snapshot(SNAPSHOT, tmp_path / "household.yaml")
 
-    assert example.read_text(encoding="utf-8") == before
-    loaded = load_event_household(example, SCHEMA)
+    assert EXAMPLE.read_text(encoding="utf-8") == before
+    loaded = load_event_household(EXAMPLE, SCHEMA)
     raw = yaml.safe_load(before)
     assert (
         event_household_to_mapping(loaded)["mortgage"]["monthly_payment_gbp"]

@@ -38,8 +38,8 @@ release yet.
   edits and keeps one tab active.
 - Try an example household that compares staying in its home, moving to a larger home after
   three years, and changing jobs, all within a five-year run.
-- Start a household from a household sheet. A first merge takes jobs only from the sheet and
-  begins with one scenario and no life events.
+- Start a household from a household sheet. Without a `--household` file, a person with no
+  Income row gets no job from the example.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the
   README uses the UK historical fits in `fits/uk`.
 - Model life events with reusable building blocks: a New job that replaces one person's
