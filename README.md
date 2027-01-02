@@ -249,7 +249,9 @@ The [module map](docs/modules.md) names every module.
 - Only UK tax, National Insurance, pension, and stamp duty rules are implemented. Stamp duty
   omits the 12% band above £1.5m, and each simulation year is one tax year for
   bonuses, share awards, and the pension annual allowance, with no carry-forward.
-- Total wealth is accessible savings plus pensions plus home equity, minus any unpaid balance. Home equity is the
+- Total wealth is accessible savings plus pensions plus home equity, minus any unpaid balance.
+  Pensions are reported after one flat [tax rate](docs/modeling/pension-tax.md) for later
+  withdrawals, 15% unless the household file sets `pension_tax_rate`. Home equity is the
   home's value minus the mortgage still owed. It is not cash. A rent start adds zero home
   equity until a New home buys. Child savings stay separate.
 - By default, living costs vary from month to month around a level that follows CPI.

@@ -25,10 +25,10 @@ def sample_indices(n_paths: int, count: int = SAMPLE_COUNT) -> tuple[int, ...]:
     return tuple(round(index * last / (count - 1)) for index in range(count))
 
 
-def total_wealth(trace: MonthTrace) -> np.ndarray:
+def total_wealth(trace: MonthTrace, pension_tax_rate: float = 0.0) -> np.ndarray:
     """Return each future's total wealth at the month's end, in today's money.
 
-    Total wealth is accessible savings, pension, and home equity less the unpaid balance. Child
+    Total wealth is accessible savings, pension after `pension_tax_rate`, and home equity less the unpaid balance. Child
     savings stay out,
     matching the monthly total-wealth metric.
     """
@@ -43,19 +43,20 @@ def total_wealth(trace: MonthTrace) -> np.ndarray:
         if name.startswith("pension."):
             pension += values
     equity = closing[HOME_VALUE] - closing[MORTGAGE]
-    return (liquid + pension + equity - closing[UNPAID]) / trace.cpi_cum
+    return (liquid + pension * (1.0 - pension_tax_rate) + equity - closing[UNPAID]) / trace.cpi_cum
 
 
 class PathCollector:
     """Records total wealth for a fixed sample of futures, one month at a time."""
 
-    def __init__(self, n_paths: int) -> None:
+    def __init__(self, n_paths: int, pension_tax_rate: float = 0.0) -> None:
+        self.pension_tax_rate = pension_tax_rate
         self.indices = sample_indices(n_paths)
         self._months: list[tuple[float, ...]] = []
 
     def __call__(self, trace: MonthTrace) -> None:
         """Store the sampled futures' total wealth for this month."""
-        wealth = total_wealth(trace)
+        wealth = total_wealth(trace, self.pension_tax_rate)
         self._months.append(tuple(float(wealth[index]) for index in self.indices))
 
     def paths(self) -> tuple[tuple[float, ...], ...]:

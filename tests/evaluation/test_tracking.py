@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -66,13 +67,15 @@ def _household(folder: Path) -> Path:
 
 
 def test_nominal_balances_match_the_engine_before_deflation() -> None:
-    """Deflated balances from the trace equal the engine's monthly medians."""
+    """Deflated balances keep full pensions and equal the engine's medians without pension tax."""
     scenario = example_scenarios()[0]
     priors = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     traces: list[MonthTrace] = []
-    result = run_simulation(
-        scenario, priors, n_paths=20, fits=load_fits(), monthly=True, trace=traces.append
-    )
+    fits = load_fits()
+    assert scenario.household.pension_tax_rate > 0
+    run_simulation(scenario, priors, n_paths=20, fits=fits, trace=traces.append)
+    untaxed = replace(scenario, household=replace(scenario.household, pension_tax_rate=0.0))
+    result = run_simulation(untaxed, priors, n_paths=20, fits=fits, monthly=True)
     assert result.monthly is not None
     for trace in traces[::10]:
         for name, values in nominal_balances(trace).items():

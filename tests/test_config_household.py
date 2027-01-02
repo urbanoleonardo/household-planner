@@ -97,6 +97,7 @@ def test_example_household_loads() -> None:
                 pot.pop(name, None)
     if "enabled" not in raw["estate_charge"]:
         assert sections["estate_charge"].pop("enabled") is False
+    assert sections.pop("pension_tax_rate") == 0.15
     assert sections == {name: raw[name] for name in sections}
     assert [member.id for member in household.members] == ["primary", "partner"]
 
@@ -133,6 +134,9 @@ def test_household_config_has_no_defaults(cls: type) -> None:
     for field in dataclasses.fields(cls):
         if cls is EstateChargeSettings and field.name == "enabled":
             assert field.default is False
+            continue
+        if cls is StartingHousehold and field.name == "pension_tax_rate":
+            assert field.default == 0.15
             continue
         if is_optional(field):
             assert field.default is None, field.name

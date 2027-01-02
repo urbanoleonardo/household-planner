@@ -14,6 +14,7 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Sign-on bonus](sign-on-bonus.md) | A New job can pay a one-off bonus in its start month, taxed like its annual bonus. | Accepted |
 | [Tax on bonuses and share awards](bonus-tax.md) | Bonuses and share awards are taxed at marginal rates, an income cap moves only the excess into the pension, and the pension allowance applies per simulation year. | Accepted |
 | [Childcare support based on income](childcare-support.md) | Childcare support is paid while every adult holds a job and has adjusted net income at or below the country's limit. | Accepted |
+| [Tax on pensions in later life](pension-tax.md) | Pension balances are reported after an effective tax rate, 15% by default, and total wealth uses that figure. | Accepted |
 | [Amounts for future events](future-amounts.md) | Amounts for a later event entered in today's money are scaled by the CPI accumulated before the event's start month. | Accepted |
 | [Spending change](spending-change.md) | A Spending change adds, changes, or stops a named spending item from its start month, and the latest change for an item applies. | Accepted |
 | [Rent housing](rent-housing.md) | A rent start treats rent as monthly housing spending, with no mortgage, no home-value growth, no remortgage, and no home equity. | Accepted |

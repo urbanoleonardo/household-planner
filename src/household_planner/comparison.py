@@ -99,7 +99,8 @@ def member_results(
 ) -> tuple[MemberResult, ...]:
     """Return each adult's ending pension, savings share, and wealth.
 
-    Each adult keeps that adult's pension. Accessible savings and home equity are split
+    Each adult keeps that adult's pension. Starting and ending pensions are after the
+    effective tax rate. Accessible savings and home equity are split
     equally among the adults. Children get no share. A one-adult household gives that person
     all of the savings and all of the equity. Negative equity and the unpaid balance are shared the same way. Wealth
     added is ending wealth minus starting wealth. Starting wealth uses each person's starting
@@ -116,15 +117,16 @@ def member_results(
     start_share = (start_savings + start_equity) / len(adults)
     results = []
     for member in adults:
-        pension = state.pensions[member] / cpi_cum
+        pension = state.after_pension_tax(state.pensions[member]) / cpi_cum
+        start_pension = state.after_pension_tax(start_pensions[member])
         end_pension = _median_pounds(pension)
         end_wealth = _median_pounds(pension + share + equity_share - unpaid_share)
-        start_wealth = start_pensions[member] + start_share
+        start_wealth = start_pension + start_share
         results.append(
             MemberResult(
                 member=member,
                 end_pension=end_pension,
-                pension_added=end_pension - round(start_pensions[member]),
+                pension_added=end_pension - round(start_pension),
                 savings_share=_median_pounds(share),
                 equity_share=_median_pounds(equity_share),
                 end_wealth=end_wealth,
@@ -140,7 +142,7 @@ def per_path_results(
 ) -> PerPathResults:
     """Return each future's final wealth in today's money and whether its cash ran low."""
     liquid = state.liquid_wealth() / cpi_cum
-    pension = state.total_pension() / cpi_cum
+    pension = state.reported_pension() / cpi_cum
     equity = state.home_equity() / cpi_cum
     unpaid = state.unpaid / cpi_cum
     return PerPathResults(

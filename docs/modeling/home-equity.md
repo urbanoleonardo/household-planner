@@ -13,7 +13,7 @@ full house value.
 
 Total wealth is accessible savings, plus pensions, plus that equity. Accessible savings stay
 their own line. Equity stays separate from cash. A month is covered from cash and accessible
-savings. Equity is not spent to cover a month. **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
+savings. Equity is not spent to cover a month. **Superseded:** pensions are now reported after an effective tax rate. See [Tax on pensions in later life](pension-tax.md). **Superseded:** total wealth now also subtracts the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 - A household that owns a home counts equity from the first month. Equity is the simulated
   home value at the end of the month, minus the mortgage balance still owed at the end of
@@ -33,7 +33,7 @@ savings. Equity is not spent to cover a month. **Superseded:** total wealth now 
   share of home equity, in today's money. A rent start adds zero equity to each adult.
   Negative equity is shared the same way. **Superseded** in part: when a rent start buys a
   New home, each adult gets an equal share of that home's equity. See
-  [New home purchase](new-home.md). **Superseded:** each adult's wealth now also subtracts an equal share of the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
+  [New home purchase](new-home.md). **Superseded:** pensions are now reported after an effective tax rate. See [Tax on pensions in later life](pension-tax.md). **Superseded:** each adult's wealth now also subtracts an equal share of the unpaid balance. See [Unpaid shortfalls](unpaid-shortfalls.md).
 
 A later purchase or sale is not part of this rule. New home still reports a budget. It does
 not buy a home, sell a home, or change selling costs. Rent, market models, and the savings-draw

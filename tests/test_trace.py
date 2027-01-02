@@ -170,7 +170,8 @@ def test_last_month_matches_the_final_results() -> None:
     last = months[-1]
     pensions = sum(last.closing[pension_key(m.id)] for m in SCENARIO.household.members)
 
-    np.testing.assert_allclose(pensions / last.cpi_cum, result.per_path.pension)
+    kept = 1.0 - SCENARIO.household.pension_tax_rate
+    np.testing.assert_allclose(pensions * kept / last.cpi_cum, result.per_path.pension)
     np.testing.assert_allclose(
         last.closing[account_key("child:child_1")] / last.cpi_cum, result.per_path.child_savings
     )

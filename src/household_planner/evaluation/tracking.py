@@ -131,7 +131,10 @@ def _require_parent(path: Path) -> None:
 
 
 def nominal_balances(trace: MonthTrace) -> dict[str, np.ndarray]:
-    """Return each tracked balance at the end of a month, in that month's pounds."""
+    """Return each tracked balance at the end of a month, in that month's pounds.
+
+    Pensions keep their full balance, without the pension tax rate, to match statements.
+    """
     closing = trace.closing
     zero = np.zeros_like(trace.cpi_cum)
 

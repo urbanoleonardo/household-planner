@@ -223,7 +223,14 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "emergency_fund": _section("Emergency fund"),
             "savings_pots": _section("Savings pots", items=("Savings pot {n}",)),
         },
-        "Starting balances": {"starting_balances": _section("Starting balances")},
+        "Starting balances": {
+            "starting_balances": _section("Starting balances"),
+            "pension_tax_rate": _share(
+                "Tax on pensions in later life",
+                "% of pension",
+                hint="Taken off pension balances in the results. 0% shows full balances.",
+            ),
+        },
         "Estate charge": {"estate_charge": _section("Estate charge")},
     },
     config.MemberConfig: {
