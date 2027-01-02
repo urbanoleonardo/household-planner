@@ -162,6 +162,48 @@ def test_household_never_short_is_unchanged() -> None:
     assert unpaid_summary(state, np.ones(1)) == UnpaidSummary(0, 0, 0, 0.0, 0.0)
 
 
+@pytest.mark.parametrize(
+    ("pots", "isa", "spending"),
+    [
+        ((134.90,), 1_000.0, 467.31),
+        ((396.76, 809.59, 372.88), 0.0, 1_256.72),
+    ],
+    ids=["pot-then-isa", "several-pots"],
+)
+def test_covered_draw_leaves_no_rounding_balance(
+    pots: tuple[float, ...], isa: float, spending: float
+) -> None:
+    state = _state(isa=isa)
+    for index, balance in enumerate(pots):
+        state.declare_account(f"pot{index}", Growth.NONE, liquid=True, balance=balance)
+    child = state.declare_account("child", Growth.ISA, liquid=False)
+    months: list[MonthTrace] = []
+    tracer = Tracer(state, months.append)
+    tracer.open(0)
+    ledger = _ledger(0.0, spending)
+
+    _settle(state, ledger, tracer)
+    tracer.close(ledger, np.ones(1))
+
+    assert state.account("pot0").balance[0] == 0.0
+    assert state.unpaid[0] == 0.0
+    assert not state.ever_unpaid[0]
+    _assert_reconciles(months[0])
+    _settle(state, _with_transfer(3_000.0, 2_000.0))
+    assert child.balance[0] == 100.0
+
+
+def test_rounding_residue_does_not_skip_transfers() -> None:
+    state = _state(cash=100.0 - 1e-12)
+    child = state.declare_account("child", Growth.ISA, liquid=False)
+
+    _settle(state, _with_transfer(2_000.0, 2_000.0))
+
+    assert child.balance[0] == 100.0
+    assert state.unpaid[0] == 0.0
+    assert not state.ever_unpaid[0]
+
+
 def _buy(
     state: HouseholdState, monkeypatch: pytest.MonkeyPatch, tracer: Tracer | None = None
 ) -> float:

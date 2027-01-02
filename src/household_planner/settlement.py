@@ -24,6 +24,9 @@ from household_planner.macro import Macro
 if TYPE_CHECKING:
     from household_planner.trace import Tracer
 
+ROUNDING_GBP = 1e-6
+"""Shortfalls up to this many pounds are treated as floating-point rounding."""
+
 
 def _check_ledger(state: HouseholdState, ledger: Ledger) -> None:
     """Raise if the ISA is missing or the ledger names an unknown member or account."""
@@ -99,10 +102,15 @@ def _draw(account: Account, need: np.ndarray) -> np.ndarray:
     return taken
 
 
-def _draw_shortfall(state: HouseholdState, need: np.ndarray, trace: Tracer | None) -> np.ndarray:
+def _draw_shortfall(
+    state: HouseholdState, need: np.ndarray, trace: Tracer | None
+) -> tuple[np.ndarray, np.ndarray]:
     """Spend savings pots, then the ISA, toward a cash shortfall.
 
     The remortgage pot, pensions, and child savings are left in place.
+
+    Returns:
+        The amount drawn and the amount still uncovered on each path.
     """
     remaining = np.maximum(need, 0.0)
     sources = [
@@ -118,7 +126,7 @@ def _draw_shortfall(state: HouseholdState, need: np.ndarray, trace: Tracer | Non
         drawn = drawn + taken
         if trace is not None and np.any(taken):
             trace.draw(name, taken)
-    return drawn
+    return drawn, remaining
 
 
 def _allowed_savings(state: HouseholdState) -> np.ndarray:
@@ -144,7 +152,7 @@ def _skip_unaffordable_transfers(
     for name, account in state.accounts.items():
         if _is_savings_pot(name, account):
             cover = cover + np.maximum(account.balance, 0.0)
-    skip = (state.unpaid > 0.0) | (cover + np.minimum(surplus, 0.0) < 0.0)
+    skip = (state.unpaid > 0.0) | (cover + np.minimum(surplus, 0.0) < -ROUNDING_GBP)
     if not np.any(skip):
         return ledger, surplus
     paid: dict[str, list[Amount]] = {
@@ -215,10 +223,11 @@ def settle(
     shortfall = np.maximum(
         0.0, -np.broadcast_to(np.asarray(unfloored, dtype=float), state.cash.shape)
     ).copy()
-    drawn = _draw_shortfall(state, shortfall, trace)
-    unfloored = unfloored + drawn
-    state.cash = np.maximum(0.0, unfloored)
-    state.unpaid = state.unpaid - repaid + np.maximum(0.0, -unfloored)
+    drawn, uncovered = _draw_shortfall(state, shortfall, trace)
+    state.cash = np.maximum(0.0, unfloored + drawn)
+    # The uncovered amount is exactly zero when savings covered the shortfall.
+    carried = np.where(uncovered > ROUNDING_GBP, uncovered, np.zeros_like(uncovered))
+    state.unpaid = state.unpaid - repaid + carried
     state.ever_unpaid |= state.unpaid > 0.0
     # After a purchase, cash above the emergency-fund target is saved like leftover surplus.
     excess = np.where(state.bought_new_home, np.maximum(0.0, state.cash - emergency_cap), 0.0)
@@ -228,7 +237,7 @@ def settle(
     state.cash = state.cash - excess
     to_isa = to_isa + excess
     if trace is not None:
-        trace.cash(to_isa, unfloored, repaid)
+        trace.cash(to_isa, carried, repaid)
 
     r_isa = macro.isa_return()
     r_pen = macro.pension_return()

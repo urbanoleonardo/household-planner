@@ -266,10 +266,9 @@ class Tracer:
         """Record the fixed transfers actually paid this month."""
         self._paid_transfers = transfers
 
-    def cash(self, to_isa: Amount, unfloored: Amount, repaid: Amount = 0.0) -> None:
+    def cash(self, to_isa: Amount, carried: Amount, repaid: Amount = 0.0) -> None:
         """Record surplus moved into the ISA and changes in the unpaid balance."""
         self._transfer(CASH, account_key(ISA), to_isa)
-        carried = _floor(unfloored)
         if np.any(carried):
             self._transfer(UNPAID, CASH, carried)
         if np.any(repaid):
