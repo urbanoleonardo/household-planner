@@ -16,6 +16,7 @@ from household_planner.result import (
     PerPathResults,
     SavingsBreakdown,
     SimulationResult,
+    UnpaidSummary,
 )
 
 PERCENTILES = (10, 50, 90)
@@ -77,6 +78,18 @@ def savings_breakdown(state: HouseholdState, cpi_cum: np.ndarray) -> SavingsBrea
     )
 
 
+def unpaid_summary(state: HouseholdState, cpi_cum: np.ndarray) -> UnpaidSummary:
+    """Return the unpaid balance in today's money and the shares of futures that had one."""
+    p10, p50, p90 = (round(float(v)) for v in np.percentile(state.unpaid / cpi_cum, PERCENTILES))
+    return UnpaidSummary(
+        end_p10=p10,
+        end_p50=p50,
+        end_p90=p90,
+        ever_pct=round(float(np.mean(state.ever_unpaid) * 100.0), 2),
+        end_pct=round(float(np.mean(state.unpaid > 0.0) * 100.0), 2),
+    )
+
+
 def member_results(
     state: HouseholdState,
     cpi_cum: np.ndarray,
@@ -88,7 +101,7 @@ def member_results(
 
     Each adult keeps that adult's pension. Accessible savings and home equity are split
     equally among the adults. Children get no share. A one-adult household gives that person
-    all of the savings and all of the equity. Negative equity is shared the same way. Wealth
+    all of the savings and all of the equity. Negative equity and the unpaid balance are shared the same way. Wealth
     added is ending wealth minus starting wealth. Starting wealth uses each person's starting
     pension and an equal share of starting cash, ISA, and home equity.
     """
@@ -99,12 +112,13 @@ def member_results(
     equity = state.home_equity() / cpi_cum
     share = liquid / len(adults)
     equity_share = equity / len(adults)
+    unpaid_share = state.unpaid / cpi_cum / len(adults)
     start_share = (start_savings + start_equity) / len(adults)
     results = []
     for member in adults:
         pension = state.pensions[member] / cpi_cum
         end_pension = _median_pounds(pension)
-        end_wealth = _median_pounds(pension + share + equity_share)
+        end_wealth = _median_pounds(pension + share + equity_share - unpaid_share)
         start_wealth = start_pensions[member] + start_share
         results.append(
             MemberResult(
@@ -115,6 +129,7 @@ def member_results(
                 equity_share=_median_pounds(equity_share),
                 end_wealth=end_wealth,
                 wealth_added=end_wealth - round(start_wealth),
+                unpaid_share=_median_pounds(unpaid_share),
             )
         )
     return tuple(results)
@@ -127,15 +142,17 @@ def per_path_results(
     liquid = state.liquid_wealth() / cpi_cum
     pension = state.total_pension() / cpi_cum
     equity = state.home_equity() / cpi_cum
+    unpaid = state.unpaid / cpi_cum
     return PerPathResults(
         seed=seed,
         months=months,
-        total_wealth=_read_only(liquid + pension + equity),
+        total_wealth=_read_only(liquid + pension + equity - unpaid),
         accessible_savings=_read_only(liquid),
         pension=_read_only(pension),
         home_equity=_read_only(equity),
         child_savings=_read_only(child_savings(state) / cpi_cum),
         low_cash=_read_only(state.cash_stress),
+        unpaid=_read_only(unpaid),
     )
 
 

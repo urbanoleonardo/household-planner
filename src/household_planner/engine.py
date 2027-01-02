@@ -7,7 +7,12 @@ from typing import Any
 
 import numpy as np
 
-from household_planner.comparison import member_results, per_path_results, savings_breakdown
+from household_planner.comparison import (
+    member_results,
+    per_path_results,
+    savings_breakdown,
+    unpaid_summary,
+)
 from household_planner.config import (
     ConfigError,
     EmergencyFundConfig,
@@ -279,7 +284,7 @@ def run_simulation(
     liq_real = state.liquid_wealth() / cpi_cum
     pen_real = state.total_pension() / cpi_cum
     equity_real = state.home_equity() / cpi_cum
-    tot_real = liq_real + pen_real + equity_real
+    tot_real = liq_real + pen_real + equity_real - state.unpaid / cpi_cum
     return SimulationResult(
         name=scenario.name,
         end_liquid=round(float(np.percentile(liq_real, 50))),
@@ -309,4 +314,5 @@ def run_simulation(
             0.0 if mortgage is None else mortgage.purchase_price_gbp - mortgage.current_balance_gbp,
         ),
         savings=savings_breakdown(state, cpi_cum),
+        unpaid=unpaid_summary(state, cpi_cum),
     )

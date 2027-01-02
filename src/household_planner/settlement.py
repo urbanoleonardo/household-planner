@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -129,6 +130,31 @@ def _allowed_savings(state: HouseholdState) -> np.ndarray:
     return total
 
 
+def _skip_unaffordable_transfers(
+    state: HouseholdState, ledger: Ledger, income: Amount, surplus: Amount
+) -> tuple[Ledger, Amount]:
+    """Skip fixed transfers on paths that start in debt or would end the month short.
+
+    Returns:
+        The ledger with only the transfers paid, and the month's surplus after them.
+    """
+    if not ledger.transfer:
+        return ledger, surplus
+    cover = state.cash + np.maximum(state.account(ISA).balance, 0.0)
+    for name, account in state.accounts.items():
+        if _is_savings_pot(name, account):
+            cover = cover + np.maximum(account.balance, 0.0)
+    skip = (state.unpaid > 0.0) | (cover + np.minimum(surplus, 0.0) < 0.0)
+    if not np.any(skip):
+        return ledger, surplus
+    paid: dict[str, list[Amount]] = {
+        name: [np.where(skip, 0.0, amount) for amount in entries]
+        for name, entries in ledger.transfer.items()
+    }
+    ledger = replace(ledger, transfer=paid)
+    return ledger, income - _outflows(state, ledger)
+
+
 def settle(
     state: HouseholdState,
     ledger: Ledger,
@@ -141,10 +167,12 @@ def settle(
 ) -> None:
     """Apply one month's ledger to the household's balances.
 
-    Surplus first fills surplus savings, then the emergency fund, then the ISA. After a New
-    home purchase, cash above the emergency-fund target is saved to the ISA the same way.
-    When cash cannot cover the month, savings pots are spent first, then the ISA. Each
-    account and pension then grows and receives its contributions.
+    Fixed transfers are skipped on paths that start the month with an unpaid balance or that
+    would end it short. Surplus first repays the unpaid balance, then fills surplus savings,
+    the emergency fund, and the ISA. After a New home purchase, cash above the
+    emergency-fund target is saved to the ISA the same way. When cash cannot cover the month,
+    savings pots are spent first, then the ISA, and what remains joins the unpaid balance.
+    Each account and pension then grows and receives its contributions.
 
     Args:
         state: Household balances, updated in place.
@@ -160,7 +188,14 @@ def settle(
         ValueError: If the ledger names an unknown member or account.
     """
     _check_ledger(state, ledger)
-    surplus = _income(state, ledger) - _outflows(state, ledger)
+    income = _income(state, ledger)
+    ledger, surplus = _skip_unaffordable_transfers(
+        state, ledger, income, income - _outflows(state, ledger)
+    )
+    if trace is not None:
+        trace.pay_transfers(ledger.transfer)
+    repaid = np.minimum(np.maximum(surplus, 0.0), state.unpaid)
+    surplus = surplus - repaid
     funded = _fund_surplus_saving(state, ledger, surplus)
     saved = entries_total(list(funded.values()))
     if trace is not None:
@@ -183,6 +218,8 @@ def settle(
     drawn = _draw_shortfall(state, shortfall, trace)
     unfloored = unfloored + drawn
     state.cash = np.maximum(0.0, unfloored)
+    state.unpaid = state.unpaid - repaid + np.maximum(0.0, -unfloored)
+    state.ever_unpaid |= state.unpaid > 0.0
     # After a purchase, cash above the emergency-fund target is saved like leftover surplus.
     excess = np.where(state.bought_new_home, np.maximum(0.0, state.cash - emergency_cap), 0.0)
     isa = state.account(ISA)
@@ -191,7 +228,7 @@ def settle(
     state.cash = state.cash - excess
     to_isa = to_isa + excess
     if trace is not None:
-        trace.cash(to_isa, unfloored)
+        trace.cash(to_isa, unfloored, repaid)
 
     r_isa = macro.isa_return()
     r_pen = macro.pension_return()

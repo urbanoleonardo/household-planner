@@ -437,7 +437,9 @@ class NewHomeInstance:
         else:
             rate = state.mortgage.rate
         max_loan = loan_for_payment(payment, rate, goal.mortgage_term_months)
-        usable = accessible_savings(state) + self._net_sale() - self._reserve(inflation)
+        usable = (
+            accessible_savings(state) + self._net_sale() - self._reserve(inflation) - state.unpaid
+        )
         return solve_max_house(
             _median(max_loan), _median(usable), _median(fees), self._run.jurisdiction
         )
@@ -461,8 +463,9 @@ class NewHomeInstance:
         sale = self._net_sale()
         shortfall = np.maximum(0.0, -sale)
         proceeds = np.maximum(0.0, sale)
-        funds = accessible_savings(state)
-        can_sell = (~state.owns_home) | (shortfall <= funds + 1e-8)
+        funds = accessible_savings(state) - state.unpaid
+        # A sale with proceeds has no shortfall to cover, so those proceeds can repay `unpaid`.
+        can_sell = (~state.owns_home) | (shortfall <= 0.0) | (shortfall <= funds + 1e-8)
         after_sale = funds + proceeds - shortfall
         needed = deposit + fees + tax
         can_pay = after_sale + 1e-8 >= needed + reserve
@@ -481,12 +484,14 @@ class NewHomeInstance:
         shortfall: np.ndarray,
         needed: np.ndarray,
     ) -> None:
-        """Sell, repay, and buy on the paths that can complete the purchase."""
+        """Sell, repay the unpaid balance, and buy on the paths that can complete it."""
         state = self._state
         selling = bought & state.owns_home
         if not np.any(bought):
             return
         state.cash = state.cash + np.where(selling, proceeds, 0.0)
+        take_accessible(state, state.unpaid, bought)
+        state.unpaid = np.where(bought, 0.0, state.unpaid)
         take_accessible(state, shortfall, selling)
         take_accessible(state, needed, bought)
         mortgage = state.mortgage

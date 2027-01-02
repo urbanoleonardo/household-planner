@@ -241,20 +241,21 @@ fixed rate. RPI here is CPI plus a configured wedge.
 ### `src/household_planner/ledger.py`
 
 Household balances and the monthly ledger. `HouseholdState` holds cash, accounts, each member's
-pension, the mortgage, and the home value. `Ledger` records one month's flows, facts, and reports.
+pension, the mortgage, the home value, and the unpaid balance. `Ledger` records one month's flows, facts, and reports.
 
 - **Inputs:** starting balances, declared accounts, and monthly flows.
 - **Outputs:** current balances and the month's recorded flows.
 
 ### `src/household_planner/settlement.py`
 
-Settles one month's ledger into the household's balances. Surplus fills surplus savings, then
-the emergency fund, then the ISA. When cash cannot cover the month, savings pots are spent
-first, then the ISA. Each account and pension then grows. Each pension grows with its own
+Settles one month's ledger into the household's balances. Fixed transfers are skipped when a
+path owes an unpaid balance or would end the month short. Surplus repays the unpaid balance,
+then fills surplus savings, the emergency fund, and the ISA. When cash cannot cover the month,
+savings pots are spent first, then the ISA, and the rest joins the unpaid balance. Each account and pension then grows. Each pension grows with its own
 mix.
 
 - **Inputs:** the household state, the month's ledger, emergency fund settings, and returns.
-- **Outputs:** updated balances and the cash stress flag.
+- **Outputs:** updated balances, the unpaid balance, and the cash stress flag.
 
 ## Life events
 
@@ -274,7 +275,7 @@ different configs.
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
 | `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job |
 | `src/household_planner/events/child.py` | Parental leave, childcare, income caps, and child savings |
-| `src/household_planner/events/housing.py` | Current-home remortgaging, the New home purchase, and its budget checks |
+| `src/household_planner/events/housing.py` | Current-home remortgaging, the New home purchase, and its budget checks, with funds net of the unpaid balance |
 | `src/household_planner/events/spending_change.py` | Adding, changing, or stopping a named spending item |
 
 ## Country rules and mortgages
@@ -313,10 +314,10 @@ or a percentage.
 
 - **Inputs:** summary values and optional detailed outputs from the engine.
 - **Outputs:** a `SimulationResult` with percentiles of total wealth (accessible savings,
-  pensions, and home equity), liquid and pension balances, ending home equity, mortgage
+  pensions, and home equity, minus the unpaid balance), liquid and pension balances, ending home equity, mortgage
   outcomes, cash stress, house budgets, and the share of futures that could not buy. `members` holds each adult's pension,
   savings share, and wealth. `savings` splits accessible savings into cash, the ISA, and other
-  savings. When the run asks for them, `monthly` holds monthly metrics, including each member's
+  savings. `unpaid` summarizes the unpaid balance and the shares of futures that had one. When the run asks for them, `monthly` holds monthly metrics, including each member's
   pension and home equity, `per_path` holds each future's final results, and `market_paths`
   holds the market drivers. The trace output is delivered during the run by `trace.py` and is not stored in the
   result.
@@ -325,7 +326,8 @@ or a percentage.
 
 `MonthlyRecorder` summarizes wealth, monthly flows, the home, and low cash for each month. It
 also records each member's pension and home equity. Total wealth is accessible savings plus
-pensions plus home equity, in today's money. It keeps percentiles and shares and no per-path
+pensions plus home equity minus the unpaid balance, in today's money. The `unpaid` metric
+holds that balance. It keeps percentiles and shares and no per-path
 values.
 
 - **Inputs:** the household state, cumulative CPI, and the ledger of each month.
@@ -335,12 +337,13 @@ values.
 
 Builds each future's final results and compares two runs future by future with
 `compare_results`. It also summarizes each adult's pension and wealth, including an equal
-share of home equity, and splits accessible savings into cash, the ISA, and other savings.
+share of home equity and of the unpaid balance, splits accessible savings into cash, the ISA,
+and other savings, and summarizes the unpaid balance.
 
 - **Inputs:** the final household state, or two results run with `per_path=True`.
 - **Outputs:** `PerPathResults`, a `PairedDifference` for each wealth metric, including `ahead_pct`, the share
   of futures in which the scenario ends ahead; each adult's
-  reporting figures, or the savings breakdown.
+  reporting figures, the savings breakdown, or the `UnpaidSummary`.
 
 ### `src/household_planner/market_paths.py`
 
@@ -406,7 +409,7 @@ Hands each month's ledger for every future to a callback. The run does not keep 
 
 - **Inputs:** the household state and the month's flows.
 - **Outputs:** one `MonthTrace` per month with opening and closing balances and the flows
-  between them.
+  between them. The `unpaid` balance rises with carried shortfalls and falls with repayments.
 
 ## Economic models
 
