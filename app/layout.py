@@ -35,8 +35,6 @@ _KEPT: tuple[Any, ...] = (
 )
 """What inputs and results remember per page, handed to the next page of the same state."""
 
-_RUN_FIELDS = ("excluded", "ran_paths", "ran_names", "total", "_cancel", "_leftover")
-
 _WARN_BEFORE_LEAVING = """
 <script>
 window.addEventListener("beforeunload", (event) => {
@@ -52,12 +50,6 @@ window.addEventListener("beforeunload", (event) => {
 """
 
 
-def _copy_run(source: RunControls, target: RunControls) -> None:
-    """Copy the run settings and the state of the run between pages."""
-    for name in _RUN_FIELDS:
-        setattr(target, name, getattr(source, name))
-
-
 class _SaveDialog(SaveDialog):
     """A Save & export dialog that updates the leave warning after a deletion."""
 
@@ -70,7 +62,7 @@ class Shell:
     """The page for one app session.
 
     A new page for the same state takes over from the page before it, including a run in
-    progress.
+    progress. The older page then only offers to take the workspace back.
 
     In the top bar, `SaveDialog` fills `save_export` and `RunControls` fills `run_controls`.
     The two planner columns draw the sections in `inputs.SECTIONS` and `results.SECTIONS`.
@@ -83,10 +75,11 @@ class Shell:
         ui.add_css(CSS + CHARTS_CSS + MODELS_CSS)
         ui.add_head_html(_WARN_BEFORE_LEAVING)
         self._run_buttons: list[ui.element] = []
-        self._run_owner: Shell | None = None
-        self.runner = RunControls(self)
         previous: Shell | None = state.page
-        if previous is not None:
+        if previous is None:
+            self.runner = RunControls(self)
+        else:
+            self.runner = previous.runner
             self._take_over(previous)
         self.root = box("hp")
         with self.root:
@@ -128,30 +121,37 @@ class Shell:
                 }
                 self._run_buttons.append(self.run_button(label="Run"))
         state.page = self
+        if previous is not None:
+            previous._retire()
         self.show("inputs" if previous is None else previous.root.props["data-pane"])
         self.refresh()
 
     def _take_over(self, previous: Shell) -> None:
-        """Take the run settings and remembered edits from the page before this one."""
-        _copy_run(previous.runner, self.runner)
-        self.runner.validation._entries = previous.runner.validation._entries
+        """Take the run controls and remembered edits from the page before this one."""
+        self.runner.move_to(self)
         for kept in _KEPT:
             if previous in kept:
                 kept[self] = kept[previous]
         period._entries(self).invalid = period._entries(previous).invalid
-        if self.state.running:
-            self._run_owner = previous._run_owner or previous
 
-    def _forward(self) -> Shell | None:
-        """Return the newer page that took over, passing on the progress of this page's run."""
-        latest: Shell | None = self.state.page
-        if latest is None or latest is self:
-            return None
-        if latest._run_owner is self:
-            _copy_run(self.runner, latest.runner)
-            if not self.state.running:
-                latest._run_owner = None
-        return latest
+    def _retire(self) -> None:
+        """Replace this page's content once a newer page has taken over."""
+        if self.root.is_deleted:
+            return
+        self.root.props["data-unsaved"] = "false"
+        self.root.clear()
+        with self.root, box("hp-card hp-empty").style("margin: 24px 16px"):
+            text("Household Planner is open in another tab", tag="h2")
+            text("Your edits and results are kept. Use it in one tab at a time.", "hp-muted")
+            button(
+                "Use here",
+                lambda: self.root.client.run_javascript("location.reload()"),
+                "hp-primary",
+            )
+
+    def _newer(self) -> Shell | None:
+        """Return the newer page that took over from this one, if any."""
+        return None if self.state.page is self else self.state.page
 
     def mark_unsaved(self) -> None:
         """Record on the page whether leaving it should warn about unsaved edits."""
@@ -196,10 +196,9 @@ class Shell:
 
     def refresh_banner(self) -> None:
         """Redraw the status banner and update the Run buttons."""
-        if (latest := self._forward()) is not None:
-            latest.refresh_banner()
-            if self.root.is_deleted:
-                return
+        if (newer := self._newer()) is not None:
+            newer.refresh_banner()
+            return
         self.mark_unsaved()
         for element in self._run_buttons:
             self.runner.enable(element)
@@ -210,10 +209,9 @@ class Shell:
 
     def refresh_inputs(self) -> None:
         """Redraw the inputs column."""
-        if (latest := self._forward()) is not None:
-            latest.refresh_inputs()
-            if self.root.is_deleted:
-                return
+        if (newer := self._newer()) is not None:
+            newer.refresh_inputs()
+            return
         self.mark_unsaved()
         self.inputs.clear()
         with self.inputs:
@@ -223,10 +221,9 @@ class Shell:
 
     def refresh_results(self) -> None:
         """Redraw the results column."""
-        if (latest := self._forward()) is not None:
-            latest.refresh_results()
-            if self.root.is_deleted:
-                return
+        if (newer := self._newer()) is not None:
+            newer.refresh_results()
+            return
         self.results.clear()
         with self.results:
             results.render(self)

@@ -140,6 +140,16 @@ class RunControls:
         self.validation = Validation(shell)
         ui.add_css(CSS)
 
+    def move_to(self, shell: Shell) -> None:
+        """Show these run controls on a newer page, keeping a run in progress."""
+        entries = self.validation._entries
+        self.shell = shell
+        self._sizes = []
+        self._none_note = self._empty_note = self._empty_button = None
+        self.validation = Validation(shell)
+        self.validation._entries = entries
+        ui.add_css(CSS)
+
     @property
     def included(self) -> tuple[str, ...]:
         """Names of the scenarios in the next run, in config order."""
@@ -473,29 +483,29 @@ class RunControls:
 
     async def start(self, simulate: Simulate) -> None:
         """Simulate the included scenarios in the background and show the results."""
-        state, shell = self.state, self.shell
+        state = self.state
         names = self.included
         if state.running or state.config is None or not names:
             return
         self.validation.refresh(names)
         if self.validation.problems:
             self.validation.showing = True
-            shell.refresh_banner()
+            self.shell.refresh_banner()
             return
         state.reload_fits()
         if state.fits.error or not state.fits.used:
             if not state.fits.error:
                 state.fits = replace(state.fits, error="A run needs a complete saved-fit set.")
             state.error = None
-            shell.refresh_banner()
-            shell.refresh_results()
+            self.shell.refresh_banner()
+            self.shell.refresh_results()
             return
         fits = state.fits.used
         state.running, state.error = True, None
         config, n_paths, seed = state.config, state.n_paths, state.seed
         cancel = self._cancel = asyncio.Event()
         self.total = len(names)
-        shell.show("results")
+        self.shell.show("results")
         try:
             finished: list[ScenarioResult] = []
             household = replace(config.household, start_month=str(state.period.start))
@@ -503,9 +513,9 @@ class RunControls:
             runs = simulate(pinned, names, n_paths=n_paths, seed=seed, fits=fits)
             for index, name in enumerate(names):
                 state.current, state.completed = name, index
-                shell.refresh_banner()
+                self.shell.refresh_banner()
                 if index == 0:
-                    shell.refresh_results()
+                    self.shell.refresh_results()
                 if self._leftover is not None:
                     if not await self._until_cancelled(self._leftover, cancel):
                         return
@@ -518,9 +528,9 @@ class RunControls:
                 finished.append(task.result())
             state.results, state.ran_with = tuple(finished), config
             state.stress = ()
-            carry_reference(shell)
+            carry_reference(self.shell)
             self.ran_paths, self.ran_names = n_paths, names
-            shell.refresh_results()
+            self.shell.refresh_results()
             if not await self._run_stress(pinned, names, n_paths, seed, fits, cancel):
                 return
         except Exception as error:  # noqa: BLE001 - the banner reports any failed run
@@ -529,12 +539,12 @@ class RunControls:
         finally:
             self._cancel = None
             state.running = False
-            shell.refresh_banner()
-            shell.refresh_results()
+            self.shell.refresh_banner()
+            self.shell.refresh_results()
 
     async def retry_stress(self) -> None:
         """Run the named stress cases again and keep the Monte Carlo results."""
-        state, shell = self.state, self.shell
+        state = self.state
         if state.running or state.config is None or not state.results:
             return
         names = tuple(item.name for item in state.results)
@@ -551,8 +561,8 @@ class RunControls:
         finally:
             self._cancel = None
             state.running = False
-            shell.refresh_banner()
-            shell.refresh_results()
+            self.shell.refresh_banner()
+            self.shell.refresh_results()
 
     async def _run_stress(
         self,
@@ -564,7 +574,7 @@ class RunControls:
         cancel: asyncio.Event,
     ) -> bool:
         """Run each named case after the range is quoted. Return whether the run goes on."""
-        state, shell = self.state, self.shell
+        state = self.state
         sources = stress_sources_folder(state.config_folder)
         steps = tuple((case, name) for name in names for case in CASES)
         self.total = len(names) + len(steps)
@@ -572,7 +582,7 @@ class RunControls:
         for index, (case, name) in enumerate(steps):
             state.current = f"{stress_label(case)} · {name}"
             state.completed = len(names) + index
-            shell.refresh_banner()
+            self.shell.refresh_banner()
             if self._leftover is not None:
                 if not await self._until_cancelled(self._leftover, cancel):
                     state.stress = tuple(outcomes)
@@ -597,6 +607,6 @@ class RunControls:
                 return False
             outcomes.append(task.result())
             state.stress = tuple(outcomes)
-            shell.refresh_results()
+            self.shell.refresh_results()
         state.completed = self.total
         return True

@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip("nicegui")
 
+from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
@@ -335,3 +336,44 @@ def test_main_shares_one_state_across_pages(
     pages[0]()
 
     assert shown[0] is shown[1]
+
+
+@pytest.mark.usefixtures("no_stress")
+@pytest.mark.parametrize("starter", [0, 1])
+def test_second_live_page_replaces_the_first(
+    config: ConfigSet, monkeypatch: pytest.MonkeyPatch, starter: int
+) -> None:
+    """Check that an older open page steps aside and a run shows on the newer one."""
+    state = _state(config)
+    gate = threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> Iterator[ScenarioResult]:
+        assert gate.wait(10)
+        yield from run_scenarios(*args, **kwargs)
+
+    monkeypatch.setattr(layout, "run_scenarios", slow)
+
+    async def check(user: User, shells: list[Shell]) -> None:
+        user.find(marker="duplicate-scenario").click()
+        await user.open("/")
+        older, newer = shells
+        assert not older.root.is_deleted and not _unsaved(older)
+        labels = [e.text for e in older.root.descendants() if isinstance(e, ui.label)]
+        assert "Household Planner is open in another tab" in labels and "Use here" in labels
+        assert older.inputs.is_deleted
+
+        task = asyncio.ensure_future(shells[starter].start_run())
+        await _until(lambda: state.running)
+        total = len(state.scenario_names)
+        await user.should_see(f"(1 of {total})")
+        with user:
+            older.refresh()
+        await user.should_see(f"(1 of {total})")
+        gate.set()
+        await task
+        assert state.error is None and len(state.results) == total
+        await user.should_see("Side by side")
+        await user.should_not_see("Overall progress")
+        assert newer.runner.ran_paths == 10
+
+    _revisit(state, check)
