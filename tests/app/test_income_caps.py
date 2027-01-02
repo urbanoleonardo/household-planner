@@ -13,11 +13,19 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
+from app.inputs import events
 from app.inputs.editor import replace_event
 from app.inputs.validation import check
 from app.layout import Shell
 from app.state import AppState
-from household_planner.config import ConfigSet
+from household_planner.config import (
+    DEFAULT_CONFIG_FOLDER,
+    ConfigSet,
+    EventSchema,
+    load_event_household,
+)
+from household_planner.events import REGISTRY
+from household_planner.events.base import EventConfig, Timing
 
 CONFIG: ConfigSet = load_inputs()
 FIRST = CONFIG.household.scenarios[0].name
@@ -106,6 +114,7 @@ def test_add_and_remove_income_caps() -> None:
         caps = _event(state, "child_1").config.income_caps
         assert len(caps) == 2
         assert caps[1].member == "partner"
+        assert caps[1].cap_gbp == caps[0].cap_gbp
         assert caps[1].start == 12
         assert caps[1].end == 72
         await user.should_see("Income cap 2")
@@ -138,6 +147,27 @@ def test_new_child_has_no_income_cap() -> None:
         )
 
     _visit(visit)
+
+
+def test_first_income_cap_defaults_to_the_support_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that a first cap starts at the country's limit when the example has no cap."""
+    schema = EventSchema(EventConfig, Timing, REGISTRY.config_types())
+    example = load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", schema)
+    monkeypatch.setattr(events, "_example", lambda: example)
+
+    async def visit(user: User, state: AppState) -> None:
+        _open_child(user)
+        await user.should_see("No income cap.")
+        user.find(marker="add-cap").click()
+        (cap,) = _event(state, "child_1").config.income_caps
+        assert cap.cap_gbp == 100_000.0
+
+    _visit(visit, replace(CONFIG, household=example))
+
+
+def test_default_cap_without_known_country_rules() -> None:
+    """Check that an unknown country still gets a positive default cap."""
+    assert events.default_cap("elsewhere") == events.DEFAULT_CAP > 0
 
 
 def test_overlapping_caps_are_flagged() -> None:
