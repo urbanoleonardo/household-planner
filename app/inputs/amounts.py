@@ -13,8 +13,15 @@ from app.inputs.form import month_label
 from app.inputs.growth import DRIVER_PAGES
 from app.style import text
 from household_planner.calendar import Calendar
+from household_planner.events.housing import NewHomeConfig
 from household_planner.fits import SavedFit
 from household_planner.growth import typical_carry_forward_factor
+from household_planner.house_prices import (
+    DEFAULT_AREA,
+    DEFAULT_PROPERTY_TYPE,
+    driver_id,
+    typical_house_price_index,
+)
 
 if TYPE_CHECKING:
     from app.inputs.household import EditableForm
@@ -61,6 +68,17 @@ def run_cpi_fit(shell: Shell) -> SavedFit | None:
     if "cpi" not in used:
         return None
     return used["cpi"]
+
+
+def _house_price_index(shell: Shell, cpi: SavedFit, month: int) -> float | None:
+    """Return the typical house price index the current home's series gives in `month`."""
+    state = shell.state
+    assert state.config is not None
+    home = state.config.household.household.mortgage
+    area = getattr(home, "area", None) or DEFAULT_AREA
+    kind = getattr(home, "property_type", None) or DEFAULT_PROPERTY_TYPE
+    houses = engine_fits(state.fits.used).get(driver_id(area, kind))
+    return None if houses is None else typical_house_price_index(cpi, houses, month)
 
 
 def _shown_amount(value: Any) -> float | None:
@@ -149,10 +167,15 @@ def decorate(
         amount = _shown_amount(value_at(form.value, path))
         if start is None or start <= 0 or amount is None:
             continue
-        figure = amount * factor
+        figure, driver = amount * factor, "inflation"
+        if path == ("config", "price_gbp") and isinstance(form.value.config, NewHomeConfig):
+            index = None if fit is None else _house_price_index(shell, fit, start)
+            if index is None:
+                continue
+            figure, driver = amount * index, "house price growth"
         _add_note(
             control,
-            f"About {_money(figure, definition.unit)} in {month} with typical inflation.",
+            f"About {_money(figure, definition.unit)} in {month} with typical {driver}.",
             f"figure:{'.'.join(map(str, path))}",
         )
     basis = form._controls.get(("config", "amount_basis"))

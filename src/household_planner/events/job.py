@@ -44,6 +44,8 @@ INCOME_CAP_ACTIVE = "income_cap_active"
 """Fact holding the set of members whose income cap is active this month."""
 ADJUSTED_NET_INCOME = "adjusted_net_income"
 """Fact mapping each member with a job this month to their adjusted net income."""
+BASE_SALARIES = "base_salaries"
+"""Fact holding the sum of the annual base salaries of the jobs active this month."""
 _TAX_YEARS = "job.tax_years"
 PARENTAL_LEAVE = "parental_leave"
 """Fact mapping each member on leave this month to a `LeaveFact`."""
@@ -183,6 +185,11 @@ def adjusted_net_income(ledger: Ledger, member: str) -> Amount:
     return ledger.facts.get(ADJUSTED_NET_INCOME, {}).get(member, 0.0)
 
 
+def base_salaries(ledger: Ledger) -> Amount:
+    """Return the household's annual base salaries this month, or 0.0 without a job."""
+    return ledger.facts.get(BASE_SALARIES, 0.0)
+
+
 def _publish_income(ledger: Ledger, member: str, income: np.ndarray) -> None:
     """Publish a member's adjusted net income for later events."""
     ledger.facts.setdefault(ADJUSTED_NET_INCOME, {})[member] = income
@@ -261,7 +268,7 @@ class JobInstance:
         return next((cap.cap_gbp for cap in self._caps if cap.is_active(month)), None)
 
     def step(self, phase: Phase, month: MonthContext) -> None:
-        """Grow pay, publish the income cap, or record this month's income."""
+        """Grow pay and publish it, publish the income cap, or record this month's income."""
         state: MonthState = month.state
         config = self._config
         elapsed = month.month - self._start
@@ -274,6 +281,9 @@ class JobInstance:
                 self._gross *= 1.0 + self._draws.normal(
                     "job.salary_growth", config.salary_growth_mean, config.salary_growth_std
                 )
+            if month.month >= self._paused_until:
+                facts = state.ledger.facts
+                facts[BASE_SALARIES] = facts.get(BASE_SALARIES, 0.0) + self._gross
         elif month.month < self._paused_until:
             if phase is Phase.INCOME and self._award is not None:
                 self._award.advance(elapsed)

@@ -82,7 +82,7 @@ def _expected_cpi(fit: SavedFit, months: int) -> np.ndarray:
 
 
 def typical_carry_forward_factor(
-    market: MarketPriors, start: int, fit: SavedFit | None = None
+    market: MarketPriors | None, start: int, fit: SavedFit | None = None
 ) -> float:
     """Return the typical CPI factor that carries today's money to `start`.
 

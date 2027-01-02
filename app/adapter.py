@@ -179,8 +179,7 @@ def _run(
             trace=paths,
         )
         period = SimulationPeriod(scenario.calendar.start, length)
-        cpi = engine_fits(fits).get("cpi")
-        outputs = describe_outputs(result, scenario, market, length, cpi)
+        outputs = describe_outputs(result, scenario, market, length)
         skipped = skipped_events(scenario, length)
         yield ScenarioResult(result, outputs, period, fits, paths.paths(), skipped)
 

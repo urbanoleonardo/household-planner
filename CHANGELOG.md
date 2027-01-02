@@ -59,6 +59,9 @@ release yet.
   below the country's limit, £100,000 in the UK, with or without an income cap.
 - Report pensions after an effective tax rate for later withdrawals, 15% by default. The
   optional `pension_tax_rate` household key changes it, and 0 shows full balances.
+- Carry a New home price in today's money forward with house prices, and cap the new loan at
+  4.5 times household salary and 95% of the price. The optional `max_loan_to_income` and
+  `max_ltv` keys change those limits.
 - Value share awards with the stock market and the exchange rate,
   and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.

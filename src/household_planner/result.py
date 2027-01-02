@@ -217,7 +217,8 @@ class SimulationResult:
     `members` holds each adult's pension, savings share, and wealth. `savings` splits
     accessible savings into cash, the ISA, and other savings. These reporting figures leave
     the household totals unchanged. `unpaid` summarizes the unpaid balance, which the total
-    wealth outputs subtract.
+    wealth outputs subtract. `home_prices` holds the median new home price at each simulated
+    budget check, in the money of that month.
     """
 
     name: str
@@ -241,6 +242,7 @@ class SimulationResult:
     members: tuple[MemberResult, ...] = ()
     savings: SavingsBreakdown | None = None
     unpaid: UnpaidSummary | None = None
+    home_prices: tuple[int, ...] = ()
 
 
 OUTPUT_BASIS: Mapping[str, OutputBasis] = MappingProxyType(

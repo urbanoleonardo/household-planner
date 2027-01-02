@@ -31,6 +31,7 @@ from household_planner.events.base import (
     RunContext,
     ScenarioView,
 )
+from household_planner.events.job import base_salaries
 from household_planner.growth import carry_forward, carry_forward_factor
 from household_planner.house_prices import HOUSE_PRICES
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Outflow
@@ -47,6 +48,8 @@ if TYPE_CHECKING:
 
 HOUSE_REPORTS = ("home_budget_1", "home_budget_2", "home_budget_3")
 """Result fields for the house budgets, in report order."""
+PRICE_REPORTS = ("home_price_1", "home_price_2", "home_price_3")
+"""Reports of the median new home price at each budget check, in the same order."""
 COULD_NOT_BUY = "could_not_buy_pct"
 """Result field for the share of futures that could not buy the new home."""
 LTV_POT = "ltv_pot"
@@ -56,6 +59,8 @@ AMOUNT_BASES = ("today", "start_month")
 FITTED_BANDS = (0.60, 0.75, 0.85, 0.90, 0.95, 1.0)
 FIXED_BANDS = (0.60, 0.75, 0.85, 0.90, 1.0)
 DEFAULT_SELLING_COST_RATE = 0.10
+DEFAULT_MAX_LOAN_TO_INCOME = 4.5
+DEFAULT_MAX_LTV = 0.95
 
 
 def _median(values: np.ndarray) -> float:
@@ -134,15 +139,21 @@ def purchase_loan(
     payment_limit: np.ndarray,
     term: int,
     run: RunState,
+    limit: np.ndarray | float = np.inf,
+    max_ltv: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return the largest matching loan and its rate on each path."""
+    """Return the largest matching loan and its rate on each path.
+
+    The loan is at most `limit` and at most `max_ltv` times the price.
+    """
     loan = np.zeros_like(price)
     rate = np.zeros_like(price)
     previous = 0.0
     for cap in _band_caps(run):
         band_rate = purchase_mortgage_rate(run, np.full(price.shape, cap))
         affordable = loan_for_payment(payment_limit, band_rate, term)
-        candidate = np.minimum(price, np.minimum(affordable, cap * price))
+        candidate = np.minimum(price, np.minimum(affordable, min(cap, max_ltv) * price))
+        candidate = np.minimum(candidate, limit)
         take = (candidate > loan) & (candidate > previous * price)
         loan = np.where(take, candidate, loan)
         rate = np.where(take, band_rate, rate)
@@ -197,7 +208,8 @@ class NewHomeConfig:
 
     The home is bought at the event's start. The budget is checked at that start and at each
     earlier check. Those earlier months may fall before the event starts. Checks map in date
-    order onto `HOUSE_REPORTS`.
+    order onto `HOUSE_REPORTS`. `max_loan_to_income` caps the loan as a multiple of household
+    gross income, and `None` turns that cap off. `max_ltv` caps it as a share of the price.
     """
 
     price_gbp: float
@@ -208,6 +220,8 @@ class NewHomeConfig:
     earlier_checks: tuple[Month, ...]
     selling_cost_rate: float = DEFAULT_SELLING_COST_RATE
     amount_basis: str = "today"
+    max_loan_to_income: float | None = DEFAULT_MAX_LOAN_TO_INCOME
+    max_ltv: float = DEFAULT_MAX_LTV
 
 
 def budget_months(event: ResolvedEvent[NewHomeConfig], scenario: ScenarioView) -> tuple[int, ...]:
@@ -407,6 +421,20 @@ class NewHomeInstance:
         """Scale an event amount for the month that uses it."""
         return scaled_amount(amount, self._goal.amount_basis, inflation)
 
+    def _price(self) -> np.ndarray:
+        """Return the price in this month's money, following house prices from today."""
+        price = np.full(self._state.n_paths, float(self._goal.price_gbp))
+        if self._goal.amount_basis == "today":
+            return price * getattr(self._run, "house_price_index", 1.0)
+        return price
+
+    def _income_limit(self, ledger: Ledger) -> np.ndarray:
+        """Return the largest loan household gross income allows on each path."""
+        multiple = self._goal.max_loan_to_income
+        if multiple is None:
+            return np.full(self._state.n_paths, np.inf)
+        return np.full(self._state.n_paths, multiple * base_salaries(ledger))
+
     def _reserve(self, inflation: Any) -> np.ndarray:
         """Return the later emergency-fund target and extra savings, in this month's money."""
         later = carry_forward(self._run.emergency.later_target_gbp, inflation)
@@ -421,12 +449,14 @@ class NewHomeInstance:
 
     def _report_budget(self, state: MonthState, month: int) -> None:
         """Record the median budget for a future home in this month's money."""
-        budget = self._budget(state.inflation)
-        for name, report_month in zip(HOUSE_REPORTS, self._months, strict=False):
+        budget = self._budget(state.inflation, state.ledger)
+        names = zip(HOUSE_REPORTS, PRICE_REPORTS, self._months, strict=False)
+        for name, price_name, report_month in names:
             if report_month == month:
                 state.ledger.reports[name] = budget
+                state.ledger.reports[price_name] = _median(self._price())
 
-    def _budget(self, inflation: Any) -> float:
+    def _budget(self, inflation: Any, ledger: Ledger) -> float:
         """Return the median budget for a future home."""
         goal = self._goal
         state = self._state
@@ -436,12 +466,18 @@ class NewHomeInstance:
             rate = market_mortgage_rate(self._run)
         else:
             rate = state.mortgage.rate
-        max_loan = loan_for_payment(payment, rate, goal.mortgage_term_months)
+        max_loan = _median(loan_for_payment(payment, rate, goal.mortgage_term_months))
+        if goal.max_loan_to_income is not None:
+            max_loan = min(max_loan, _median(self._income_limit(ledger)))
         usable = (
             accessible_savings(state) + self._net_sale() - self._reserve(inflation) - state.unpaid
         )
         return solve_max_house(
-            _median(max_loan), _median(usable), _median(fees), self._run.jurisdiction
+            max_loan,
+            _median(usable),
+            _median(fees),
+            self._run.jurisdiction,
+            goal.max_ltv,
         )
 
     def _purchase(self, month: MonthState) -> None:
@@ -450,12 +486,19 @@ class NewHomeInstance:
             return
         state = self._state
         inflation = month.inflation
-        price = self._scaled(self._goal.price_gbp, inflation)
+        price = self._price()
         payment_limit = self._scaled(self._goal.max_monthly_mortgage_gbp, inflation)
         fees = self._scaled(self._goal.move_fees_gbp, inflation)
         tax = transaction_tax(price, self._run.jurisdiction)
         reserve = self._reserve(inflation)
-        loan, rate = purchase_loan(price, payment_limit, self._goal.mortgage_term_months, self._run)
+        loan, rate = purchase_loan(
+            price,
+            payment_limit,
+            self._goal.mortgage_term_months,
+            self._run,
+            self._income_limit(month.ledger),
+            self._goal.max_ltv,
+        )
         deposit = np.maximum(0.0, price - loan)
         payment = monthly_pmt(
             loan, rate, np.full(price.shape, float(self._goal.mortgage_term_months))
@@ -534,6 +577,8 @@ class NewHomePrimitive:
         check_event_values(
             goal,
             {
+                "max_ltv": (lambda v: 0 < v <= 1, "must be above 0 and at most 1."),
+                **({} if goal.max_loan_to_income is None else {"max_loan_to_income": POSITIVE}),
                 "price_gbp": POSITIVE,
                 "selling_cost_rate": SHARE,
                 "contingency_gbp": NON_NEGATIVE,

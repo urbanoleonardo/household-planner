@@ -29,7 +29,13 @@ from household_planner.events.base import (
     ScenarioView,
     Timing,
 )
-from household_planner.events.housing import HOUSE_REPORTS, LTV_POT, NewHomeConfig, bind_home
+from household_planner.events.housing import (
+    HOUSE_REPORTS,
+    LTV_POT,
+    PRICE_REPORTS,
+    NewHomeConfig,
+    bind_home,
+)
 from household_planner.events.scenario import load_scenarios, resolve_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.uk import UKJurisdiction
@@ -134,6 +140,7 @@ def test_remortgage_schedule_example() -> None:
         "remortgage_payment_p50",
         "could_not_buy_pct",
         *HOUSE_REPORTS,
+        *PRICE_REPORTS,
     }
     assert list(state.accounts) == [LTV_POT, ISA]
 
@@ -197,6 +204,22 @@ def test_budget_checks_run_before_the_new_home_starts() -> None:
         (
             _home(config=dataclasses.replace(NEW_HOME, selling_cost_rate=1.5)),
             "selling_cost_rate",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, max_loan_to_income=0.0)),
+            "scenario 'Example', event 'home', config.max_loan_to_income",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, max_loan_to_income=-1.0)),
+            "scenario 'Example', event 'home', config.max_loan_to_income",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, max_ltv=0.0)),
+            "scenario 'Example', event 'home', config.max_ltv",
+        ),
+        (
+            _home(config=dataclasses.replace(NEW_HOME, max_ltv=1.01)),
+            "scenario 'Example', event 'home', config.max_ltv",
         ),
         (
             _home(config=dataclasses.replace(NEW_HOME, amount_basis="later")),

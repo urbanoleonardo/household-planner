@@ -203,7 +203,8 @@ from an equity index and the exchange rate.
 
 House price growth from saved fits. `HousePriceProcess` runs the yearly real growth described in
 the [house prices note](modeling/house-prices.md), and the engine applies it to the home value
-every month.
+and to a house price index every month. `typical_house_price_index` gives a typical index for
+the app.
 
 - **Inputs:** saved house price fits, the draw source, the home's area and property type, and
   monthly inflation.
@@ -275,9 +276,9 @@ different configs.
 | `src/household_planner/events/timing.py` | Resolution of event timing and milestones |
 | `src/household_planner/events/timeline.py` | Scenario validation and the monthly `Timeline` |
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
-| `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job, each member's yearly tax totals, and the adjusted net income published for later events |
+| `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job, each member's yearly tax totals, and the base salaries and adjusted net income published for later events |
 | `src/household_planner/events/child.py` | Parental leave, childcare and its income-tested support, income caps, and child savings |
-| `src/household_planner/events/housing.py` | Current-home remortgaging, the New home purchase, and its budget checks, with funds net of the unpaid balance |
+| `src/household_planner/events/housing.py` | Current-home remortgaging, the New home purchase at a price that follows house prices, and its budget checks, with lending limits and funds net of the unpaid balance |
 | `src/household_planner/events/spending_change.py` | Adding, changing, or stopping a named spending item |
 
 ## Country rules and mortgages
@@ -297,7 +298,7 @@ different configs.
 ### `src/household_planner/tax_and_mortgage.py`
 
 Mortgage payment, the cash charged in a month, the loan a payment repays, LTV spreads, and
-house budget. The budget takes the loan, savings, and fees in the same month's money.
+house budget. The budget takes the loan, savings, and fees in the same month's money, and an optional loan-to-value limit.
 Payments and loans handle a 0% rate. The cash charged in a month is capped at
 the amount still owed, so a paid-off loan charges nothing. A payment smaller than that
 month's interest adds the unpaid interest to the balance.
@@ -319,7 +320,7 @@ or a percentage.
   pensions after tax, and home equity, minus the unpaid balance), liquid and pension balances, ending home equity, mortgage
   outcomes, cash stress, house budgets, and the share of futures that could not buy. `members` holds each adult's pension,
   savings share, and wealth. `savings` splits accessible savings into cash, the ISA, and other
-  savings. `unpaid` summarizes the unpaid balance and the shares of futures that had one. When the run asks for them, `monthly` holds monthly metrics, including each member's
+  savings. `unpaid` summarizes the unpaid balance and the shares of futures that had one. `home_prices` holds the median New home price at each budget check. When the run asks for them, `monthly` holds monthly metrics, including each member's
   pension and home equity, `per_path` holds each future's final results, and `market_paths`
   holds the market drivers. The trace output is delivered during the run by `trace.py` and is not stored in the
   result.
