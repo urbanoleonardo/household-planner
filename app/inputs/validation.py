@@ -146,7 +146,7 @@ def _fields(owner: Any, path: Path = ()) -> Iterable[tuple[Path, FieldDef, Any]]
             yield from _fields(value, here)
         elif isinstance(value, tuple):
             for i, item in enumerate(value):
-                if is_dataclass(item):
+                if is_dataclass(item) and not isinstance(item, TimingReference):
                     yield from _fields(item, (*here, i))
                 else:
                     yield (*here, i), definition, item
@@ -171,7 +171,7 @@ def _field_label(root: Any, path: Path) -> str:
     for key in path:
         if isinstance(key, int):
             item = owner[key]
-            if is_dataclass(item):
+            if is_dataclass(item) and not isinstance(item, TimingReference):
                 fallback = f"{parts[-1]} {key + 1}" if parts else f"Entry {key + 1}"
                 parts.append(getattr(item, "name", None) or fallback)
             elif definition is not None:
@@ -290,7 +290,11 @@ def _path(root: Any, key: str | None) -> Path | None:
             return None
         path.append(part)
         owner = getattr(owner, part)
-    if isinstance(owner, tuple) and owner and not is_dataclass(owner[0]):
+    if (
+        isinstance(owner, tuple)
+        and owner
+        and (not is_dataclass(owner[0]) or isinstance(owner[0], TimingReference))
+    ):
         path.append(0)
     elif is_dataclass(owner) and not isinstance(owner, TimingReference):
         return None

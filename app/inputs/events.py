@@ -177,6 +177,9 @@ def _freezer(
         resolved = None
 
     def freeze(name: str, value: Any) -> Any:
+        if isinstance(value, tuple):
+            kept = (freeze(name, v) if isinstance(v, TimingReference) else v for v in value)
+            return tuple(v for v in kept if v is not None)
         if not isinstance(value, TimingReference) or value.event in keep:
             return value
         if resolved is not None:

@@ -13,17 +13,17 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs
-from app.edits import replace_at
-from app.inputs import shared
+from app.edits import replace_at, value_at
+from app.inputs import events, shared
 from app.inputs.editor import calendar_of, replace_event
 from app.inputs.job import job_note
 from app.inputs.timing import describe_link, is_timing, resolve_link
-from app.inputs.validation import check
+from app.inputs.validation import _links_to, check
 from app.layout import Shell
 from app.state import AppState
 from app.storage import Store
-from household_planner.config import ConfigSet, EventScenario
-from household_planner.events.base import Timing, TimingReference
+from household_planner.config import ConfigSet, EventScenario, GrowthSetting
+from household_planner.events.base import EventConfig, Timing, TimingReference
 from household_planner.events.scenario import resolve_scenarios
 
 EXAMPLE = load_inputs()
@@ -278,3 +278,74 @@ def test_broken_links_say_what_to_do(milestone: str, option: str, message: str) 
         assert message in _find(user, "problem:0").text
 
     _visit(steps, config)
+
+
+from household_planner.events.spending_change import SpendingChangeConfig
+
+CAR = EventConfig(
+    "car",
+    "spending_change",
+    "Car costs",
+    Timing(6, None),
+    SpendingChangeConfig("add", "car", "Car costs", 150.0, GrowthSetting("linked", 0.0)),
+)
+
+
+@pytest.mark.parametrize(
+    ("event", "path"),
+    [
+        (HOME, ("timing", "start")),
+        (HOME, ("timing", "end")),
+        (HOME, ("config", "earlier_checks", 0)),
+        (CHILD, ("config", "income_caps", 0, "start")),
+        (CHILD, ("config", "income_caps", 0, "end")),
+        (CAR, ("config", "item_end")),
+    ],
+)
+def test_every_linkable_field_reopens_with_its_control(event: Any, path: tuple[Any, ...]) -> None:
+    """Check that each linked field keeps its control and shows a broken link beside it."""
+    key = ".".join(map(str, path))
+    anchor = replace(CAR, id="anchor", name="Anchor")
+    anchor = replace(anchor, config=replace(CAR.config, item="anchor", item_name="Anchor"))
+    link = TimingReference("anchor", "start", 40)
+    household = replace(HOUSEHOLD, shared_events=(anchor, event))
+    config = replace(CONFIG, household=household)
+
+    async def steps(user: User, state: AppState) -> None:
+        _open_shared(user, event.id)
+        _set(user, f"mode:{key}", "linked")
+        _set(user, f"link-event:{key}", "anchor")
+        _click(user, "close-editor", f"event:{event.id}")
+        assert _find(user, f"link-event:{key}").value == "anchor"
+        await user.should_not_see("Offset (months)")
+        _click(user, "close-editor", "event:anchor", "remove-event", "confirm-remove-event")
+        _click(user, f"event:{event.id}")
+        field = _find(user, f"mode:{key}")
+        while "hp-field" not in field.classes:
+            field = field.parent_slot.parent
+        shown = [getattr(e, "text", "") for e in field.descendants()]
+        assert any("Anchor is no longer here. Choose another event" in t for t in shown)
+        _set(user, f"mode:{key}", "fixed")
+        assert isinstance(value_at(_event(state, event.id), path), int)
+
+    _visit(steps, config)
+    linked = replace_at(event, path, link)
+    assert _links_to(linked, "anchor")
+    broken = replace(HOUSEHOLD, shared_events=(linked,))
+    (problem,) = check(replace(CONFIG, household=broken), ["Plan"])
+    assert problem.path == path
+
+
+def test_linked_budget_checks_elsewhere() -> None:
+    """Check labels, duplicates, and copies of linked budget checks."""
+    linked = replace_at(HOME, ("config", "earlier_checks"), (BIRTH,))
+    assert shared.changed_fields(
+        HOME, linked, calendar_of(HOUSEHOLD), names={"child_1": "First child"}
+    ) == ["Earlier budget check, 1: linked to First child, starts (shared Jan 2032)"]
+    twice = replace_at(HOME, ("config", "earlier_checks"), (BIRTH, 12))
+    (problem,) = check(_with(twice), ["Plan"])
+    assert problem.path == ("config", "earlier_checks", 0)
+    assert problem.where.endswith("Earlier budget check, 1")
+    source = EventScenario("Source", (CHILD, linked), (), ())
+    household = replace(HOUSEHOLD, shared_events=(), scenarios=(*HOUSEHOLD.scenarios, source))
+    assert events.new_event(household, "Plan", "new_home").config.earlier_checks == (12,)

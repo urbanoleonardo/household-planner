@@ -279,7 +279,9 @@ class _EventForm(EditableForm):
                 options, value=shown, on_change=lambda e: self.edit(path, e.value)
             ).props("outlined dense options-dense")
         if is_timing(self.value, path) and not self._editor.readonly:
-            timing = TimingControl(self._timing, path, definition.label, value, self._is_end(path))
+            last = path[-1]
+            label = definition.item_label(last) if isinstance(last, int) else definition.label
+            timing = TimingControl(self._timing, path, label, value, self._is_end(path))
             self._timings[path] = timing
             return timing.element
         if isinstance(value, TimingReference):

@@ -388,7 +388,7 @@ def _setting_label(root: Any, path: Path) -> tuple[str, FieldDef, bool]:
     for key in path:
         if isinstance(key, int):
             owner = value_at(owner, (key,))
-            if is_dataclass(owner):
+            if is_dataclass(owner) and not isinstance(owner, TimingReference):
                 parts[-1] = getattr(owner, "name", None) or definition.items[-1].format(n=key + 1)
             else:
                 parts[-1] = definition.item_label(key)
