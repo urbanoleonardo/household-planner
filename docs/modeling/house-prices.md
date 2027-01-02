@@ -133,7 +133,7 @@ Of the 69 blended series, 62 keep the autoregression and 7 property-type series 
 ## In the engine
 
 `run_simulation` runs this process when `fits` holds a `house_prices.<area>.<property_type>` fit.
-Without one it keeps the fixed assumptions.
+Without one it keeps the fixed assumptions. **Superseded:** every run now needs saved fits. See [Data-driven market run](default-market-run.md).
 
 - The optional `mortgage.area` and `mortgage.property_type` settings choose the fit. When unset
   they are `K02000001` (United Kingdom) and `all`. If house price fits are given but none

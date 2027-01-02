@@ -471,14 +471,15 @@ def _flat_cpi(rate: float) -> dict[str, Any]:
 
 
 def test_estimate_comes_from_the_saved_fit() -> None:
-    """Check that the estimate follows the CPI fit and ignores the fixed CPI path."""
+    """Check that the estimate follows the CPI fit."""
     setting = GrowthSetting("linked", 0.01)
     fits = _flat_cpi(0.04)
     shown = growth.estimate(setting, CONFIG.market, 60, fits)
     assert shown.startswith("About 5.00% per year, from typical fitted CPI of 4.00%.")
-    other = replace(CONFIG.market, cpi_path=(0.07,))
-    assert growth.estimate(setting, other, 60, fits) == shown
-    assert growth.estimate(setting, other, 60, {}) == "It varies with each simulated future's CPI."
+    assert (
+        growth.estimate(setting, CONFIG.market, 60, {})
+        == "It varies with each simulated future's CPI."
+    )
 
 
 @pytest.mark.parametrize("fitted", [True, False])

@@ -27,8 +27,6 @@ def config() -> tuple[ResolvedScenario, MarketPriors]:
     )
     market = dataclasses.replace(
         load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml"),
-        cpi_path=(0.040, 0.030, 0.025, 0.020),
-        cpi_std=0.0,
         rpi_wedge_pre_reform=0.008,
         rpi_wedge_post_reform=0.004,
         rpi_reform_month_offset=38,

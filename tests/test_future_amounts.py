@@ -76,6 +76,7 @@ CHILD = ChildConfig(
     savings_start_age_months=0,
     savings_monthly_gbp=0.0,
 )
+from tests.flat_investments import flat_macro
 
 
 def _inflation(month: int, yearly: float | np.ndarray = 0.03) -> Inflation:
@@ -99,7 +100,11 @@ def _run(
     """Run events under constant inflation and return each month's ledger."""
     view = resolve_scenario(events, HORIZON, "Example", ("primary", "partner"), REGISTRY)
     run = SimpleNamespace(
-        priors=priors, draws=DrawSource(1, N_PATHS), jurisdiction=UK, household=HOUSEHOLD
+        priors=priors,
+        draws=DrawSource(1, N_PATHS),
+        jurisdiction=UK,
+        household=HOUSEHOLD,
+        macro=flat_macro(N_PATHS),
     )
     timeline = Timeline(RunContext(view, N_PATHS, run), REGISTRY)
     ledgers = []
@@ -207,11 +212,8 @@ def test_rsu_grant_is_carried_forward() -> None:
         rsu_vest_years=4,
         rsu_cliff_months=12,
     )
-    priors = dataclasses.replace(
-        PRIORS, rsu_value_multiplier_mean=1.0, rsu_value_multiplier_std=0.0
-    )
-    ledgers = _run(_job("offer", job, 12), months=25, priors=priors)
-    plain = _run(_job("offer", PLAIN, 12), months=25, priors=priors)
+    ledgers = _run(_job("offer", job, 12), months=25)
+    plain = _run(_job("offer", PLAIN, 12), months=25)
     kept = 0.58  # 40% Income Tax and 2% National Insurance
 
     np.testing.assert_allclose(_cash(ledgers[24]) - _cash(plain[24]), 4_120.0 * kept)

@@ -305,7 +305,7 @@ class Form:
         if kind is Kind.MONTH:
             entry.props("type=month")
         entry.on_value_change(lambda e: self.enter(path, e.value or ""))
-        if kind in (Kind.RATE, Kind.GROWTH):
+        if kind is Kind.RATE:
             entry.on("blur", partial(self._tidy, path, entry))
         return entry
 
@@ -331,8 +331,6 @@ class Form:
             return str(self._calendar.month_at(self._base(definition) + value))
         if kind is Kind.RATE:
             return f"{value * 100:.2f}"
-        if kind is Kind.GROWTH:
-            return f"{(value - 1) * 100:.2f}"
         if isinstance(value, float) and value.is_integer():
             return str(int(value))
         return str(value)
@@ -391,8 +389,6 @@ class Form:
             raise _EntryError("Enter a number.")
         if kind is Kind.RATE:
             return round(round(number, 2) / 100, 4)
-        if kind is Kind.GROWTH:
-            return round(1 + round(number, 2) / 100, 4)
         if isinstance(current, int) or (current is None and self._integer(path, definition, kind)):
             if not number.is_integer():
                 raise _EntryError("Enter a whole number.")
@@ -492,8 +488,6 @@ class Form:
             phrase = _MONTH_PHRASES.get(phrase, phrase)
         elif kind is Kind.RATE:
             shown = f"{limit * 100:.2f}%"
-        elif kind is Kind.GROWTH:
-            shown = f"{(limit - 1) * 100:.2f}%"
         else:
             shown = f"{limit:g}"
         self._flag(control, f"{phrase} {shown}.")

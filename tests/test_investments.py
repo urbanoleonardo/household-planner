@@ -356,15 +356,6 @@ def test_settlement_grows_each_pension_with_its_mix() -> None:
     assert np.isfinite(state.account(ISA).balance).all()
 
 
-def test_shared_macro_shock_does_not_move_fitted_returns() -> None:
-    """Check that the shared macro shock leaves fitted ISA returns unchanged."""
-    first, _ = _macro(_fits())
-    second, _ = _macro(_fits())
-    second.shared_shock = second.shared_shock + 5.0
-
-    np.testing.assert_array_equal(first.isa_return(), second.isa_return())
-
-
 def _job(**changes: Any) -> EventConfig:
     event = next(e for e in SCENARIO.events if e.id == "primary_job")
     config = replace(event.config, **changes)

@@ -200,9 +200,9 @@ def test_household_mapping_errors_match_file_loading(tmp_path: Path, change: Any
 @pytest.mark.parametrize(
     "change",
     [
-        lambda raw: raw.pop("cpi_std"),
-        lambda raw: raw.update(cpi_bounds=[0.1]),
-        lambda raw: raw.update(cpi_std=-1.0),
+        lambda raw: raw.pop("usd_to_gbp"),
+        lambda raw: raw.update(mortgage_rate_bounds=[0.1]),
+        lambda raw: raw.update(usd_to_gbp=-1.0),
     ],
 )
 def test_market_mapping_errors_match_file_loading(tmp_path: Path, change: Any) -> None:

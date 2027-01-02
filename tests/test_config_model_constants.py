@@ -11,20 +11,9 @@ from household_planner.config import ConfigError, load_market_priors
 EXAMPLE_PATH = Path(__file__).resolve().parents[1] / "configs" / "example_market.yaml"
 
 MODEL_CONSTANTS: dict[str, Any] = {
-    "cpi_bounds": (0.005, 0.075),
-    "remortgage_valuation_bounds": (0.78, 1.22),
-    "home_value_growth_mean": 1.015,
-    "home_value_growth_std": 0.038,
-    "home_value_growth_bounds": (0.90, 1.15),
-    "mortgage_rate_mapping_slope": 1.7,
-    "mortgage_rate_mapping_bounds": (0.01, 0.99),
     "mortgage_rate_bounds": (0.030, 0.088),
     "min_remaining_term_months": 12,
     "ltv_report_threshold": 0.8501,
-    "cash_isa_rate_floor": 0.015,
-    "isa_tail_df": 5,
-    "isa_macro_loading": 0.5,
-    "rsu_value_multiplier_bounds": (0.30, 1.50),
     "weeks_per_month": 4.33,
 }
 BOUND_KEYS = [key for key in MODEL_CONSTANTS if key.endswith("_bounds")]
@@ -66,7 +55,7 @@ def test_bounds_need_two_values(tmp_path: Path, key: str, value: list[float]) ->
         load_market_priors(path)
 
 
-@pytest.mark.parametrize("key", ["min_remaining_term_months", "isa_tail_df"])
+@pytest.mark.parametrize("key", ["min_remaining_term_months", "rpi_reform_month_offset"])
 def test_integer_constants_reject_fractions(tmp_path: Path, key: str) -> None:
     """Check that the integer constants reject a fractional value."""
     path = _write_with(tmp_path, key, 4.5)

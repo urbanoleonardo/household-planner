@@ -22,7 +22,6 @@ class Kind(StrEnum):
 
     NUMBER = "number"
     RATE = "rate"
-    GROWTH = "growth"
     MONTH = "month"
     OFFSET = "offset"
     AGE = "age"
@@ -101,10 +100,6 @@ def _share(label: str, unit: str = "% of salary", **kw: Any) -> FieldDef:
 
 def _spread(label: str, unit: str = "% per year", **kw: Any) -> FieldDef:
     return FieldDef(label, Kind.RATE, unit, low=0, variation=True, **kw)
-
-
-def _growth(label: str, **kw: Any) -> FieldDef:
-    return FieldDef(label, Kind.GROWTH, "% per year", **kw)
 
 
 def _count(label: str, unit: str = "months", **kw: Any) -> FieldDef:
@@ -369,59 +364,16 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
     },
     config.MarketPriors: {
         ESTATE_RPI: {
-            "cpi_path": _rate("CPI inflation", items=("year {n}",)),
-            "cpi_std": _spread("CPI variation"),
-            "cpi_bounds": _rate("CPI limit", items=_BOUNDS),
             "rpi_wedge_pre_reform": _rate("RPI above CPI before reform"),
             "rpi_wedge_post_reform": _rate("RPI above CPI after reform"),
             "rpi_reform_month_offset": _month("RPI reform"),
         },
         HOUSING_MARKET: {
-            "remortgage_valuation_mean": _factor("Home value at remortgage", "× purchase price"),
-            "remortgage_valuation_std": _factor(
-                "Home value variation", "× purchase price", low=0, variation=True
-            ),
-            "remortgage_valuation_bounds": _factor(
-                "Home value limit", "× purchase price", items=_BOUNDS
-            ),
-            "home_value_growth_mean": _growth("Yearly home value growth"),
-            "home_value_growth_std": _spread("Home value growth variation"),
-            "home_value_growth_bounds": _growth("Home value growth limit", items=_BOUNDS),
-            "mortgage_rate_triangle": _rate(
-                "Remortgage rate", items=("low", "most likely", "high")
-            ),
-            "mortgage_rate_mapping_slope": _factor("Remortgage rate sensitivity", "slope"),
-            "mortgage_rate_mapping_bounds": _factor(
-                "Remortgage rate position", "0 to 1", low=0, high=1, items=_BOUNDS
-            ),
             "mortgage_rate_bounds": _rate("New home mortgage rate limit", items=_BOUNDS),
             "min_remaining_term_months": _count("Shortest remaining term", above=0),
             "ltv_report_threshold": _rate("Loan-to-value level to report", "% of home value"),
         },
-        "Cash savings": {
-            "central_bank_rate_initial": _rate("Central bank rate"),
-            "cash_isa_tracker_spread": _rate("Cash ISA rate relative to the bank rate"),
-            "cash_isa_rate_floor": _rate("Lowest cash ISA rate"),
-        },
-        "Investments": {
-            "isa_return_mean": _rate("ISA return"),
-            "isa_return_std": _spread("ISA return variation"),
-            "isa_tail_df": _count(
-                "ISA return tail shape (lower means more extreme months)",
-                "degrees of freedom",
-                above=2,
-            ),
-            "isa_macro_loading": _factor("ISA response to the macro shock", "factor"),
-            "pension_return_mean": _rate("Pension return"),
-            "pension_return_std": _spread("Pension return variation"),
-            "macro_correlation": _factor("Macro correlation", "correlation", low=-1, high=1),
-        },
         "Pay and bills": {
-            "rsu_value_multiplier_mean": _factor("RSU value at vesting", "× grant"),
-            "rsu_value_multiplier_std": _factor(
-                "RSU value variation", "× grant", low=0, variation=True
-            ),
-            "rsu_value_multiplier_bounds": _factor("RSU value limit", "× grant", items=_BOUNDS),
             "usd_to_gbp": _factor("Pounds per US dollar", "£ per US$", above=0),
             "fixed_bills_cpi_multiplier": _factor("Bill growth", "× CPI"),
             "weeks_per_month": _factor("Weeks in a month", "weeks", above=0),
@@ -815,38 +767,6 @@ _UNSHOWN = frozenset(
 )
 """Fields that have no form control yet."""
 
-UNUSED_MARKET_FIELDS = frozenset(
-    {
-        "cpi_path",
-        "cpi_std",
-        "cpi_bounds",
-        "remortgage_valuation_mean",
-        "remortgage_valuation_std",
-        "remortgage_valuation_bounds",
-        "home_value_growth_mean",
-        "home_value_growth_std",
-        "home_value_growth_bounds",
-        "mortgage_rate_triangle",
-        "mortgage_rate_mapping_slope",
-        "mortgage_rate_mapping_bounds",
-        "central_bank_rate_initial",
-        "cash_isa_tracker_spread",
-        "cash_isa_rate_floor",
-        "isa_return_mean",
-        "isa_return_std",
-        "isa_tail_df",
-        "isa_macro_loading",
-        "pension_return_mean",
-        "pension_return_std",
-        "macro_correlation",
-        "rsu_value_multiplier_mean",
-        "rsu_value_multiplier_std",
-        "rsu_value_multiplier_bounds",
-    }
-)
-"""Market assumptions that saved fits replace in every run. Configs keep their values."""
-
-
 _DEDICATED_OPTIONAL = frozenset(
     {
         (config.SpendingConfig, "living_growth"),
@@ -875,7 +795,6 @@ def field_names(owner: Any) -> tuple[str, ...]:
         f.name
         for f in fields(owner)
         if (type(owner), f.name) not in _UNSHOWN
-        and not (isinstance(owner, config.MarketPriors) and f.name in UNUSED_MARKET_FIELDS)
         and not (getattr(owner, f.name) is None and (type(owner), f.name) in _DEDICATED_OPTIONAL)
     ]
     known = [name for name in FIELDS.get(type(owner), {}) if name in names]

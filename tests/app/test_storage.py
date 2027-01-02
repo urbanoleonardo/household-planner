@@ -39,7 +39,7 @@ def store(tmp_path: Path) -> Store:
 
 def _edited(config: ConfigSet) -> ConfigSet:
     """Return the inputs with one changed market assumption."""
-    return replace(config, market=replace(config.market, cpi_std=0.02))
+    return replace(config, market=replace(config.market, usd_to_gbp=0.9))
 
 
 def test_saved_set_round_trips_with_display_settings(store: Store, config: ConfigSet) -> None:

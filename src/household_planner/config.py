@@ -41,42 +41,17 @@ class ConfigError(ValueError):
 class MarketPriors:
     """Market and macro assumptions for the forward simulation.
 
-    Rates are annual decimals, so 0.03 means 3%. Valuations and multipliers are ratios, so 1.0
+    Rates are annual decimals, so 0.03 means 3%. Multipliers are ratios, so 1.0
     means no change. Fields ending in `_bounds` are (low, high) clipping limits. Every field is
     required. `configs/example_market.yaml` describes each one.
     """
 
-    cpi_path: tuple[float, ...]
-    cpi_std: float
-    cpi_bounds: tuple[float, float]
     rpi_wedge_pre_reform: float
     rpi_wedge_post_reform: float
     rpi_reform_month_offset: int
-    remortgage_valuation_mean: float
-    remortgage_valuation_std: float
-    remortgage_valuation_bounds: tuple[float, float]
-    home_value_growth_mean: float
-    home_value_growth_std: float
-    home_value_growth_bounds: tuple[float, float]
-    mortgage_rate_triangle: tuple[float, float, float]
-    mortgage_rate_mapping_slope: float
-    mortgage_rate_mapping_bounds: tuple[float, float]
     mortgage_rate_bounds: tuple[float, float]
     min_remaining_term_months: int
     ltv_report_threshold: float
-    central_bank_rate_initial: float
-    cash_isa_tracker_spread: float
-    cash_isa_rate_floor: float
-    isa_return_mean: float
-    isa_return_std: float
-    isa_tail_df: int
-    isa_macro_loading: float
-    pension_return_mean: float
-    pension_return_std: float
-    macro_correlation: float
-    rsu_value_multiplier_mean: float
-    rsu_value_multiplier_std: float
-    rsu_value_multiplier_bounds: tuple[float, float]
     usd_to_gbp: float
     fixed_bills_cpi_multiplier: float
     weeks_per_month: float
@@ -244,7 +219,6 @@ POSITIVE: Rule = (lambda v: v > 0, "must be above 0.")
 NON_NEGATIVE: Rule = (lambda v: v >= 0, "must be 0 or more.")
 SHARE: Rule = (lambda v: 0 <= v <= 1, "must be between 0 and 1.")
 MONTH_OF_YEAR: Rule = (lambda v: 0 <= v <= 11, "must be between 0 and 11.")
-CORRELATION: Rule = (lambda v: -1 <= v <= 1, "must be between -1 and 1.")
 ORDERED: Rule = (lambda v: v[0] <= v[1], "must have the low value first.")
 
 
@@ -299,27 +273,11 @@ def check_market_priors(
     Raises:
         ConfigError: If a value is out of range.
     """
-    names = [f.name for f in fields(MarketPriors)]
-    rules: dict[str, Rule] = {name: NON_NEGATIVE for name in names if name.endswith("_std")}
-    rules |= {name: ORDERED for name in names if name.endswith("_bounds")}
-    rules |= {
-        "macro_correlation": CORRELATION,
-        "isa_macro_loading": (
-            lambda v: abs(v * priors.macro_correlation) <= 1,
-            "times macro_correlation must be between -1 and 1.",
-        ),
+    rules: dict[str, Rule] = {
+        "mortgage_rate_bounds": ORDERED,
         "min_remaining_term_months": POSITIVE,
         "usd_to_gbp": POSITIVE,
         "weeks_per_month": POSITIVE,
-        "isa_tail_df": (lambda v: v > 2, "must be above 2."),
-        "mortgage_rate_triangle": (
-            lambda v: v[0] <= v[1] <= v[2] and v[0] < v[2],
-            "must rise from low to high.",
-        ),
-        "mortgage_rate_mapping_bounds": (
-            lambda v: 0 <= v[0] <= v[1] <= 1,
-            "must be ordered and between 0 and 1.",
-        ),
     }
     problem = invalid_value(priors, rules)
     if problem:
@@ -343,7 +301,36 @@ def load_market_priors(path: str | Path) -> MarketPriors:
     return market_priors_from_mapping(_read_yaml_mapping(path), str(path))
 
 
-RETIRED_MARKET_KEYS = frozenset({"spillover_tax_rate"})
+RETIRED_MARKET_KEYS = frozenset(
+    {
+        "spillover_tax_rate",
+        "cpi_path",
+        "cpi_std",
+        "cpi_bounds",
+        "remortgage_valuation_mean",
+        "remortgage_valuation_std",
+        "remortgage_valuation_bounds",
+        "home_value_growth_mean",
+        "home_value_growth_std",
+        "home_value_growth_bounds",
+        "mortgage_rate_triangle",
+        "mortgage_rate_mapping_slope",
+        "mortgage_rate_mapping_bounds",
+        "central_bank_rate_initial",
+        "cash_isa_tracker_spread",
+        "cash_isa_rate_floor",
+        "isa_return_mean",
+        "isa_return_std",
+        "isa_tail_df",
+        "isa_macro_loading",
+        "pension_return_mean",
+        "pension_return_std",
+        "macro_correlation",
+        "rsu_value_multiplier_mean",
+        "rsu_value_multiplier_std",
+        "rsu_value_multiplier_bounds",
+    }
+)
 """Market keys that older files may still set. Their values are ignored."""
 
 

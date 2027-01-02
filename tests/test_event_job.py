@@ -76,7 +76,7 @@ FLAT = dataclasses.replace(
     pay_rules="flat_salary",
     bonus_net_share=0.6,
 )
-
+from tests.flat_investments import flat_macro
 
 HOUSEHOLD = SimpleNamespace(declare_account=lambda *args, **kwargs: None)
 CHILD = ChildConfig(
@@ -114,7 +114,11 @@ def _run(
     """Run job events and return each month's ledger."""
     view = resolve_scenario(events, HORIZON, "Example", ("primary", "partner"), REGISTRY)
     run = SimpleNamespace(
-        priors=priors, draws=DrawSource(1, N_PATHS), jurisdiction=UK, household=HOUSEHOLD
+        priors=priors,
+        draws=DrawSource(1, N_PATHS),
+        jurisdiction=UK,
+        household=HOUSEHOLD,
+        macro=flat_macro(N_PATHS),
     )
     timeline = Timeline(RunContext(view, N_PATHS, run), REGISTRY)
     ledgers = []
@@ -420,7 +424,11 @@ def _with_current(
 def _run_current(scenario: ResolvedScenario, months: int) -> list[Ledger]:
     """Run a scenario's jobs and return each month's ledger."""
     run = SimpleNamespace(
-        priors=PRIORS, draws=DrawSource(1, N_PATHS), jurisdiction=UK, household=HOUSEHOLD
+        priors=PRIORS,
+        draws=DrawSource(1, N_PATHS),
+        jurisdiction=UK,
+        household=HOUSEHOLD,
+        macro=flat_macro(N_PATHS),
     )
     timeline = Timeline(RunContext(scenario.view(HORIZON), N_PATHS, run), REGISTRY)
     ledgers = []

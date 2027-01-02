@@ -1,0 +1,34 @@
+cpi_path: [0.030, 0.028, 0.024, 0.022]
+cpi_std: 0.012
+cpi_bounds: [0.005, 0.075]
+rpi_wedge_pre_reform: 0.010
+rpi_wedge_post_reform: 0.003
+rpi_reform_month_offset: 24
+remortgage_valuation_mean: 1.02
+remortgage_valuation_std: 0.06
+remortgage_valuation_bounds: [0.78, 1.22]
+home_value_growth_mean: 1.015
+home_value_growth_std: 0.038
+home_value_growth_bounds: [0.90, 1.15]
+mortgage_rate_triangle: [0.040, 0.048, 0.060]
+mortgage_rate_mapping_slope: 1.7
+mortgage_rate_mapping_bounds: [0.01, 0.99]
+mortgage_rate_bounds: [0.030, 0.088]
+min_remaining_term_months: 12
+ltv_report_threshold: 0.8501
+central_bank_rate_initial: 0.035
+cash_isa_tracker_spread: -0.002
+cash_isa_rate_floor: 0.015
+isa_return_mean: 0.070
+isa_return_std: 0.160
+isa_tail_df: 5
+isa_macro_loading: 0.5
+pension_return_mean: 0.060
+pension_return_std: 0.120
+macro_correlation: 0.30
+rsu_value_multiplier_mean: 0.95
+rsu_value_multiplier_std: 0.20
+rsu_value_multiplier_bounds: [0.30, 1.50]
+usd_to_gbp: 0.8
+fixed_bills_cpi_multiplier: 1.10
+weeks_per_month: 4.33

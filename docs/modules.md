@@ -78,6 +78,8 @@ mortgage, spending items, and savings pots. Optional `GrowthSetting` values set 
 spending grow, and optional `isa_mix` and `pension_mix` lists of `Holding` set each account's
 investments. A file without `simulation_months` simulates 60 months. A file can still set a
 length from 1 to 600 months. The optional `pension_tax_rate` defaults to 0.15.
+`MarketPriors` holds rule settings only. `RETIRED_MARKET_KEYS` lists keys from older market
+files, such as the fixed uncertainty values, which loading ignores.
 
 - **Inputs:** a path to a YAML file or folder in `configs/` or outside the repository.
 - **Outputs:** frozen config objects, such as `EventHousehold`, `MarketPriors`, and `ConfigSet`.
@@ -171,7 +173,7 @@ CPI inflation, cumulative CPI, the cash ISA rate, and ISA and pension returns. A
 run builds every fitted process in `FITTED_PROCESSES` from a complete saved-fit set.
 `InflationProcess` runs the yearly CPI and RPI processes described in the
 [inflation note](modeling/inflation.md). `Macro.inflation` also advances the fitted interest
-rates.
+rates. A draw without its saved fits raises an error.
 
 - **Inputs:** market assumptions, the draw source, the saved-fit set, and the simulation
   calendar.

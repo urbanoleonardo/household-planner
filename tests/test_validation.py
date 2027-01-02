@@ -61,15 +61,9 @@ def test_invalid_run_settings_are_rejected(settings: dict[str, Any], key: str) -
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        ("cpi_std", -0.01),
-        ("isa_return_std", -0.1),
-        ("macro_correlation", 1.5),
-        ("macro_correlation", -1.1),
-        ("cpi_bounds", (0.08, 0.01)),
-        ("isa_tail_df", 2),
+        ("mortgage_rate_bounds", (0.08, 0.01)),
         ("min_remaining_term_months", 0),
         ("weeks_per_month", 0.0),
-        ("mortgage_rate_triangle", (0.05, 0.04, 0.06)),
     ],
 )
 def test_invalid_market_values_are_rejected(key: str, value: Any) -> None:
@@ -82,11 +76,11 @@ def test_invalid_market_values_are_rejected(key: str, value: Any) -> None:
 
 def test_market_file_values_are_checked_on_load(tmp_path: Path) -> None:
     """Check that loading a market file rejects an out-of-range value."""
-    raw = yaml.safe_load(MARKET_PATH.read_text(encoding="utf-8")) | {"macro_correlation": 2.0}
+    raw = yaml.safe_load(MARKET_PATH.read_text(encoding="utf-8")) | {"weeks_per_month": 0.0}
     path = tmp_path / "market.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
 
-    with pytest.raises(ConfigError, match="macro_correlation: must be between -1 and 1"):
+    with pytest.raises(ConfigError, match="weeks_per_month: must be above 0"):
         load_market_priors(path)
     check_market_priors(MARKET)
 
