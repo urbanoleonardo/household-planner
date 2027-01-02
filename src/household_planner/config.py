@@ -601,8 +601,8 @@ class LoanConfig:
 class RentConfig:
     """Monthly rent at the start of the simulation.
 
-    A rent start has no mortgage, purchase price, or remortgage. The rent stays at this
-    amount and does not rise with CPI.
+    A rent start has no mortgage, purchase price, or remortgage. The rent is in
+    today's money and follows cumulative CPI.
     """
 
     monthly_gbp: float

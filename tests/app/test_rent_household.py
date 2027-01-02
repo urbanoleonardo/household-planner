@@ -119,7 +119,7 @@ def test_rent_setup_asks_for_rent_and_not_mortgage_fields(rent: ConfigSet) -> No
         await user.should_see("Rent")
         await user.should_see("Monthly rent")
         await user.should_see(marker="rent.monthly_gbp")
-        await user.should_see("Rent stays at this amount. It does not rise with inflation.")
+        await user.should_see("Rent follows inflation.")
         await user.should_not_see("Current home and mortgage")
         for label in MORTGAGE_LABELS:
             await user.should_not_see(label)
