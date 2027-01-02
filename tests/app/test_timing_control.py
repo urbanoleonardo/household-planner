@@ -184,7 +184,8 @@ def test_loaded_cycles_and_missing_links_can_be_fixed() -> None:
 
     async def steps(user: User, state: AppState) -> None:
         _click(user, "event:primary_job")
-        await user.should_see("This link has no month yet.")
+        assert _find(user, "link-event:timing.start").options["old"] == "Deleted event"
+        await user.should_see("The linked event no longer exists.")
         _set(user, "link-event:timing.start", "child_1")
         assert _event(state, "primary_job").timing.start == BIRTH
         await user.should_see("Falls in Jan 2031")
@@ -245,3 +246,35 @@ def test_an_unreadable_offset_survives_leaving_the_editor() -> None:
         await user.should_not_see("Enter a whole number.")
 
     _visit(steps)
+
+
+@pytest.mark.parametrize(
+    ("milestone", "option", "message"),
+    [
+        ("start", "First child (missing)", "First child is no longer here. Choose another event"),
+        ("end", "First child", "First child now runs until the end. Choose another milestone"),
+    ],
+)
+def test_broken_links_say_what_to_do(milestone: str, option: str, message: str) -> None:
+    """Check that a deleted target or an opened end is explained on the field and on Run."""
+    job = replace(JOB, timing=Timing(TimingReference("child_1", milestone, 0), None))
+    config = _with(job, replace(CHILD, timing=Timing(12, 24)))
+
+    async def steps(user: User, state: AppState) -> None:
+        _open_shared(user, "child_1")
+        if milestone == "start":
+            _click(user, "remove-event", "confirm-remove-event")
+        else:
+            _set(user, "mode:timing.end", "open")
+            _click(user, "close-editor")
+        _click(user, "Plan")
+        await user.should_not_see("refers to")
+        _click(user, "event:primary_job")
+        assert _find(user, "link-event:timing.start").options["child_1"] == option
+        await user.should_see(message)
+        await user.should_not_see("Refers to")
+        user.find("Run simulation").click()
+        await user.should_see(marker="problem:0")
+        assert message in _find(user, "problem:0").text
+
+    _visit(steps, config)

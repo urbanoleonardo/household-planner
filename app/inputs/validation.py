@@ -23,6 +23,7 @@ from app.inputs.fields import (
 )
 from app.inputs.form import month_label
 from app.inputs.household import FORMS, ON_RESET_ALL, EditableForm
+from app.inputs.timing import broken_link, event_names
 from app.style import box, text
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
@@ -304,6 +305,7 @@ class _Checker:
         self.household = config.household
         self.calendar = editor.calendar_of(self.household, current_month)
         self.found: dict[tuple[Any, ...], Problem] = {}
+        self.loaded = config.household
 
     def add(self, problem: Problem) -> None:
         self.found.setdefault(problem.location, problem)
@@ -347,7 +349,8 @@ class _Checker:
             return
         names = _plain_names(self.household, scope if names_from is None else names_from)
         message = readable_message(_detail(error), root, self.calendar, names)
-        rewritten, path = _plain_fields(error, self.household, root, path, names)
+        known = {**event_names(self.loaded, self.household), **names}
+        rewritten, path = _plain_fields(error, self.household, root, path, known)
         if rewritten is not None:
             message = rewritten
         if (
@@ -547,7 +550,8 @@ def check(
     """
     names = set(names)
     checker = _Checker(config, current_month)
-    fallback = (baseline or config).household.household
+    checker.loaded = (baseline or config).household
+    fallback = checker.loaded.household
     household = config.household
     checker.limits(None, HOUSEHOLD, household.household)
     _current_job_limits(checker, household.household)
@@ -665,6 +669,9 @@ def _plain_fields(
 ) -> tuple[str | None, Path | None]:
     """Return a plain income-cap or budget-check message, if this error has one."""
     text_ = str(error)
+    broken = broken_link(text_, names)
+    if broken is not None:
+        return broken, path
     cycle = _CYCLE.search(text_)
     if cycle is not None:
         ids = dict.fromkeys(node.rsplit(".", 1)[0] for node in cycle[1].split(" -> "))
@@ -749,7 +756,7 @@ def plain_event_error(
         )
     if root is None:
         return None
-    names = {event.id: event.name for event in events}
+    names = {**event_names(household), **{event.id: event.name for event in events}}
     for member in household.household.members:
         if member.current_job is not None:
             names[f"members.{member.id}.current_job"] = f"{member.name}'s current job"

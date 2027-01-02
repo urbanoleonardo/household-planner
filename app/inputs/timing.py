@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nicegui import ui
@@ -14,7 +14,7 @@ from app.inputs.fields import END_FIELDS, MILESTONE_LABELS, readable
 from app.inputs.form import month_label
 from app.style import box, text
 from household_planner.calendar import MONTHS_PER_YEAR, Calendar
-from household_planner.config import ConfigError
+from household_planner.config import ConfigError, EventHousehold
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Month, Timing, TimingReference
 from household_planner.events.child import IncomeCap
@@ -30,6 +30,10 @@ _LINKED_FIELDS = END_FIELDS | {
     (NewHomeConfig, "earlier_checks"),
 }
 _CYCLE = re.compile(r"timing cycle: (?P<chain>.*)\.$")
+_BROKEN = re.compile(
+    r"refers to (?:unknown event|the open-ended end of|unknown milestone '(?P<milestone>[^']*)' of)"
+    r" '(?P<event>.*)'\.$"
+)
 _SELECT = "outlined dense options-dense"
 
 CSS = """
@@ -65,9 +69,34 @@ def milestone_label(name: str) -> str:
     return MILESTONE_LABELS.get(name, readable(name))
 
 
+def event_names(*configs: EventHousehold) -> dict[str, str]:
+    """Return the name of every event in some inputs. Later inputs win."""
+    return {
+        event.id: event.name
+        for config in configs
+        for event in (*config.shared_events, *(e for s in config.scenarios for e in s.events))
+    }
+
+
+def broken_link(message: str, names: Mapping[str, str]) -> str | None:
+    """Explain in plain words why a link has no month, if `message` is such an error."""
+    found = _BROKEN.search(message)
+    if found is None:
+        return None
+    name = names.get(found["event"])
+    if "unknown event" in found[0]:
+        gone = f"{name} is no longer here" if name else "The linked event no longer exists"
+        return f"{gone}. Choose another event or a fixed month."
+    name = name or "The linked event"
+    if found["milestone"] is not None:
+        label = milestone_label(found["milestone"]).lower()
+        return f"{name} has no '{label}' milestone. Choose another milestone or a fixed month."
+    return f"{name} now runs until the end. Choose another milestone or a fixed month."
+
+
 def describe_link(value: TimingReference, names: Mapping[str, str]) -> str:
     """Describe a linked timing with the linked event's name."""
-    target = names.get(value.event, value.event)
+    target = names.get(value.event, "a deleted event")
     offset = value.offset_months
     when = ""
     if offset:
@@ -157,6 +186,7 @@ class TimingContext:
         enter: Applies a typed fixed month.
         apply: Stores a new value.
         flag: Shows or clears a problem with typed text.
+        names: Names of events that may be missing from the view.
     """
 
     calendar: Calendar
@@ -168,6 +198,7 @@ class TimingContext:
     enter: Callable[[Path, str], None]
     apply: Callable[[Path, Month | None], None]
     flag: Callable[[Path, str], None]
+    names: Mapping[str, str] = field(default_factory=dict)
 
     def month(self, value: Month | None) -> int | None:
         """Return the resolved month of a value in this view."""
@@ -289,7 +320,9 @@ class TimingControl:
         targets = {e.id: e.name for e in self._targets()}
         target = next((e for e in self._context.events() if e.id == value.event), None)
         if value.event not in targets:
-            targets[value.event] = target.name if target else f"{value.event} (missing)"
+            known = self._context.names.get(value.event)
+            missing = f"{known} (missing)" if known else "Deleted event"
+            targets[value.event] = target.name if target else missing
         self._target.set_options(targets, value=value.event)
         names = milestones_of(target) if target else []
         options = {name: milestone_label(name) for name in names}
@@ -318,7 +351,9 @@ class TimingControl:
                 self._syncing = False
         month = self._context.month(value)
         if month is None:
-            self._result.set_text("This link has no month yet.")
+            # A broken link has its own explanation beside the field.
+            direct = target is None or value.milestone not in milestones_of(target)
+            self._result.set_text("" if direct else "This link has no month yet.")
         else:
             self._result.set_text(f"Falls in {month_label(self._context.calendar.month_at(month))}")
 

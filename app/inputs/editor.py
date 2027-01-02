@@ -25,8 +25,10 @@ from app.inputs.household import KEEP_IN_PLACE, ON_RESET_ALL, EditableForm
 from app.inputs.timing import (
     TimingContext,
     TimingControl,
+    broken_link,
     default_month,
     describe_link,
+    event_names,
     is_timing,
     milestone_label,
     resolve_link,
@@ -131,7 +133,7 @@ def describe(error: ConfigError, events: tuple[EventConfig[Any], ...]) -> str:
     if match is None:
         return str(error)
     names = {event.id: event.name for event in events}
-    problem = match["problem"]
+    problem = broken_link(match["problem"], names) or match["problem"]
     for event_id, name in names.items():
         problem = problem.replace(f"'{event_id}'", f"'{name}'")
     event = next((e for e in events if e.id == match["event"]), None)
@@ -208,6 +210,7 @@ class _EventForm(EditableForm):
             self.enter,
             self._apply_timing,
             self._flag_timing,
+            editor.names(),
         )
         self._hints: dict[Path, ui.label] = {}
         self._born: dict[Path, ui.label] = {}
@@ -543,6 +546,12 @@ class _Editor:
     def _events(self) -> tuple[EventConfig[Any], ...]:
         return known_events(timing_source(self.shell.state), self.shell.state.selected)
 
+    def names(self) -> dict[str, str]:
+        """Return event names, including those of events deleted since loading."""
+        state = self.shell.state
+        assert state.config is not None and state.baseline is not None
+        return event_names(state.baseline.household, state.config.household)
+
     def elsewhere(self) -> list[tuple[str, tuple[EventConfig[Any], ...]]]:
         """Return the scenarios that use this shared event unchanged."""
         if self.shell.state.selected is not None:
@@ -575,7 +584,7 @@ class _Editor:
 
     def link(self, value: TimingReference) -> str:
         """Describe a linked timing with the linked event's name."""
-        names = {e.id: e.name for e in self._events()}
+        names = {**self.names(), **{e.id: e.name for e in self._events()}}
         return f"Linked: {describe_link(value, names)}"
 
     def update(self, event: EventConfig[Any]) -> None:
