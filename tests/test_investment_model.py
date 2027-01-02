@@ -13,11 +13,16 @@ import yaml
 
 from household_planner import investment_model as im
 from household_planner.calendar import CalendarMonth
-from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.fits import DataSource, ValidationResult, read_fit, write_fit
-from household_planner.model_helpers import SPREAD_CHECK, Noise, crps, prefer_fat_tails
+from household_planner.model_helpers import (
+    SPREAD_CHECK,
+    FixedAssumptions,
+    Noise,
+    crps,
+    prefer_fat_tails,
+)
 
-PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+PRIORS = FixedAssumptions()
 
 
 def _inside(draws: np.ndarray, value: float) -> bool:

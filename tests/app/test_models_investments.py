@@ -129,7 +129,7 @@ def test_short_period_keeps_its_own_return(fits: dict[str, SavedFit]) -> None:
 
     async def visit() -> None:
         async with user_simulation(
-            lambda: page.render(driver, fitted, None, period, [], lambda link: None)
+            lambda: page.render(driver, fitted, period, [], lambda link: None)
         ) as user:
             await user.open("/")
             await user.should_see("in the 6 months starting Jan 2030")
@@ -248,9 +248,6 @@ def test_catalog_and_charts(config: ConfigSet, fits: dict[str, SavedFit]) -> Non
         assert charts.ends(driver) == (0, 4)
         axes = charts.futures_chart(driver, futures, 3.4, PERIOD).axes[0]
         assert driver.unit in axes.get_ylabel()
-    fixed = {driver.id: driver.fixed(config) for driver in DRIVERS}
-    assert fixed[WORLD] is not None and fixed[WORLD].typical == config.market.isa_return_mean
-    assert fixed[BOND_INDEX] is None and fixed[USD_GBP] is not None
 
 
 def _household(config: ConfigSet, **changes: object) -> ConfigSet:
@@ -368,7 +365,7 @@ def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path:
 def test_investments_without_fits(
     config: ConfigSet, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Check that investment drivers without saved fits use fixed values."""
+    """Check that investment drivers without saved fits ask for a saved fit."""
     monkeypatch.setattr("app.state.load_run_fits", load_fits)  # Reach the empty state.
     (tmp_path / FITS_FOLDER).mkdir()
 
@@ -376,15 +373,14 @@ def test_investments_without_fits(
         shell.show("models")
         await user.should_see("No saved models yet", retries=100)
         user.find(marker="tab:investments").click()
-        await user.should_see("This driver uses fixed values.")
-        await user.should_see("from the ISA return assumption.")
-        await user.should_see("pensions use the Pension return")
+        await user.should_see("This driver has no saved fit.")
+        await user.should_see("The simulation needs a saved fit for this driver.")
         await user.should_see("These inputs would follow developed-market equity")
         await user.should_see("· would follow developed-market equity")
         user.find(marker=f"driver:{BOND_INDEX}").click()
-        await user.should_see("Without a saved fit, pensions use the Pension return")
+        await user.should_see("Bond returns earn the 10-year gilt yield")
         user.find(marker=f"driver:{USD_GBP}").click()
-        await user.should_see("0.00% as an unchanged exchange rate.")
+        await user.should_see("The value of one US dollar in pounds")
         user.find(marker=f"driver:{WORLD}").click()
         user.find("View synthetic example").click()
         await user.should_see(EXAMPLE_NOTE, retries=100)

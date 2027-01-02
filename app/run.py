@@ -347,7 +347,7 @@ class RunControls:
         mobile.move(pane, target_index=0)
 
     def _drivers(self) -> None:
-        """Draw which economic drivers use fitted models and which use fixed values."""
+        """Draw which economic drivers use fitted models and which are missing."""
         state, pane = self.state, self.shell.results
         shown: LoadedFits = state.results[0].fits if state.results else state.fits.used
         if state.results:

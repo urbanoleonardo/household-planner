@@ -214,7 +214,7 @@ class ModelsArea:
                 folder = self.shell.state.fits.folder
                 where = folder or f"the {FITS_FOLDER} folder of your config folder"
                 text(
-                    "Every driver uses fixed values. Fit the models outside the app and save "
+                    "A simulation needs saved fits. Fit the models outside the app and save "
                     f"them in {where} to see them here.",
                     "hp-muted",
                 ).style("overflow-wrap: anywhere")
@@ -283,11 +283,9 @@ class ModelsArea:
             page.render(
                 driver,
                 self.pages.get(driver.id),
-                driver.fixed(config),
                 self._request.period,
                 links.users_of(config, driver.id),
                 partial(links.return_to, self.shell),
-                driver.fixed_detail(config) if driver.fixed_detail else "",
             )
 
     def _overview(self) -> None:
@@ -300,7 +298,7 @@ class ModelsArea:
             f"{len(self.pages)} of {len(drivers)} drivers are fitted to data. Fitted values "
             f"are the average yearly rate from {month_label(period.start)} to "
             f"{month_label(period.end)}{shorter}. Typical is the median, and the range runs from "
-            "the 10th to the 90th percentile. Other drivers show their fixed assumptions.",
+            "the 10th to the 90th percentile.",
             "hp-muted",
         )
         with box("hp-mcards"):
@@ -308,8 +306,6 @@ class ModelsArea:
                 self._card(driver)
 
     def _card(self, driver: Driver) -> None:
-        config = self.shell.state.config
-        assert config is not None
         fitted = self.pages.get(driver.id)
         opens = catalog.tab_of(driver.id, self.shown) is not None
         classes = "hp-card hp-mcard" + ("" if fitted else " hp-mfixed")
@@ -329,6 +325,8 @@ class ModelsArea:
                         if basis:
                             text(basis, "hp-muted")
                         text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
+                elif fitted.needs:
+                    text(f"Charts: {fitted.needs[0].lower()}{fitted.needs[1:]}", "hp-muted")
                 elif fitted.note:
                     text("Saved fit that the simulation cannot use", "hp-muted")
                 else:
@@ -339,20 +337,7 @@ class ModelsArea:
                     for licence in dict.fromkeys(licence_of(source) for source in fitted.data):
                         text(licence.attribution, "hp-muted")
             else:
-                fixed = driver.fixed(config)
-                with box():
-                    if fixed is None:
-                        text("No separate assumption", "hp-muted")
-                    else:
-                        text(rate(fixed.typical), "hp-mvalue")
-                        basis = driver.fixed_basis or driver.basis
-                        if basis:
-                            text(basis, "hp-muted")
-                        limits = "" if fixed.low is None else f" · {page.range_text(fixed)}"
-                        text(f"Fixed assumption{limits}", "hp-muted hp-mnum")
                 text("No fitted model", "hp-muted")
                 text(f"Data source for a fitted model: {driver.source}", "hp-muted")
             if opens:
                 text("View driver ›", "hp-mopen")
-            elif driver.fixed(config) is not None:
-                text("Set in Market assumptions (advanced) under Shared setup.", "hp-muted")

@@ -16,7 +16,6 @@ from typing import Any, Protocol, cast
 import numpy as np
 
 from household_planner.calendar import CalendarMonth
-from household_planner.config import MarketPriors, load_market_priors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
 from household_planner.fits import DataSource, Diagnostics, SavedFit, ValidationResult, write_fit
@@ -613,9 +612,80 @@ def parse_fit_args(
     return args
 
 
-def example_priors() -> MarketPriors:
-    """Load the example market assumptions that backtests compare against."""
-    return load_market_priors(REPOSITORY_ROOT / "configs" / "example_market.yaml")
+@dataclass(frozen=True)
+class FixedAssumptions:
+    """Invented fixed market assumptions that backtests report as a comparison.
+
+    They are the values the simulator used before every run needed saved fits. No simulation
+    reads them.
+    """
+
+    cpi_path: tuple[float, ...] = (0.030, 0.028, 0.024, 0.022)
+    cpi_std: float = 0.012
+    cpi_bounds: tuple[float, float] = (0.005, 0.075)
+    home_value_growth_mean: float = 1.015
+    home_value_growth_std: float = 0.038
+    home_value_growth_bounds: tuple[float, float] = (0.90, 1.15)
+    mortgage_rate_triangle: tuple[float, float, float] = (0.040, 0.048, 0.060)
+    mortgage_rate_mapping_slope: float = 1.7
+    mortgage_rate_mapping_bounds: tuple[float, float] = (0.01, 0.99)
+    mortgage_rate_bounds: tuple[float, float] = (0.030, 0.088)
+    central_bank_rate_initial: float = 0.035
+    cash_isa_tracker_spread: float = -0.002
+    cash_isa_rate_floor: float = 0.015
+    isa_return_mean: float = 0.070
+    isa_return_std: float = 0.160
+    isa_tail_df: int = 5
+    isa_macro_loading: float = 0.5
+    pension_return_mean: float = 0.060
+    pension_return_std: float = 0.120
+    macro_correlation: float = 0.30
+
+
+def example_priors() -> FixedAssumptions:
+    """Return the fixed assumptions that backtests compare against."""
+    return FixedAssumptions()
+
+
+class FixedDraws:
+    """Monthly draws from the fixed assumptions, for backtest comparisons only."""
+
+    def __init__(self, priors: FixedAssumptions, source: DrawSource, n_paths: int) -> None:
+        self._priors = priors
+        self._draws = source
+        self._cumulative = np.ones(n_paths)
+        self._shared = source.normal("macro.shared", 0.0, 1.0)
+
+    def cpi_index(self, month: int) -> np.ndarray:
+        """Return the CPI index through `month`."""
+        priors = self._priors
+        corr = priors.macro_correlation
+        z_cpi = corr * self._shared + np.sqrt(1.0 - corr**2) * self._draws.normal(
+            "macro.cpi", 0.0, 1.0
+        )
+        year = min(month // 12, len(priors.cpi_path) - 1)
+        cpi = np.clip(priors.cpi_path[year] + priors.cpi_std * z_cpi, *priors.cpi_bounds)
+        monthly = (1.0 + cpi) ** (1.0 / 12.0) - 1.0
+        self._cumulative = self._cumulative * (1.0 + monthly)
+        return self._cumulative
+
+    def isa_return(self) -> np.ndarray:
+        """Return this month's ISA return."""
+        priors = self._priors
+        df = priors.isa_tail_df
+        loading = priors.isa_macro_loading * priors.macro_correlation
+        z_t = self._draws.standard_t("macro.isa", df) / np.sqrt(df / (df - 2.0))
+        z_isa = -loading * self._shared + np.sqrt(1.0 - loading**2) * z_t
+        return priors.isa_return_mean / 12.0 + (priors.isa_return_std / np.sqrt(12.0)) * z_isa
+
+    def pension_return(self) -> np.ndarray:
+        """Return this month's pension return."""
+        priors = self._priors
+        return self._draws.normal(
+            "macro.pension",
+            priors.pension_return_mean / 12.0,
+            priors.pension_return_std / np.sqrt(12.0),
+        )
 
 
 def print_backtests(backtests: Mapping[str, _Scored], coverage: bool = False) -> None:

@@ -25,11 +25,9 @@ import numpy as np
 import yaml
 
 from household_planner.calendar import CalendarMonth
-from household_planner.config import MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.draws import DrawSource
 from household_planner.fits import DataSource, SavedFit, ValidationResult
-from household_planner.macro import Macro
 from household_planner.model_helpers import (
     BACKTEST_START,
     HORIZONS,
@@ -38,6 +36,8 @@ from household_planner.model_helpers import (
     SPREAD_CHECK,
     Draws,
     Fitter,
+    FixedAssumptions,
+    FixedDraws,
     Noise,
     Scores,
     accept_limit,
@@ -547,15 +547,15 @@ def shocks_for(draws: Mapping[str, np.ndarray], noise: Noise, months: int) -> np
 
 
 def fixed_assumption_logs(
-    priors: MarketPriors, kind: str, months: int, n_paths: int, seed: int
+    priors: FixedAssumptions, kind: str, months: int, n_paths: int, seed: int
 ) -> np.ndarray:
-    """Return monthly log returns from the engine's current fixed assumptions."""
+    """Return monthly log returns from the fixed comparison assumptions."""
     if kind not in ("equity", "bond", "exchange_rate"):
         raise ValueError(f"Unknown fixed assumption {kind!r}.")
     if kind == "exchange_rate":
         return np.zeros((months, n_paths))
     source = DrawSource(seed, n_paths)
-    macro = Macro(priors, source, n_paths)
+    macro = FixedDraws(priors, source, n_paths)
     draw = macro.isa_return if kind == "equity" else macro.pension_return
     out = np.empty((months, n_paths))
     for month in range(months):
@@ -1059,7 +1059,7 @@ def fit_investments(
     gilt: Series,
     rate: Series,
     record: LongRecord,
-    fixed_priors: MarketPriors,
+    fixed_priors: FixedAssumptions,
     n_draws: int = 4_000,
     seed: int = 2026,
     backtest_paths: int = 2_000,

@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.fits import Diagnostics, read_fit, write_fit
 from household_planner.inflation_model import (
     AR1_NORMAL,
@@ -27,6 +26,7 @@ from household_planner.inflation_model import (
 )
 from household_planner.model_helpers import (
     Backtest,
+    FixedAssumptions,
     average_rate,
     crps,
     fit_ar1,
@@ -34,7 +34,7 @@ from household_planner.model_helpers import (
     prefer_fat_tails,
 )
 
-PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
+PRIORS = FixedAssumptions()
 
 
 def _synthetic(years: int, seed: int = 0, mean=0.025, persistence=0.5, scale=0.015) -> np.ndarray:

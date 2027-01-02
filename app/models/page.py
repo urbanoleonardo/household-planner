@@ -29,7 +29,7 @@ NOT_YET = "Shown once a saved fit for this driver is available."
 def status(fitted: Fitted | None) -> None:
     """Show whether a driver is fitted and how its checks went."""
     if fitted is None:
-        text("Uses fixed values", "hp-mbadge hp-fixed-badge", "span")
+        text("No saved fit", "hp-mbadge hp-fixed-badge", "span")
     else:
         text(STATUS[fitted.status], f"hp-mbadge hp-{fitted.status or 'none'}", "span")
 
@@ -51,13 +51,7 @@ def range_text(values: Range) -> str:
     return f"{rate(values.low)} to {rate(values.high)}"
 
 
-def fixed_text(values: Range | None, basis: str = "") -> str:
-    """Describe the configured assumption of a driver without a fit."""
-    if values is None:
-        return "The simulation has no separate assumption for this driver."
-    limits = "" if values.low is None else f", from {range_text(values)}"
-    shown = f"{rate(values.typical)} {basis}" if basis else rate(values.typical)
-    return f"The simulation uses a fixed assumption of {shown}{limits}."
+NO_FIT = "The simulation needs a saved fit for this driver."
 
 
 def _length(span: int) -> str:
@@ -146,7 +140,8 @@ def _history(driver: Driver, fitted: Fitted | None) -> None:
             return
         history = fitted.history
         if history is None:
-            text("The data this fit used is not stored with the app.", "hp-muted")
+            missing = "The data this fit used is not stored with the app."
+            text(fitted.needs if fitted.needs_for_history else missing, "hp-muted")
             return
         average = rate(float(history.observed.mean()))
         title = f"{driver.subject} averaged {average} a year since {history.years[0]}"
@@ -169,19 +164,15 @@ def _history(driver: Driver, fitted: Fitted | None) -> None:
 def _futures(
     driver: Driver,
     fitted: Fitted | None,
-    fixed: Range | None,
     period: SimulationPeriod,
-    detail: str = "",
 ) -> None:
     with _section("Simulated futures"):
         if fitted is None:
-            text(fixed_text(fixed, driver.fixed_basis or driver.basis))
-            if detail:
-                text(detail, "hp-muted")
+            text(NO_FIT)
             return
         futures = fitted.futures
         if futures is None:
-            text("No simulated futures are available for this driver.", "hp-muted")
+            text(fitted.needs or "No simulated futures are available for this driver.", "hp-muted")
             return
         last = futures.bands[:, -1]
         when = month_label(futures.months[-1])
@@ -291,11 +282,9 @@ def _used_by(
 def render(
     driver: Driver,
     fitted: Fitted | None,
-    fixed: Range | None,
     period: SimulationPeriod,
     users: Sequence[InputLink],
     open_input: Callable[[InputLink], None],
-    detail: str = "",
 ) -> None:
     """Draw the seven sections of a driver page."""
     with box("hp-mhead"):
@@ -306,7 +295,7 @@ def render(
                 evidence(fitted.evidence)
     if fitted is None:
         text(
-            "This driver uses fixed values. The description below is of the model a saved "
+            "This driver has no saved fit. The description below is of the model a saved "
             "fit would use.",
             "hp-mnote hp-warn",
         )
@@ -317,7 +306,7 @@ def render(
     _data(driver, fitted)
     with box("hp-mgrid"):
         _history(driver, fitted)
-        _futures(driver, fitted, fixed, period, detail)
+        _futures(driver, fitted, period)
     with box("hp-mgrid"):
         _parameters(fitted)
         _checks(fitted)

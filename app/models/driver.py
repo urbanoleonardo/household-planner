@@ -123,13 +123,10 @@ class Driver:
         phrase: Name used inside a sentence.
         source: Planned data source.
         plain: What is modeled and what the model cannot capture.
-        fixed: Returns the configured assumption the simulation uses without a fit.
         high_is_bad: Whether the pessimistic outcome is the high end.
         unit: Unit of the chart's value axis.
         marker: A month to mark on the simulated futures, with its label.
         basis: What the driver's figures measure, shown beside them.
-        fixed_basis: Where the fixed assumption comes from, shown beside it.
-        fixed_detail: Returns more about the assumptions the simulation uses without a fit.
         needs_fit: Whether inputs follow the driver only once it has a saved fit.
     """
 
@@ -139,19 +136,19 @@ class Driver:
     phrase: str
     source: str
     plain: str
-    fixed: Callable[[ConfigSet], Range | None]
     high_is_bad: bool = False
     unit: str = "% per year"
     marker: tuple[CalendarMonth, str] | None = None
     basis: str = ""
-    fixed_basis: str = ""
-    fixed_detail: Callable[[ConfigSet], str] | None = None
     needs_fit: bool = False
 
 
 @dataclass(frozen=True)
 class Fitted:
-    """The contents of a driver page read from saved fits."""
+    """The contents of a driver page read from saved fits.
+
+    `needs` says what missing charts wait for, and `needs_for_history` whether history waits too.
+    """
 
     data: tuple[DataSource, ...]
     evidence: str
@@ -161,6 +158,8 @@ class Fitted:
     futures: Futures | None
     observations: str = "yearly readings"
     note: str = ""
+    needs: str = ""
+    needs_for_history: bool = False
 
     @property
     def status(self) -> str:

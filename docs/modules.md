@@ -449,7 +449,8 @@ NumPy. `write_fit` refuses a path inside the repository.
 
 Fitting, validation, and command-line helpers shared by the economic model modules and
 `correlations.py`. Every fitting command uses it to refuse an output folder inside the
-repository before fitting starts.
+repository before fitting starts. `FixedAssumptions` and `FixedDraws` hold the earlier fixed
+market assumptions that backtests report as a comparison.
 
 - **Inputs:** observed series, priors, simulated histories, backtest results, and command-line
   arguments.

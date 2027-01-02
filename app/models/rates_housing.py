@@ -19,7 +19,6 @@ from app.models.driver import (
     FuturesSource,
     History,
     Parameter,
-    Range,
     bands,
     points,
     rate,
@@ -31,7 +30,6 @@ from app.models.inflation import (
     EXAMPLE_FOLDER,
     EXAMPLE_NOTE,
     EngineFutures,
-    fixed_cpi,
     linked_fits,
 )
 from household_planner import interest_rates_model as rates_model
@@ -52,7 +50,7 @@ from household_planner.house_prices_model import (
     real_growth,
 )
 from household_planner.inflation_model import INDEPENDENT, Series, load_series
-from household_planner.macro import InflationProcess, Macro, build_processes, cash_isa_monthly_rate
+from household_planner.macro import InflationProcess, Macro, build_processes
 from household_planner.rates import (
     BANK_RATE,
     LTV_PREMIUM,
@@ -60,13 +58,13 @@ from household_planner.rates import (
     SAVINGS_SPREAD,
     InterestRatesProcess,
 )
-from household_planner.tax_and_mortgage import ltv_rate_spread
 
 _FITTED_PATHS = 2_000
 _FITTED_YEARS = 10
 _LTV = rates_model.REFERENCE_LTV / 100.0
 REFERENCE = f"{rate(_LTV)} loan-to-value"
 """The loan-to-value that the shown mortgage rate applies to."""
+NEEDS_INFLATION = "Shown once the saved inflation fits are available."
 NOTE = "The planner's simulation uses these same processes, seed, and number of futures."
 _KINDS = {
     "all": "all property types",
@@ -75,23 +73,6 @@ _KINDS = {
     "terraced": "terraced homes",
     "flat": "flats",
 }
-
-
-def _fixed_mortgage(config: ConfigSet) -> Range:
-    market = config.market
-    spread = float(ltv_rate_spread(np.array(_LTV)))
-    low, typical, high = np.clip(
-        np.asarray(market.mortgage_rate_triangle) + spread, *market.mortgage_rate_bounds
-    )
-    return Range(float(typical), float(low), float(high))
-
-
-def _fixed_savings(config: ConfigSet) -> Range:
-    return Range((1.0 + cash_isa_monthly_rate(config.market)) ** MONTHS_PER_YEAR - 1.0)
-
-
-def _fixed_housing(config: ConfigSet) -> Range:
-    return Range(config.market.home_value_growth_mean / (1.0 + fixed_cpi(config).typical) - 1.0)
 
 
 BANK_RATE_DRIVER = Driver(
@@ -105,7 +86,6 @@ BANK_RATE_DRIVER = Driver(
     "above its target, and never falls below 0%. It gives a plausible range rather than a "
     "precise forecast, understates rare jumps, and does not cover the double-digit rates of the "
     "1970s and 1980s.",
-    lambda c: Range(c.market.central_bank_rate_initial),
     high_is_bad=True,
 )
 MORTGAGE_DRIVER = Driver(
@@ -118,7 +98,6 @@ MORTGAGE_DRIVER = Driver(
     f"here are the 2-year fixed rate at {REFERENCE}, and each remortgage takes the rate for its "
     "own loan-to-value. Other fixed terms are not modeled, and the range can be wider than history "
     "because the spread moves on its own.",
-    _fixed_mortgage,
     high_is_bad=True,
     basis=f"at {REFERENCE}",
 )
@@ -131,7 +110,6 @@ SAVINGS_DRIVER = Driver(
     "The cash savings rate is Bank Rate minus a spread, which can widen when Bank Rate is high. "
     "It is the average quoted variable cash ISA rate, which is below the best rates on offer, "
     "and its history is short.",
-    _fixed_savings,
 )
 HOUSING_DRIVER = Driver(
     "housing",
@@ -143,7 +121,6 @@ HOUSING_DRIVER = Driver(
     "simulation adds CPI back to it. With little local data, the estimate leans on a wider area. "
     "It describes an area's average rather than one home, has no link to interest rates, and "
     "its long-run range is wider than history.",
-    _fixed_housing,
     basis="growth after inflation",
 )
 
@@ -157,7 +134,7 @@ def _home(config: ConfigSet | None) -> str:
 
 def inputs_of(config: ConfigSet | None) -> tuple[object, ...]:
     """Return the inputs that the rates and house price futures depend on."""
-    return () if config is None else (config.market, _home(config))
+    return () if config is None else (_home(config),)
 
 
 @cache
@@ -203,6 +180,11 @@ def _chosen(request: FuturesRequest) -> tuple[dict[str, SavedFit], str | None]:
             )
         chosen[home] = fits[home]
     return chosen, home
+
+
+def _has_inflation(request: FuturesRequest) -> bool:
+    """Return whether the inflation fits that drive these processes are present."""
+    return all(name in request.fits for name in InflationProcess.drivers)
 
 
 class _Run:
@@ -264,7 +246,7 @@ class RatesFutures:
 
     def _run(self, request: FuturesRequest) -> dict[str, Futures]:
         fits, home = _chosen(request)
-        if not fits or request.config is None:
+        if not fits or request.config is None or not _has_inflation(request):
             return {}
         period = request.period
         calendar = Calendar(period.start)
@@ -295,7 +277,7 @@ class RatesFutures:
 
 def _settled(request: FuturesRequest, fits: Mapping[str, SavedFit]) -> dict[str, np.ndarray]:
     """Return values drawn from the fitted distributions after they have settled."""
-    if request.config is None:
+    if request.config is None or not _has_inflation(request):
         return {}
     run = _Run(request, fits, _FITTED_PATHS)
     paths: dict[str, list[np.ndarray]] = {}
@@ -475,6 +457,18 @@ def read_rates_housing(
             history("housing", fit),
             futures("housing", request),
         )
+    if not _has_inflation(request):
+        shown = {"policy": BANK_RATE, "mortgage": MORTGAGE_SPREAD, "savings": SAVINGS_SPREAD}
+        if home is not None:
+            shown["housing"] = home
+        return {
+            name: replace(
+                fitted,
+                needs=NEEDS_INFLATION,
+                needs_for_history=_observed(fits[shown[name]], data) is not None,
+            )
+            for name, fitted in pages.items()
+        }
     return pages
 
 
