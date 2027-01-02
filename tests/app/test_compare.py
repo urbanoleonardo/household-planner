@@ -282,7 +282,7 @@ def test_unpaired_results_say_so(config: ConfigSet, runs: tuple[ScenarioResult, 
 def test_results_show_how_often_a_scenario_ends_ahead(
     config: ConfigSet, runs: tuple[ScenarioResult, ...]
 ) -> None:
-    """Check the paired share on the comparison, a phone card, and inspect."""
+    """Check that the paired share appears once on the comparison, and on inspect."""
     state = _state(config, runs)
     sentence = compare.ahead_sentence(runs[1], runs[0])
 
@@ -290,10 +290,7 @@ def test_results_show_how_often_a_scenario_ends_ahead(
         await user.should_see(compare.AHEAD_HEADING)
         await user.should_see(compare.AHEAD_NOTE)
         await user.should_see(sentence)
-        card = next(iter(user.find(marker=f"card:{runs[1].name}").elements))
-        assert sentence in _texts(card)
-        reference = next(iter(user.find(marker=f"card:{runs[0].name}").elements))
-        assert sentence not in _texts(reference)
+        assert _texts(shell.results).count(sentence) == 1
 
         user.find(marker=f"inspect:{runs[1].name}").click()
         await user.should_see(sentence)
@@ -335,3 +332,14 @@ def test_card_names_a_differing_reference_check_month(
         assert f"vs {base_date}" in _texts(card)
 
     _visit(state, check)
+
+
+def test_gap_comes_from_the_engine(runs: tuple[ScenarioResult, ...]) -> None:
+    """Check that the paired gap is the engine's and reads as signed pounds."""
+    expected = compare_results(runs[1].result, runs[0].result)["total_wealth"]
+    assert compare.paired_gap(runs[1], runs[0]) == expected
+    assert compare.paired_gap(runs[0], runs[0]) is None
+    gap = replace(expected, p10=-2_000, p50=0, p90=12_500)
+    assert compare.gap_sentence(gap) == (
+        "Typical gap £0, with 8 in 10 gaps between −£2,000 and +£12,500."
+    )
