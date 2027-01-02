@@ -51,6 +51,7 @@ def _event(state: AppState, event_id: str) -> Any:
     return next(event for event in events if event.id == event_id)
 
 
+@pytest.mark.slow
 def test_own_event_is_edited_reset_and_run() -> None:
     """Check editing a scenario's own event, resetting it, and running with it."""
 

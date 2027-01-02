@@ -271,6 +271,7 @@ def test_cancelled_run_ignores_a_late_error(
     _visit(state, check)
 
 
+@pytest.mark.slow
 def test_failed_run_offers_try_again(config: ConfigSet, fake: _FakeRun) -> None:
     """Check that a failed run keeps inputs and results and can be retried."""
     state = AppState(config, "Example", n_paths=5)

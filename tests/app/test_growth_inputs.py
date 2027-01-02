@@ -296,6 +296,7 @@ def test_driver_link_appears_once_the_page_exists(monkeypatch: pytest.MonkeyPatc
     _visit(state, present)
 
 
+@pytest.mark.slow
 def test_results_note_stale_state_and_saved_sets(tmp_path: Path) -> None:
     """Check the results note, out-of-date results, and saving growth settings."""
     state = _state()

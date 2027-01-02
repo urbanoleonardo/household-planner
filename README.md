@@ -284,6 +284,9 @@ uv run pytest
 App tests are skipped without the `app` extra, and the PyMC tests are skipped without the
 `calibration` extra.
 
+Tests that take a few seconds are marked `slow`. For a quicker run, skip them with
+`uv run pytest -m "not slow"`.
+
 ## Evaluate the simulator
 
 The evaluation command checks the simulator against historical market data and prints a

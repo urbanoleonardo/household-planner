@@ -277,6 +277,7 @@ def test_unusable_fits_are_reported(folder: Path) -> None:
     assert "model must be one of" in (load_fits(folder, CALENDAR).error or "")
 
 
+@pytest.mark.slow
 def test_app_runs_with_fits_and_names_them(folder: Path) -> None:
     """Check that the app shows the drivers, runs with the fits, and identifies them."""
     _save(folder)

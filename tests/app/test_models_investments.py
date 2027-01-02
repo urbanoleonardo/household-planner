@@ -324,7 +324,7 @@ def _visit(
     shells: list[Shell] = []
 
     async def visit() -> None:
-        state = AppState(config, "Baseline example", n_paths=100, config_folder=folder)
+        state = AppState(config, "Baseline example", n_paths=20, config_folder=folder)
         async with user_simulation(lambda: shells.append(Shell(state))) as user:
             await user.open("/")
             await check(user, shells[-1])
@@ -332,6 +332,7 @@ def _visit(
     asyncio.run(visit())
 
 
+@pytest.mark.slow
 def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path: Path) -> None:
     """Check the fitted Overview, each investment page, and the way back to an input."""
     for name, fit in fits.items():
@@ -347,7 +348,7 @@ def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path:
             for section in SECTIONS:
                 user.find(marker=f"section:{section}")
             await user.should_see("Pessimistic is the 10th percentile")
-            await user.should_see("Based on 100 simulated futures.")
+            await user.should_see("Based on 20 simulated futures.")
             for target in links.users_of(config, driver.id):
                 links.return_to(shell, target)
                 form = next(f for f in FORMS[shell] if f.key == target.form)
@@ -355,9 +356,9 @@ def test_investments_tab(config: ConfigSet, fits: dict[str, SavedFit], tmp_path:
             shell.show("models")
         user.find(marker=f"driver:{US}").click()
         await user.should_see("No inputs follow US large-cap equity.")
-        shell.state.n_paths = 50
+        shell.state.n_paths = 10
         shell.models.refresh()
-        await user.should_see("Based on 50 simulated futures.", retries=100)
+        await user.should_see("Based on 10 simulated futures.", retries=100)
 
     _visit(config, check, tmp_path)
 

@@ -65,6 +65,7 @@ def test_golden_fit_set_is_labeled_synthetic() -> None:
             assert source.version == SYNTHETIC_VERSION
 
 
+@pytest.mark.slow
 def test_golden_baseline_matches_exactly() -> None:
     """Check that every example scenario reproduces its recorded outputs exactly."""
     baseline = _load_baseline()

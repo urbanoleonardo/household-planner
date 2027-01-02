@@ -249,6 +249,7 @@ def test_problems_are_shown_on_the_field() -> None:
     assert messages.get(("config", "item_end")) == "Must be after the start month."
 
 
+@pytest.mark.slow
 def test_edits_save_and_links_include_spending_change(tmp_path: Path) -> None:
     """Check edits mark results out of date, survive a saved set, and follow CPI."""
     store = Store(tmp_path / "saved")

@@ -198,6 +198,7 @@ def no_stress(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("no_stress")
+@pytest.mark.slow
 def test_reload_keeps_edits_and_results(config: ConfigSet) -> None:
     """Check that a duplicated scenario, its results, and run settings survive a reload."""
     state = _state(config)
@@ -341,6 +342,7 @@ def test_main_shares_one_state_across_pages(
 
 @pytest.mark.usefixtures("no_stress")
 @pytest.mark.parametrize("starter", [0, 1])
+@pytest.mark.slow
 def test_second_live_page_replaces_the_first(
     config: ConfigSet, monkeypatch: pytest.MonkeyPatch, starter: int
 ) -> None:

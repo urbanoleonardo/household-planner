@@ -110,6 +110,7 @@ def test_every_example_event_has_a_summary() -> None:
     assert summary(home, members).startswith("Buys at £335,551 in today's money")
 
 
+@pytest.mark.slow
 def test_app_shows_both_timelines() -> None:
     """Check that a scenario and Shared setup show their timelines."""
     _see(CONFIG, "This scenario")
