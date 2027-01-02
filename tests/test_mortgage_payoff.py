@@ -10,8 +10,9 @@ from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.ledger import Outflow
 from household_planner.trace import MonthTrace
+from tests.example_fixture import EARLIER_EXAMPLE
 
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 N_PATHS = 8
 RATE = 0.045

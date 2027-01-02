@@ -20,15 +20,21 @@ from household_planner.evaluation.household_check import (
     format_household_scorecard,
     output_path,
 )
-from household_planner.evaluation.whole_engine import Scorecard, example_scenarios
-from household_planner.events.scenario import ResolvedScenario
+from household_planner.evaluation.whole_engine import Scorecard
+from household_planner.events.scenario import ResolvedScenario, load_scenarios
+from tests.example_fixture import EARLIER_EXAMPLE
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "household_check.yaml"
 
 
+def example_scenarios() -> tuple[ResolvedScenario, ...]:
+    """Return the scenarios of the household these tests copy."""
+    return load_scenarios(EARLIER_EXAMPLE)
+
+
 def _folder(tmp_path: Path, records: dict | None = None) -> Path:
     """Copy the synthetic household and fixture records into `tmp_path`."""
-    shutil.copy(DEFAULT_CONFIG_FOLDER / "example_household.yaml", tmp_path / "household.yaml")
+    shutil.copy(EARLIER_EXAMPLE, tmp_path / "household.yaml")
     shutil.copy(DEFAULT_CONFIG_FOLDER / "example_market.yaml", tmp_path / "market.yaml")
     payload = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
     if records is not None:
@@ -232,7 +238,7 @@ def test_one_example_scenario_can_be_chosen(
     tmp_path: Path, evaluated: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`--scenario` also applies to the built-in example."""
-    name = example_scenarios()[1].name
+    name = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[1].name
     main(["--sources", str(tmp_path), "--scenario", name])
     assert evaluated == [name]
     assert f"Scenarios evaluated: {name}." in capsys.readouterr().out

@@ -6,7 +6,7 @@ from typing import ClassVar
 
 import pytest
 
-from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigError
+from household_planner.config import ConfigError
 from household_planner.events import REGISTRY, PrimitiveRegistry
 from household_planner.events.base import (
     Claim,
@@ -22,6 +22,7 @@ from household_planner.events.base import (
 )
 from household_planner.events.scenario import current_jobs, load_scenarios
 from household_planner.events.timeline import Timeline, resolve_scenario
+from tests.example_fixture import EARLIER_EXAMPLE
 
 HORIZON = 120
 SCENARIO = "Offer A with income cap"
@@ -261,7 +262,7 @@ def test_invalid_events_are_rejected() -> None:
 
 def test_replaced_jobs_end_at_their_successor() -> None:
     """Check that the timeline stops a job when the member's next job starts."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     (current,) = current_jobs(scenario.household)
     later = EventConfig("later", "job", "Later", Timing(10, None), current.config)
     view = resolve_scenario(

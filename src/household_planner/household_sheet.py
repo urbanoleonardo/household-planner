@@ -105,6 +105,7 @@ LTV_MODES = {
     "lump_always": "lump_always",
     "lump_if_under_trigger": "lump_if_under_trigger",
 }
+DEFAULT_BONUS_NET_SHARE = 0.6
 NEW_ITEM_GROWTH = GrowthSetting(mode="fixed", rate=0.0)
 _SLUG = re.compile(r"[^a-z0-9]+")
 _MONTH_NAMES = {calendar.month_name[month].lower(): month for month in range(1, 13)}
@@ -124,7 +125,8 @@ def merge_snapshot(
     Args:
         snapshot: Folder of exported snapshot CSV tables.
         destination: Household YAML file, or a folder that will receive `household.yaml`.
-        household: Existing household file. Defaults to the synthetic example.
+        household: Existing household file. Defaults to the synthetic example, whose jobs are
+            kept only for people with an Income row.
 
     Returns:
         The path of the written household file.
@@ -136,7 +138,11 @@ def merge_snapshot(
     destination_path = _destination_file(destination)
     _check_outside_repository(destination_path)
     base_path = Path(household).expanduser() if household is not None else EXAMPLE_HOUSEHOLD
-    merged = _merge(load_event_household(base_path, SCHEMA), Path(snapshot).expanduser())
+    merged = _merge(
+        load_event_household(base_path, SCHEMA),
+        Path(snapshot).expanduser(),
+        first_merge=household is None,
+    )
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     destination_path.write_text(
         yaml.safe_dump(event_household_to_mapping(merged), sort_keys=False, allow_unicode=True),
@@ -164,7 +170,7 @@ def _check_outside_repository(path: Path) -> None:
         )
 
 
-def _merge(base: EventHousehold, snapshot: Path) -> EventHousehold:
+def _merge(base: EventHousehold, snapshot: Path, first_merge: bool = False) -> EventHousehold:
     """Return the household after the snapshot replaces the fields it holds."""
     tables = _read_snapshot(snapshot)
     lines = _budget_lines(tables["budget_lines.csv"])
@@ -182,7 +188,7 @@ def _merge(base: EventHousehold, snapshot: Path) -> EventHousehold:
     household = replace(
         base.household,
         country=_country(_required(today, "Country")),
-        members=_members(base, people, today, tables["income.csv"], more, start_month),
+        members=_members(base, people, today, tables["income.csv"], more, start_month, first_merge),
         starting_balances=replace(
             base.household.starting_balances,
             cash_gbp=_amount(today, "Emergency cash (£)"),
@@ -294,6 +300,7 @@ def _members(
     income: Sequence[Mapping[str, str]],
     more: Sequence[Mapping[str, str]],
     start_month: str,
+    first_merge: bool = False,
 ) -> tuple[MemberConfig, ...]:
     """Merge people, pensions, and the Income rows the snapshot holds."""
     existing = list(base.household.members)
@@ -309,7 +316,11 @@ def _members(
         job = None if match is None else match.current_job
         income_row = _income_row(income, row["Id"] or member_id, name)
         if income_row is not None:
+            if first_merge and job is not None:
+                job = _with_bonus_share(job)
             job = _job(job, income_row, more, member_id, name, start_month)
+        elif first_merge:
+            job = None
         elif job is not None:
             job = replace(job, config=replace(job.config, member=member_id))
         merged.append(
@@ -324,7 +335,7 @@ def _members(
     listed_ids = {member.id for member in merged}
     listed_names = {member.name for member in merged}
     merged.extend(
-        member
+        replace(member, current_job=None) if first_merge else member
         for member in existing
         if member.id not in listed_ids and member.name not in listed_names
     )
@@ -383,6 +394,13 @@ def _income_row(
     if len(matches) > 1:
         raise SnapshotError(f"income.csv: {name} is listed more than once.")
     return matches[0] if matches else None
+
+
+def _with_bonus_share(job: CurrentJob) -> CurrentJob:
+    """Give an example job a share of bonus kept after tax, in case More picks a flat salary."""
+    if job.config.bonus_net_share:
+        return job
+    return replace(job, config=replace(job.config, bonus_net_share=DEFAULT_BONUS_NET_SHARE))
 
 
 def _job(

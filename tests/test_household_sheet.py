@@ -180,7 +180,6 @@ def test_snapshot_matches_the_synthetic_household() -> None:
         assert float(row["Pension (£)"]) == member["pension_gbp"]
         assert float(today[f"Pension, {member['name']} (£)"]) == member["pension_gbp"]
 
-    assert example["members"][0].get("current_job") is None
     assert len(income) == 1
     assert income[0]["Person"] == partner["name"]
     assert income[0]["Id"] == partner["id"]
@@ -242,7 +241,6 @@ def test_snapshot_matches_the_synthetic_household() -> None:
         == remortgage["ltv_pot_monthly_gbp"]
     )
     assert more[("Salary growth", "Partner")] == f"{job['salary_growth_mean'] * 100:.2f}"
-    assert more[("Pay rules", "Partner")] == "Flat salary (no growth or RSUs)"
     assert more[("Current fixed rate ends", "")] == "2032-01"
 
 

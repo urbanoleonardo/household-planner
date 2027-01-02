@@ -24,9 +24,10 @@ from household_planner.config import (
 )
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
+from tests.example_fixture import EARLIER_EXAMPLE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_PATH = REPO_ROOT / "configs" / "example_household.yaml"
+EXAMPLE_PATH = EARLIER_EXAMPLE
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 
 

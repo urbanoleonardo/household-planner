@@ -10,8 +10,9 @@ from household_planner.config import DEFAULT_CONFIG_FOLDER, load_market_priors
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.result import PER_PATH_WEALTH, OutputBasis, PerPathResults, SimulationResult
+from tests.example_fixture import EARLIER_EXAMPLE
 
-SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
+SCENARIOS = load_scenarios(EARLIER_EXAMPLE)
 SCENARIO = SCENARIOS[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 

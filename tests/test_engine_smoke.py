@@ -16,6 +16,7 @@ from household_planner.engine import run_simulation
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.result import SimulationResult
+from tests.example_fixture import EARLIER_EXAMPLE
 
 OUTPUTS = {
     "end_liquid",
@@ -35,9 +36,7 @@ OUTPUTS = {
 }
 
 
-SCENARIOS: tuple[ResolvedScenario, ...] = load_scenarios(
-    DEFAULT_CONFIG_FOLDER / "example_household.yaml"
-)
+SCENARIOS: tuple[ResolvedScenario, ...] = load_scenarios(EARLIER_EXAMPLE)
 MARKET: MarketPriors = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
 

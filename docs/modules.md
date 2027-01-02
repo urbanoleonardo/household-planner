@@ -118,7 +118,8 @@ or Rent snapshot into a household file. It starts from a given household file, o
 synthetic example when none is given. Today and Income must be present. A Rent snapshot
 writes rent and does not need the loan fields. A Rent snapshot that also carries those loan
 fields is an error. The sheet updates the fields it holds. Scenarios, shared events, and
-fields the sheet leaves empty stay as they are. The command
+fields the sheet leaves empty stay as they are. The one exception is a merge with no given
+file, where a person with no Income row gets no job from the example. The command
 `python -m household_planner.household_sheet SNAPSHOT DESTINATION` writes only outside the
 repository.
 

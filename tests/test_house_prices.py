@@ -29,10 +29,11 @@ from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.fits import DataSource, FitError, SavedFit, read_fit, write_fit
 from household_planner.house_prices import HousePriceProcess, driver_id
 from household_planner.macro import Inflation, Macro
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import filled
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
-HOUSEHOLD_FILE = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+HOUSEHOLD_FILE = EARLIER_EXAMPLE
 SCENARIO = load_scenarios(HOUSEHOLD_FILE)[0]
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 SOURCE = DataSource(

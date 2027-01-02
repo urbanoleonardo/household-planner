@@ -27,6 +27,7 @@ from household_planner.config_io import (
 )
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
+from tests.example_fixture import EARLIER_EXAMPLE
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 CONFIG = load_config_set(SCHEMA)
@@ -128,7 +129,12 @@ def test_mappings_match_the_files_and_round_trip() -> None:
     market = market_priors_to_mapping(CONFIG.market)
 
     for name, mapping in (("household", household), ("market", market)):
-        text = (DEFAULT_CONFIG_FOLDER / f"example_{name}.yaml").read_text(encoding="utf-8")
+        path = (
+            EARLIER_EXAMPLE
+            if name == "household"
+            else DEFAULT_CONFIG_FOLDER / "example_market.yaml"
+        )
+        text = path.read_text(encoding="utf-8")
         expected = yaml.safe_load(text)
         if name == "household":
             _assert_job_bases(mapping)

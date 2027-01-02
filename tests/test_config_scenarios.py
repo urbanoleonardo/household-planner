@@ -19,10 +19,11 @@ from household_planner.config import (
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import load_scenarios
+from tests.example_fixture import EARLIER_EXAMPLE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = REPO_ROOT / "configs"
-HOUSEHOLD_PATH = CONFIGS / "example_household.yaml"
+HOUSEHOLD_PATH = EARLIER_EXAMPLE
 MARKET_PATH = CONFIGS / "example_market.yaml"
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 
@@ -115,7 +116,7 @@ def test_config_set_defaults_to_repository_configs(
 
     config_set = load_config_set(SCHEMA)
 
-    assert config_set.household == load_event_household(HOUSEHOLD_PATH, SCHEMA)
+    assert config_set.household == load_event_household(CONFIGS / "example_household.yaml", SCHEMA)
     assert config_set.market == load_market_priors(MARKET_PATH)
 
 

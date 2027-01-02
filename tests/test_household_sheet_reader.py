@@ -199,6 +199,73 @@ def test_merge_without_a_household_file_starts_from_the_synthetic_example(tmp_pa
     assert loaded.scenarios[0].name == example.scenarios[0].name
 
 
+def test_first_merge_gives_no_job_to_a_person_without_income(tmp_path: Path) -> None:
+    """Check that a first-time merge drops the example job of anyone with no Income row."""
+    assert _load(EXAMPLE).household.members[0].current_job is not None
+    assert _load(merge_snapshot(SNAPSHOT, tmp_path)).household.members[0].current_job is None
+
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    _rewrite(snapshot / "income.csv", [])
+    _rewrite(snapshot / "people.csv", _rows(snapshot / "people.csv")[:1])
+    written = merge_snapshot(snapshot, tmp_path / "none.yaml")
+
+    assert [member.current_job for member in _load(written).household.members] == [None, None]
+    for scenario in load_scenarios(written):
+        run_simulation(scenario, MARKET, n_paths=N_PATHS, months=40, seed=7)
+
+
+def test_first_merge_needs_only_a_salary_for_each_job(tmp_path: Path) -> None:
+    """Check that Income rows in a first-time merge take omitted job settings from the example."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    (snapshot / "more.csv").unlink()
+    (row,) = _rows(snapshot / "income.csv")
+    blank = {key: "" for key in row} | {"Yearly salary before tax (£)": "30000"}
+    _rewrite(
+        snapshot / "income.csv",
+        [
+            blank | {"Person": "Primary earner", "Id": "primary"},
+            blank | {"Person": "Partner", "Id": "partner"},
+        ],
+    )
+
+    loaded = _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+
+    for member, default in zip(loaded.household.members, _load(EXAMPLE).household.members):
+        assert member.current_job is not None and default.current_job is not None
+        job, expected = member.current_job.config, default.current_job.config
+        assert job.base_salary_gbp == 30000
+        assert job.pay_rules == expected.pay_rules
+        assert job.salary_growth_mean == expected.salary_growth_mean
+        assert job.bonus_target_pct == expected.bonus_target_pct
+        assert job.employer_pension_pct == expected.employer_pension_pct
+
+
+def test_first_merge_flat_salary_keeps_a_share_of_the_bonus(tmp_path: Path) -> None:
+    """Check that choosing a flat salary alone in a first-time merge still pays some bonus."""
+    snapshot = _copy_snapshot(tmp_path / "snapshot")
+    rows = [row for row in _rows(snapshot / "more.csv") if row["Field"] != "Bonus kept after tax"]
+    _rewrite(snapshot / "more.csv", rows)
+
+    job = (
+        _load(merge_snapshot(snapshot, tmp_path / "household.yaml"))
+        .household.members[1]
+        .current_job
+    )
+
+    assert job is not None
+    assert job.config.pay_rules == "flat_salary"
+    assert job.config.bonus_net_share == 0.6
+
+
+def test_merge_into_a_named_file_keeps_its_jobs(tmp_path: Path) -> None:
+    """Check that a named household file keeps the job of a person with no Income row."""
+    loaded = _load(merge_snapshot(SNAPSHOT, tmp_path / "household.yaml", household=EXAMPLE))
+
+    assert (
+        loaded.household.members[0].current_job == _load(EXAMPLE).household.members[0].current_job
+    )
+
+
 def test_budget_only_folder_is_refused(tmp_path: Path) -> None:
     """Check that a Budget-only folder cannot replace a starting setup."""
     snapshot = tmp_path / "snapshot"
@@ -508,18 +575,18 @@ def test_rent_overlay_on_the_example_removes_the_mortgage(
     loaded = _load(written)
     example = load_event_household(EXAMPLE, SCHEMA)
     rent_seen = _capture_budget(monkeypatch)
-    months = 109
-    run_simulation(load_scenarios(written)[0], MARKET, n_paths=N_PATHS, months=months, seed=7)
+    months = 37
+    run_simulation(load_scenarios(written)[1], MARKET, n_paths=N_PATHS, months=months, seed=7)
     rent_usable = rent_seen["usable"]
 
     mortgage_seen = _capture_budget(monkeypatch)
-    run_simulation(load_scenarios(EXAMPLE)[0], MARKET, n_paths=N_PATHS, months=months, seed=7)
+    run_simulation(load_scenarios(EXAMPLE)[1], MARKET, n_paths=N_PATHS, months=months, seed=7)
 
     assert loaded.household.mortgage is None
     assert loaded.household.rent is not None
     assert loaded.shared_events == example.shared_events
     assert loaded.scenarios == example.scenarios
-    assert any(event.type == "new_home" for event in loaded.shared_events)
+    assert any(event.type == "new_home" for event in loaded.scenarios[1].events)
     assert rent_usable < mortgage_seen["usable"]
     assert mortgage_seen["usable"] - rent_usable > 50_000.0
 

@@ -47,9 +47,10 @@ from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortga
 from household_planner.macro import Macro
 from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 from household_planner.settlement import settle
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import filled
 
-HOUSEHOLD_PATH = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+HOUSEHOLD_PATH = EARLIER_EXAMPLE
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 SCENARIO = load_scenarios(HOUSEHOLD_PATH)[0]
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())

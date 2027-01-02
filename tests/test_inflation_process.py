@@ -26,10 +26,11 @@ from household_planner.macro import (
     Inflation,
     Macro,
 )
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import filled
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 SOURCE = DataSource(
     "Synthetic", CalendarMonth(2000, 1), CalendarMonth(2020, 1), date(2020, 2, 1), "s", 21
 )

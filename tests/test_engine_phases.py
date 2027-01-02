@@ -23,6 +23,7 @@ from household_planner.events.base import (
 from household_planner.events.scenario import load_scenarios
 from household_planner.macro import Macro
 from household_planner.spending import Spending
+from tests.example_fixture import EARLIER_EXAMPLE
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ def _log_call(monkeypatch: pytest.MonkeyPatch, owner: Any, name: str, log: list[
 
 def _run(*extra: EventConfig) -> None:
     """Run the first example scenario with any extra events."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     engine.run_simulation(replace(scenario, events=(*scenario.events, *extra)), market, n_paths=2)
 

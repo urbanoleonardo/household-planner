@@ -41,6 +41,7 @@ from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage
 from household_planner.macro import Macro
+from tests.example_fixture import EARLIER_EXAMPLE
 
 HORIZON = 120
 N_PATHS = 5
@@ -104,7 +105,7 @@ def _run_state() -> tuple[HouseholdState, SimpleNamespace]:
 def test_remortgage_schedule_example() -> None:
     """Check refinancing at months 24, 60, and 96 and LTV pot saving in months 0 to 23."""
     state, run = _run_state()
-    example = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0].household
+    example = load_scenarios(EARLIER_EXAMPLE)[0].household
     household = dataclasses.replace(
         example,
         mortgage=dataclasses.replace(example.mortgage, remortgage=REMORTGAGE),
@@ -147,7 +148,7 @@ def test_remortgage_schedule_example() -> None:
 
 def test_remortgage_runs_without_a_new_home() -> None:
     """Check that remortgaging still runs when the scenario has no New home event."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     events = tuple(event for event in scenario.events if event.type != "new_home")
 
@@ -169,7 +170,7 @@ def test_only_one_new_home_is_allowed() -> None:
 
 def test_budget_checks_run_before_the_new_home_starts() -> None:
     """Check that earlier budget checks are reported before the event starts."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     result = engine.run_simulation(scenario, market, n_paths=N_PATHS, months=85)
 
@@ -262,7 +263,7 @@ def test_new_home_months_may_fall_after_the_horizon(start: int) -> None:
 )
 def test_housing_outputs_after_the_horizon_are_empty(months: int, present: tuple[str, ...]) -> None:
     """Check that only housing outputs whose month is simulated are filled."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
     result = engine.run_simulation(scenario, market, n_paths=N_PATHS, months=months)
@@ -273,7 +274,7 @@ def test_housing_outputs_after_the_horizon_are_empty(months: int, present: tuple
 
 def test_without_remortgage_the_mortgage_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that a home without remortgaging keeps its mortgage terms and has no remortgage outputs."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     household = dataclasses.replace(
         scenario.household,
@@ -304,9 +305,7 @@ def test_without_remortgage_the_mortgage_is_unchanged(monkeypatch: pytest.Monkey
 def test_current_home_overrides() -> None:
     """Check that a scenario can override or remove the current home's remortgage."""
     schema = EventSchema(EventConfig, Timing, REGISTRY.config_types())
-    raw = event_household_to_mapping(
-        load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", schema)
-    )
+    raw = event_household_to_mapping(load_event_household(EARLIER_EXAMPLE, schema))
     raw["scenarios"][0]["overrides"] = [
         {"key": "mortgage.remortgage.fixed_until", "value": 18},
         {"key": "mortgage.purchase_price_gbp", "value": 410_000.0},
@@ -323,7 +322,7 @@ def test_current_home_overrides() -> None:
 def test_bind_home_is_absent_without_remortgage() -> None:
     """Check that remortgaging is not bound when the current home has none."""
     _, run = _run_state()
-    household = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0].household
+    household = load_scenarios(EARLIER_EXAMPLE)[0].household
     assert bind_home(household, run) is not None
     bare = dataclasses.replace(
         household, mortgage=dataclasses.replace(household.mortgage, remortgage=None)

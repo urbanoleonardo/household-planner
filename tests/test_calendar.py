@@ -13,9 +13,10 @@ from household_planner.config import ConfigError, EventSchema, load_event_househ
 from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import load_scenarios, resolve_scenarios
+from tests.example_fixture import EARLIER_EXAMPLE
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
-EXAMPLE_PATH = CONFIGS / "example_household.yaml"
+EXAMPLE_PATH = EARLIER_EXAMPLE
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 CALENDAR = Calendar(CalendarMonth(2030, 5))
 

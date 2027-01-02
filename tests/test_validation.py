@@ -16,10 +16,11 @@ from household_planner.config import (
 )
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
+from tests.example_fixture import EARLIER_EXAMPLE
 
 MARKET_PATH = DEFAULT_CONFIG_FOLDER / "example_market.yaml"
 MARKET = load_market_priors(MARKET_PATH)
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 
 
 def _changed(event_id: str, path: str, value: Any) -> ResolvedScenario:

@@ -5,14 +5,29 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 from functools import wraps
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from household_planner import engine
+from household_planner import config, engine
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import synthetic_fits
 
 _ORIGINAL_RUN = engine.run_simulation
+_ORIGINAL_CONFIG_FILE = config._config_file
+
+
+def _earlier_config_file(folder: Path, kind: str) -> Path:
+    """Serve the earlier example household in place of the repository's default."""
+    path = _ORIGINAL_CONFIG_FILE(folder, kind)
+    if kind == "household" and folder.resolve() == config.DEFAULT_CONFIG_FOLDER:
+        return EARLIER_EXAMPLE
+    return path
+
+
+# Test modules load the default config set at import time, so this applies at once.
+config._config_file = _earlier_config_file
 
 
 @wraps(_ORIGINAL_RUN)
@@ -40,6 +55,11 @@ _FILL_FITS = True
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """Leave the golden baseline and the missing-fit checks on the real engine."""
     global _FILL_FITS
+    config._config_file = (
+        _ORIGINAL_CONFIG_FILE
+        if item.path.name in {"test_config_scenarios.py", "test_example_household.py"}
+        else _earlier_config_file
+    )
     _FILL_FITS = item.path.name not in {
         "test_golden_baseline.py",
         "test_complete_fits.py",

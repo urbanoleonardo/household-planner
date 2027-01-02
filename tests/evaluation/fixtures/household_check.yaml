@@ -1,4 +1,4 @@
-# Synthetic comparison figures for configs/example_household.yaml.
+# Synthetic comparison figures for tests/fixtures/earlier_example_household.yaml.
 # These amounts follow that example. They are not a real household.
 
 data_version: synthetic-example-2026

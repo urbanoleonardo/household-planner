@@ -38,8 +38,9 @@ from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import Ledger, channel_total
 from household_planner.stress_cases import with_job_loss
 from household_planner.trace import MonthTrace, member_key, pension_key
+from tests.example_fixture import EARLIER_EXAMPLE
 
-EXAMPLE = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+EXAMPLE = load_scenarios(EARLIER_EXAMPLE)[0]
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 JOB = JobConfig(
     member="primary",

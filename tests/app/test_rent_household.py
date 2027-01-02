@@ -20,6 +20,7 @@ from app.layout import Shell
 from app.results import monthly
 from app.state import AppState
 from household_planner.config import ConfigSet, RentConfig
+from tests.example_fixture import EARLIER_EXAMPLE
 
 RENT = 1_400.0
 MORTGAGE_LABELS = (
@@ -85,11 +86,7 @@ def rent(mortgage: ConfigSet) -> ConfigSet:
 
 def test_rent_folder_loads_without_mortgage_fields(tmp_path: Path, mortgage: ConfigSet) -> None:
     """Check that a rent household folder loads and is valid to run."""
-    raw = yaml.safe_load(
-        (Path(__file__).resolve().parents[2] / "configs" / "example_household.yaml").read_text(
-            encoding="utf-8"
-        )
-    )
+    raw = yaml.safe_load((EARLIER_EXAMPLE).read_text(encoding="utf-8"))
     del raw["mortgage"]
     raw["rent"] = {"monthly_gbp": RENT}
     (tmp_path / "household.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")

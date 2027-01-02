@@ -20,8 +20,9 @@ from household_planner.household_sheet import SCHEMA
 from household_planner.ledger import HouseholdState, Mortgage
 from household_planner.result import SimulationResult, member_pension_metric
 from household_planner.trace import MonthTrace, pension_key
+from tests.example_fixture import EARLIER_EXAMPLE
 
-SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
+SCENARIOS = load_scenarios(EARLIER_EXAMPLE)
 SCENARIO = SCENARIOS[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
@@ -163,7 +164,7 @@ def _wealth(state: HouseholdState) -> float:
 
 
 def _load(**extra: float) -> EventHousehold:
-    raw = yaml.safe_load((DEFAULT_CONFIG_FOLDER / "example_household.yaml").read_text())
+    raw = yaml.safe_load((EARLIER_EXAMPLE).read_text())
     return event_household_from_mapping(raw | extra, SCHEMA)
 
 

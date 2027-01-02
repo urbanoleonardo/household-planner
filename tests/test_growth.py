@@ -37,9 +37,10 @@ from household_planner.ledger import (
 )
 from household_planner.macro import Inflation
 from household_planner.spending import SavingsPotRun, Spending, SpendingItemRun
+from tests.example_fixture import EARLIER_EXAMPLE
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
-HOUSEHOLD_PATH = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+HOUSEHOLD_PATH = EARLIER_EXAMPLE
 SCENARIO = load_scenarios(HOUSEHOLD_PATH)[0]
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 UK = UKJurisdiction()

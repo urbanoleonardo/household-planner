@@ -30,8 +30,9 @@ from household_planner.monthly import MonthlyRecorder
 from household_planner.result import MonthlyRange, SimulationResult, UnpaidSummary
 from household_planner.settlement import settle
 from household_planner.trace import CASH, UNPAID, MonthTrace, Tracer, account_key
+from tests.example_fixture import EARLIER_EXAMPLE
 
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 EMERGENCY = EmergencyFundConfig(10_000.0, 10_000.0, 0, 100.0)
 NO_RETURNS = cast(

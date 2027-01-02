@@ -11,9 +11,10 @@ from household_planner.events.scenario import load_scenarios
 from household_planner.fits import FitError, read_fit
 from household_planner.growth import typical_carry_forward_factor
 from household_planner.investments import USD_GBP
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import FITS_FOLDER, synthetic_fits
 
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
 
