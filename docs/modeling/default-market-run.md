@@ -40,6 +40,11 @@ Refreshing `fits/uk` copies the JSON saved fits from that outside folder. The or
 does not treat the synthetic Models fits as UK history. An external household folder with its
 own complete fit set still runs with those fits.
 
+When an external household folder has no `fits/` folder, or an empty one, the app supplies the
+complete set in `fits/uk` and names that set with the results. The engine still receives a
+complete set. If the folder's own `fits/` folder holds an incomplete or invalid set, the run
+stops.
+
 CI and the golden baseline use a complete synthetic saved-fit set stored in the repository and
 labeled synthetic. That set is the existing Models example fits in `app/models/example/fits/`,
 or a copy of them used only as test fixtures. Each of those files records a synthetic source
@@ -105,6 +110,9 @@ These examples use invented figures. They do not quote a household wealth range.
   stored set.
 - **External folder with its own fits.** A complete fit set in an external household folder
   still runs with those fits.
+- **External folder without fits.** An external household folder has no `fits/` folder. The
+  app loads the complete set in `fits/uk`, can quote a range, and says that it used the
+  built-in UK fits.
 - **Synthetic CPI draw.** One synthetic path draws a 2.50% mean, 0.45 persistence, and last
   year's CPI at 4.00%. This year's expected CPI is 2.50% + 0.45 × 1.50% = 3.175%, the same
   arithmetic as the inflation note. The figures are invented. They are not a UK fitted mean.

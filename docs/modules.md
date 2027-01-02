@@ -221,11 +221,13 @@ described in the [linked growth note](modeling/linked-growth.md).
 
 ### `src/household_planner/spending.py`
 
-Baseline spending: fixed bills, the estate charge, living costs, discretionary spending,
-named spending items, savings pots, and one-off shocks. A Spending change can take over a
-named item from its start month.
+Baseline spending: fixed bills, the estate charge, living costs, discretionary spending, rent,
+named spending items, savings pots, and one-off shocks. Rent follows cumulative CPI. Without
+its own growth setting, living costs vary around a level that follows cumulative CPI. A
+Spending change can take over a named item from its start month.
 
-- **Inputs:** spending and estate charge settings, savings pots, inflation, and the draw source.
+- **Inputs:** spending and estate charge settings, rent, savings pots, inflation, and the draw
+  source.
 - **Outputs:** monthly spending amounts for each path, and each pot's saving.
 
 ### `src/household_planner/inflation.py`
@@ -382,7 +384,8 @@ resampled history, scenario ranking, one-at-a-time sensitivity, and the four str
 ### `src/household_planner/evaluation/household_check.py`
 
 Compares an entered household with statements, payslips, spending, a mortgage, holdings,
-and published tax examples. See [Household checks](household-checks.md).
+and published tax examples. Each record group is optional, and a missing group is reported as
+skipped. See [Household checks](household-checks.md).
 
 - **Inputs:** a household folder with the household file and `household-check.yaml`.
 - **Outputs:** a scorecard with each check's value, band, status, and data version.
@@ -391,7 +394,9 @@ and published tax examples. See [Household checks](household-checks.md).
 
 Writes the whole-engine scorecard, the household-check scorecard, or both. The command
 `python -m household_planner.evaluation --sources DATA_FOLDER` runs the whole-engine checks,
-and `--household-check FOLDER` runs the household checks. A household
+and `--household-check FOLDER` runs the household checks. With both, the whole-engine checks
+run on that household and `household-check.yaml` is optional. `--scenario NAME` chooses the
+scenarios for the whole-engine checks. A household
 folder outside the repository keeps its scorecard in that folder. The market series folder
 must sit outside the repository.
 
@@ -500,7 +505,7 @@ and mobile. It holds no simulation logic.
 | `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs |
 | `app/state.py` | The state of one app session |
 | `app/adapter.py` | Loads config sets and runs their scenarios on the engine, keeping each future's final wealth so scenarios can be compared on the same futures, and a few futures of total wealth for the wealth-over-time chart |
-| `app/fits.py` | Reads saved fits, including the UK historical set in `fits/uk`, which the app also uses for an external config folder with no `fits/` folder or an empty one |
+| `app/fits.py` | Reads saved fits. `load_run_fits` picks the set for a run: the config folder's own `fits/` folder, or the UK historical set in `fits/uk` when there is no external folder or its `fits/` folder is missing or empty |
 | `app/run.py` | Run controls, progress, and cancellation |
 | `app/edits.py` | Tracking and resetting edits to config objects |
 | `app/outputs.py` | Labels, groups, and money bases for the engine's outputs |
@@ -536,8 +541,11 @@ and a New job use the same job form. Validation problems appear where they can b
 
 ### `app/results/`
 
-The results column. It compares scenarios side by side and against a reference scenario,
-shows how often one scenario ends ahead of another on the same futures, draws total wealth
+The results column. It opens with a decision summary from `app/results/summary.py`, which
+shows how often each scenario ends ahead of the reference on the same futures, the typical
+paired gap and its range, and how often the household could not buy a New home. The summary
+also lists events that start after the run ends and offers to extend the run and rerun it.
+The column then compares scenarios side by side and against the reference scenario, draws total wealth
 over time with the typical line, the 10th and 90th percentile lines, and a few simulated
 futures, shows the four stress cases beside the wealth range, and shows monthly metrics
 across the simulation period.

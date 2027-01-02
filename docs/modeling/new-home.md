@@ -34,7 +34,7 @@ the New home amounts. The reserve is then in the same money as that month's bala
 
 A New home newly created in the app stores `amount_basis: today` and enters the price in
 today's money. A config that leaves out `amount_basis` is read as `today`, so the entered
-price is start-month money and is converted to the purchase month. A file that already names
+price is today's money and is carried forward to the purchase month. A file that already names
 `today` or `start_month` keeps that basis. New home events carried over from before the
 future-amounts rule store `amount_basis: start_month`.
 

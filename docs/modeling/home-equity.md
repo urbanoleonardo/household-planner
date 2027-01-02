@@ -31,7 +31,9 @@ savings. Equity is not spent to cover a month.
 - Wealth by person splits home equity equally among the adults. Children get no share. Each
   adult's wealth is that adult's pension, an equal share of accessible savings, and an equal
   share of home equity, in today's money. A rent start adds zero equity to each adult.
-  Negative equity is shared the same way.
+  Negative equity is shared the same way. **Superseded** in part: when a rent start buys a
+  New home, each adult gets an equal share of that home's equity. See
+  [New home purchase](new-home.md).
 
 A later purchase or sale is not part of this rule. New home still reports a budget. It does
 not buy a home, sell a home, or change selling costs. Rent, market models, and the savings-draw

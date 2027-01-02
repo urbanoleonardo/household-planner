@@ -19,8 +19,11 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Add and edit New job, Child, New home, and Spending change events on a timeline, for one
   scenario or for all of them.
 - Choose which scenarios to run and simulate 10,000 or 50,000 futures for each.
-- Compare each scenario's typical wealth and its range of outcomes against a chosen scenario,
-  and see how often one scenario ends ahead of the other on the same futures.
+- Start with a decision summary that shows, for each scenario, how often it ends ahead of a
+  chosen scenario on the same futures and the typical gap between them, with its range. The
+  summary lists events that start after the run ends, offers to extend the run to include
+  them, and shows how often the household could not buy a New home.
+- Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
 - See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
   loss, and a Bank of England stress path.
 - See total wealth over the simulated months, with the typical line, the pessimistic and optimistic lines, and a few simulated futures.
@@ -151,7 +154,7 @@ folder unchanged. Start the app with the new folder. A household with no jobs al
 
 You do not need to fit any models for your own household. When the config folder has no
 `fits/` folder, or an empty one, the app runs with the UK historical fits in `fits/uk` and
-says so in the assumptions shown with the results.
+says so in the **Economic drivers used for these results** panel above the results.
 
 To use your own fitted models, [fit them](#fit-economic-models) into a `fits/` folder inside
 that config folder. A complete set there is used instead of the committed UK historical fits.
@@ -230,11 +233,12 @@ The [module map](docs/modules.md) names every module.
 - Total wealth is accessible savings plus pensions plus home equity. Home equity is the
   home's value minus the mortgage still owed. It is not cash. A rent start adds zero home
   equity until a New home buys. Child savings stay separate.
+- By default, living costs vary from month to month around a level that follows CPI.
 - When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
   The remortgage pot, pensions, and child savings are not drawn.
 - A household starts with either a mortgage or rent. Until a New home buys, a rent start pays
-  the entered rent as housing spending, with no mortgage, no home-value growth, and no home
-  equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
+  the entered rent, adjusted for CPI, as housing spending, with no mortgage, no home-value
+  growth, and no home equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
   than that month's interest, the unpaid interest is added to the balance.
 - A scenario holds at most one New home, and each future tries to buy once, in its start
   month. The highest monthly mortgage payment is the only limit on borrowing. A New home
@@ -276,8 +280,20 @@ The `--sources` folder sits outside the repository and holds these downloaded fi
 
 The [stress cases note](docs/modeling/stress-cases.md#sources) names their publishers. The
 command uses the example household and `fits/uk` by default. Add `--fits`, `--paths`, or
-`--seed` to change the run, and `--out` to write the scorecard to a file. To compare a
-household with its own records, see [Household checks](docs/household-checks.md).
+`--seed` to change the run, and `--out` to write the scorecard to a file. Add `--scenario NAME`
+to check chosen scenarios only, and repeat it to choose several.
+
+To run the same checks on your own household, add `--household-check`. The scorecard is then
+written in that household's folder:
+
+```bash
+uv run python -m household_planner.evaluation \
+  --household-check ~/household-planner-data --sources ~/household-planner-market-data
+```
+
+If that folder holds `household-check.yaml`, the command also compares the household with its
+own records. Each group of records in that file is optional, and a missing group is skipped.
+Use `--household-check` alone to run only those [household checks](docs/household-checks.md).
 
 ## How it's built
 

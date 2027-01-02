@@ -14,8 +14,13 @@ release yet.
 ### What you can do
 
 - Run the local web app, on desktop or mobile, to edit the starting setup, add life events on
-  a timeline, and compare scenarios side by side and month by month, including how often one
-  scenario ends ahead of another on the same futures.
+  a timeline, and compare scenarios side by side and month by month.
+- Start with a decision summary that shows, for each scenario, how often it ends ahead of a
+  chosen scenario on the same futures and the typical gap between them, with its range. The
+  summary lists events that start after the run ends, offers to extend the run to include
+  them, and shows how often the household could not buy a New home.
+- Edit the market inputs that still affect a run. The app hides the unused ones, and the home
+  input is labeled **Home value today**.
 - See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
   loss, and a Bank of England stress path.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the
@@ -32,7 +37,8 @@ release yet.
   and bond returns, the US dollar exchange rate, and the correlations between these drivers.
   Every quoted wealth range uses a complete saved-fit set. The ordinary app run uses the UK
   historical fits stored in `fits/uk`. An external config folder with no `fits/` folder, or an
-  empty one, uses the same set. A complete set in that folder replaces it.
+  empty one, uses the same set. A complete set in that folder replaces it, and an incomplete
+  or invalid set stops the run.
 - Value share awards with the stock market and the exchange rate,
   and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.
@@ -40,7 +46,10 @@ release yet.
   in `~/.household-planner/saved-sets`, or in the folder named by
   `HOUSEHOLD_PLANNER_SAVED_SETS`.
 - Check the simulator against historical market data with
-  `uv run python -m household_planner.evaluation --sources DATA_FOLDER`.
+  `uv run python -m household_planner.evaluation --sources DATA_FOLDER`. Add `--scenario NAME`
+  to choose scenarios, or `--household-check FOLDER` to check your own household.
+- Compare a household with its own records. Each group of records is optional, and the
+  whole-engine checks run on a household that has no records file.
 - Keep personal data in a folder outside the repository. The repository contains only synthetic
   examples. A household file without `simulation_months` runs for 60 months.
 
@@ -54,11 +63,12 @@ The [README](README.md) explains how to install the tool, run the app, and fit t
 - Total wealth is accessible savings plus pensions plus home equity. Home equity is the home's
   value minus the mortgage still owed. It is not cash. A rent start adds zero home equity
   until a New home buys. Child savings stay separate.
+- By default, living costs vary from month to month around a level that follows CPI.
 - When spending exceeds income and cash runs out, savings pots are spent first, then the ISA.
   The remortgage pot, pensions, and child savings are not drawn.
 - A household starts with either a mortgage or rent. Until a New home buys, a rent start pays
-  the entered rent as housing spending, with no mortgage, no home-value growth, and no home
-  equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
+  the entered rent, adjusted for CPI, as housing spending, with no mortgage, no home-value
+  growth, and no home equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
   than that month's interest, the unpaid interest is added to the balance.
 - A scenario holds at most one New home, and each future tries to buy once, in its start
   month. The highest monthly mortgage payment is the only limit on borrowing. A New home

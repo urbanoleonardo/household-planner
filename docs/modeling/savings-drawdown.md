@@ -149,7 +149,7 @@ Median ending wealth is £680,320, £655,848, £691,179, and £670,501 on those 
   from the ISA.
 - Reported total wealth still leaves out home equity. **Superseded:** total wealth now includes home
   equity. See [Home equity](home-equity.md).
-- Rent stays at the entered amount.
+- Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes.
 - New home still reports a budget. It does not buy a home. **Superseded:** a New home now buys a home.
   See [New home purchase](new-home.md).
 - Market drivers are unchanged.

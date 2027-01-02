@@ -101,8 +101,11 @@ stay unchanged.
 - A payment smaller than the interest still does not raise the balance. **Superseded:** unpaid interest is now added to the balance. See [Mortgage interest shortfall](mortgage-interest-shortfall.md).
 - The current loan still keeps its starting rate and payment until a remortgage.
 - Rent stays at the entered amount.
-- New home still reports a budget. It does not buy a home. **Superseded:** a New home now buys a home and sells the current one. See [New home purchase](new-home.md).
-- Reported total wealth still leaves out home equity. **Superseded:** total wealth now includes home equity. See [Home equity](home-equity.md).
+- New home still reports a budget. It does not buy a home.
+- Reported total wealth still leaves out home equity.
+
+**Superseded:** a New home now buys a home and sells the current one. See
+[New home purchase](new-home.md). **Superseded:** total wealth now includes home equity. See [Home equity](home-equity.md).
 
 ## Reproducing
 
