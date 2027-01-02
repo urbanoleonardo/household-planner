@@ -18,8 +18,10 @@ from app.adapter import (
     ScenarioResult,
     StressOutcome,
     load_inputs,
+    missing_stress_cases,
     run_one_stress,
     run_scenarios,
+    stress_data_help,
     stress_sources_folder,
 )
 from app.fits import LoadedFit
@@ -28,6 +30,7 @@ from app.outputs import (
     STRESS_BADGE,
     STRESS_CASES,
     STRESS_FAILED,
+    STRESS_PENDING,
     STRESS_TITLE,
     STRESS_TOPIC,
     stress_about,
@@ -38,8 +41,25 @@ from app.outputs import (
 from app.state import AppState
 from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigSet
 from household_planner.config_io import REPOSITORY_ROOT
-from household_planner.stress_cases import CASES, JOB_LOSS
+from household_planner.stress_cases import (
+    BANK,
+    BANK_FILE,
+    CASES,
+    CRASH,
+    DEVELOPED_FILE,
+    EXCHANGE_FILE,
+    HPI_FILE,
+    INFLATION,
+    JOB_LOSS,
+    US_LARGE_CAP_FILE,
+)
 from tests.synthetic_fits import synthetic_fits
+
+
+@pytest.fixture(autouse=True)
+def no_sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test without market data for the stress cases."""
+    monkeypatch.delenv("HOUSEHOLD_PLANNER_STRESS_SOURCES", raising=False)
 
 
 @pytest.fixture(scope="module")
@@ -232,50 +252,104 @@ def test_stress_sources_stay_outside_the_repository(
     assert DEFAULT_CONFIG_FOLDER.resolve().is_relative_to(REPOSITORY_ROOT)
 
 
+def test_missing_stress_data_is_found_per_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check which cases lack data files and where the help says to put them."""
+    assert missing_stress_cases(None) == (CRASH, INFLATION, BANK)
+    assert missing_stress_cases(tmp_path) == (CRASH, INFLATION, BANK)
+    assert missing_stress_cases(DEFAULT_CONFIG_FOLDER) == (CRASH, INFLATION, BANK)
+    assert "restart the app with HOUSEHOLD_PLANNER_STRESS_SOURCES" in stress_data_help()
+    assert "stress-data folder" in stress_data_help(tmp_path)
+
+    for name in (HPI_FILE, DEVELOPED_FILE, US_LARGE_CAP_FILE, EXCHANGE_FILE):
+        (tmp_path / name).touch()
+    assert missing_stress_cases(tmp_path) == (BANK,)
+    (tmp_path / BANK_FILE).touch()
+    assert missing_stress_cases(tmp_path) == ()
+    monkeypatch.setenv("HOUSEHOLD_PLANNER_STRESS_SOURCES", str(tmp_path))
+    assert "the folder named by HOUSEHOLD_PLANNER_STRESS_SOURCES" in stress_data_help()
+
+
+def test_missing_market_data_shows_one_message(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that cases without data collapse into one line and only job loss runs."""
+    state = _state(config, _with_fits(runs))
+    monkeypatch.setattr(
+        "app.run.run_one_stress",
+        lambda _config, name, case, **_kwargs: StressOutcome(case, name, 333_000),
+    )
+
+    async def check(user: User, shell: Shell) -> None:
+        (message,) = user.find(marker="stress-missing").elements
+        assert isinstance(message, ui.label)
+        assert "HOUSEHOLD_PLANNER_STRESS_SOURCES" in message.text
+        assert "Available: Job loss." in _card_text(user, "stress-cases")
+        await user.should_not_see(marker=f"card-stress:{runs[0].name}")
+
+        user.find(marker="stress-run").click()
+        await _until(lambda: bool(state.stress) and not state.running)
+        assert {item.case for item in state.stress} == {JOB_LOSS}
+        assert len(user.find(marker="stress-missing").elements) == 1
+        assert "£333,000" in _card_text(user, f"stress:{JOB_LOSS}")
+        assert "£333,000" in _card_text(user, f"card-stress:{runs[0].name}")
+        await user.should_not_see(marker=f"stress:{CRASH}")
+        await user.should_not_see(marker="stress-retry")
+        await user.should_not_see("Did not finish")
+
+    _visit(state, check)
+
+
 def test_progress_cancel_and_failed_run_keep_the_range(
     config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Check stress progress, Cancel, and a failed market case after the range is quoted."""
-    sample = {run.name: run for run in _with_fits(runs)}
+    """Check stress progress, Cancel across a reload, and a failed case beside the range."""
+    state = _state(config, _with_fits(runs))
+    quoted = state.results
     gate = threading.Event()
-    gate.set()
-
-    def simulate(
-        _: ConfigSet, chosen: tuple[str, ...], *, n_paths: int, seed: int, fits: object = None
-    ) -> object:
-        del n_paths, seed
-        for name in chosen:
-            run = sample[name]
-            yield run if not fits else replace(run, fits=fits)  # type: ignore[arg-type]
 
     def stress(_config: ConfigSet, name: str, case: str, **_kwargs: object) -> StressOutcome:
         assert gate.wait(10)
         if case == CASES[0]:
-            return StressOutcome(case, name, error="2008-style crash: market series are missing.")
+            raise RuntimeError("synthetic failure")
         return StressOutcome(case, name, 333_000)
 
-    monkeypatch.setattr("app.layout.run_scenarios", simulate)
     monkeypatch.setattr("app.run.run_one_stress", stress)
-    state = AppState(config, "Example", n_paths=5)
+    monkeypatch.setattr("app.run.missing_stress_cases", lambda _sources: ())
+    total = len(quoted) * len(CASES)
 
     async def check(user: User, shell: Shell) -> None:
-        user.find("Run simulation").click()
-        await user.should_see("Side by side", retries=100)
-        await user.should_see("Assumptions for this range")
-        await _until(lambda: not state.running)
-        await user.should_see("Did not finish")
-        await user.should_see("£333,000")
-        assert state.results
-        quoted = state.results
-
-        gate.clear()
-        user.find(marker="stress-retry").click()
-        await user.should_see("Cancel")
+        await user.should_not_see(marker="stress-missing")
+        user.find(marker="stress-run").click()
+        await user.should_see(f"Running {CASES[0]} · {quoted[0].name} (1 of {total})")
+        await user.should_see(STRESS_PENDING)
         await user.should_see("Typical")
+
+        await user.open("/")
+        await user.should_see(STRESS_PENDING)
         user.find("Cancel").click()
         gate.set()
         await _until(lambda: not state.running)
-        assert state.results == quoted
+        assert state.results == quoted and state.stress == ()
         await user.should_see("Wealth in")
+
+        user.find(marker="stress-run").click()
+        await _until(lambda: bool(state.stress) and not state.running)
+        await user.should_see("Did not finish")
+        await user.should_see("synthetic failure")
+        await user.should_see("£333,000")
+        assert len(user.find(marker="stress-retry").elements) == 1
+        earlier = state.stress
+
+        await user.open("/")
+        await user.should_see("£333,000")
+        gate.clear()
+        user.find(marker="stress-retry").click()
+        await user.should_see("Cancel")
+        user.find("Cancel").click()
+        gate.set()
+        await _until(lambda: not state.running)
+        assert state.results == quoted and state.stress == earlier
 
     _visit(state, check)

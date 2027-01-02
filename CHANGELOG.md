@@ -21,8 +21,12 @@ release yet.
   them, and shows how often the household could not buy a New home.
 - Edit the market inputs that still affect a run. The app hides the unused ones, and the home
   input is labeled **Home value today**.
-- See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
-  loss, and a Bank of England stress path.
+- Simulate 10,000 futures by default in the app, or choose 50,000.
+- Run four stress cases on request beside the wealth range, and cancel them: a 2008-style
+  crash, 2022-style inflation, job loss, and a Bank of England stress path. When market data
+  is missing, one message explains how to get it.
+- Reload the page and keep edits and results. The app warns before you leave with unsaved
+  edits and keeps one tab active.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the
   README uses the UK historical fits in `fits/uk`.
 - Model life events with reusable building blocks: a New job that replaces one person's

@@ -40,7 +40,7 @@ class AppState:
             Without that folder, or when it has no saved fits, the committed UK historical fits
             are used.
         fits: The saved fits for the next run.
-        stress: Named stress cases from the last run, beside the Monte Carlo range.
+        stress: Named stress cases run on request for `results`, beside the Monte Carlo range.
         page: The newest page that shows this state, which the next page takes over from.
     """
 
