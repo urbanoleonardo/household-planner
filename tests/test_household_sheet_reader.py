@@ -116,10 +116,12 @@ def _capture_budget(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     seen: dict[str, float] = {}
     original = housing.solve_max_house
 
-    def capture(max_loan: float, usable: float, fees: float, jurisdiction: Any) -> float:
+    def capture(
+        max_loan: float, usable: float, fees: float, jurisdiction: Any, max_ltv: float
+    ) -> float:
         seen["loan"] = max_loan
         seen["usable"] = usable
-        return original(max_loan, usable, fees, jurisdiction)
+        return original(max_loan, usable, fees, jurisdiction, max_ltv)
 
     monkeypatch.setattr(housing, "solve_max_house", capture)
     return seen

@@ -29,6 +29,7 @@ def solve_max_house(
     usable_pool: float,
     other_fees: float,
     jurisdiction: Jurisdiction | None = None,
+    max_ltv: float = 1.0,
 ) -> float:
     """Return the highest home price that a loan and savings can buy.
 
@@ -37,6 +38,7 @@ def solve_max_house(
         usable_pool: Savings available for the purchase.
         other_fees: Moving costs other than property transaction tax.
         jurisdiction: Country rules for the property transaction tax. Defaults to the UK.
+        max_ltv: Largest loan as a share of the price.
 
     Returns:
         The price left after the fees and the transaction tax on that price, or 0.
@@ -46,7 +48,24 @@ def solve_max_house(
     price = max(0.0, budget - 35_000.0)
     for _ in range(25):
         price = max(0.0, budget - jur.property_transaction_tax(price))
-    return price
+    if max_ltv * price >= max_loan:
+        return price
+    spare = usable_pool - other_fees
+    if spare <= 0.0:
+        return 0.0
+
+    def affordable(candidate: float) -> bool:
+        loan = min(max_loan, max_ltv * candidate)
+        return loan + spare >= candidate + jur.property_transaction_tax(candidate)
+
+    low, high = 0.0, price
+    for _ in range(60):
+        middle = (low + high) / 2.0
+        if affordable(middle):
+            low = middle
+        else:
+            high = middle
+    return low
 
 
 def monthly_pmt(

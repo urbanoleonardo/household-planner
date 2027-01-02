@@ -28,6 +28,7 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Stress cases](stress-cases.md) | Four named cases sit beside the wealth range: a 2008-style crash, 2022-style inflation, job loss, and a Bank of England stress path. Each stays separate from the 10th percentile. | Accepted |
 | [Temporary job loss](temporary-job-loss.md) | The job loss case pauses the highest-paid job for six months. One command downloads the market data for the other cases. | Accepted |
 | [New home purchase](new-home.md) | A New home buys a priced home in its start month, selling the current home when the household owns one. A future that cannot afford the price stays put. | Accepted |
+| [New home price growth and lending limits](new-home-limits.md) | A New home price in today's money follows house prices, and the loan is capped at 4.5 times household income and 95% of the price by default. | Accepted |
 
 Every quoted wealth range uses a complete saved-fit set. The ordinary run loads the UK
 historical saved fits in `fits/uk`. CI and the golden baseline use the synthetic Models fits.

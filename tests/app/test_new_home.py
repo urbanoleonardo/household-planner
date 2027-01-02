@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 pytest.importorskip("nicegui")
@@ -14,6 +15,7 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs, run_scenarios
+from app.fits import engine_fits
 from app.inputs.timeline import summary
 from app.layout import Shell
 from app.outputs import BUDGET_NOTE, START_MONTH_NOTE
@@ -21,7 +23,8 @@ from app.results import charts
 from app.state import AppState
 from app.storage import Store
 from household_planner.config import ConfigSet
-from household_planner.growth import typical_carry_forward_factor
+from household_planner.engine import run_simulation
+from household_planner.events.scenario import resolve_scenarios
 
 CONFIG: ConfigSet = load_inputs()
 FIRST = CONFIG.household.scenarios[0].name
@@ -88,8 +91,8 @@ def test_price_is_labeled_edited_reset_and_saved(tmp_path: Path) -> None:
         await user.should_see(marker="today:config.move_fees_gbp")
         await user.should_see(marker="today:config.contingency_gbp")
         await user.should_see(marker="home-future-note")
-        await user.should_see("one-off amount such as the price")
-        await user.should_see("does not follow its own growth")
+        await user.should_see("House prices carry the price forward")
+        await user.should_see("with typical house price growth")
         _set(user, "config.price_gbp", "0")
         await user.should_see("Must be above 0.")
         _set(user, "config.price_gbp", "400000")
@@ -114,6 +117,28 @@ def test_price_is_labeled_edited_reset_and_saved(tmp_path: Path) -> None:
         _open_home(user)
         user.find(marker="editor-reset-all").click()
         assert _home(state).config.price_gbp == EXAMPLE_PRICE
+
+    _visit(check)
+
+
+def test_lending_limits_are_edited_and_saved(tmp_path: Path) -> None:
+    """Check that both limits can be edited and that an empty income limit means none."""
+    store = Store(tmp_path / "saved")
+
+    async def check(user: User, state: AppState) -> None:
+        _open_home(user)
+        await user.should_see("Highest loan for income")
+        await user.should_see("Highest loan-to-value")
+        _set(user, "config.max_ltv", "90")
+        assert _home(state).config.max_ltv == pytest.approx(0.90)
+        _set(user, "config.max_loan_to_income", "")
+        assert _home(state).config.max_loan_to_income is None
+        assert state.config is not None
+        store.save("Plan", state.config, {})
+        loaded, _settings = store.load("Plan")
+        saved = next(event for event in loaded.household.shared_events if event.id == "home")
+        assert saved.config.max_loan_to_income is None
+        assert saved.config.max_ltv == pytest.approx(0.90)
 
     _visit(check)
 
@@ -147,7 +172,17 @@ def test_results_compare_the_price_with_the_budget() -> None:
     state = AppState(CONFIG, "Example", n_paths=5)
     (run,) = run_scenarios(CONFIG, [FIRST], n_paths=5, months=120, fits=state.fits.used)
     outputs = {output.key: output for output in run.outputs}
-    fit = state.fits.used["cpi"].fit
+    scenario = resolve_scenarios(CONFIG.household)[0]
+    market = run_simulation(
+        scenario,
+        CONFIG.market,
+        n_paths=5,
+        months=120,
+        fits=engine_fits(state.fits.used),
+        market_paths="paths",
+    ).market_paths
+    assert market is not None
+    index = np.cumprod(1.0 + market["house_prices_nominal"].values, axis=0)
     for budget_key, price_key, month in (
         ("home_budget_1", "home_price_1", 72),
         ("home_budget_2", "home_price_2", 84),
@@ -156,7 +191,7 @@ def test_results_compare_the_price_with_the_budget() -> None:
         budget, price = outputs[budget_key], outputs[price_key]
         assert budget.check_month == price.check_month == month
         assert budget.basis is price.basis
-        expected = round(EXAMPLE_PRICE * typical_carry_forward_factor(CONFIG.market, month, fit))
+        expected = round(EXAMPLE_PRICE * float(np.median(index[month])))
         assert price.value == expected
         assert price.label.startswith("New home price in ")
     assert outputs["could_not_buy_pct"].value is not None

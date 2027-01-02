@@ -113,3 +113,24 @@ def home_growth(macro: Macro, home: LoanConfig | None) -> HousePriceProcess | No
     else:
         process.select(home)
     return process
+
+
+def typical_house_price_index(cpi: SavedFit, houses: SavedFit, month: int) -> float:
+    """Return the typical house price index through `month`, including that month's growth.
+
+    Each parameter draw follows its expected yearly growth without shocks. The index is the
+    product of the median CPI growth and the median real house price growth.
+    """
+    from household_planner.growth import typical_carry_forward_factor
+
+    months = month + 1
+    mean = np.asarray(houses.draws["mean"], dtype=float)
+    persistence = np.asarray(houses.draws["persistence"], dtype=float)
+    current = np.full(mean.shape, float(houses.initial_state["real_growth"]))
+    index = np.ones(mean.shape)
+    for year in range(-(-months // MONTHS_PER_YEAR)):
+        current = np.maximum(mean + persistence * (current - mean), MIN_GROWTH)
+        held = min(MONTHS_PER_YEAR, months - year * MONTHS_PER_YEAR)
+        index = index * (1.0 + current) ** (held / MONTHS_PER_YEAR)
+    prices = typical_carry_forward_factor(None, months, cpi)
+    return prices * float(np.median(index))

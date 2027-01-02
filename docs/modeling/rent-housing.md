@@ -47,7 +47,7 @@ a home the household does not own as still owned.
 
 The check uses that event's own highest monthly mortgage payment and mortgage term, and the
 market mortgage rate of the check month. The new loan's loan-to-value is not known until the
-purchase price is known, so the check adds no loan-to-value premium.
+purchase price is known, so the check adds no loan-to-value premium. **Superseded** in part: income and loan-to-value limits now also cap the loan. See [New home price growth and lending limits](new-home-limits.md).
 
 - With saved interest-rate fits, the rate is that year's 75% loan-to-value mortgage rate.
 - Without those fits, the rate is the fixed assumptions' mortgage rate before the loan-to-value
@@ -147,7 +147,7 @@ equity and the current mortgage balance are zero.
 
 At a market mortgage rate of 4.80%, the loan that payment repays is £176,789.77. At 4.50%, the
 loan would be £182,249.16. The rent check uses the market rate, so it uses £176,789.77 when
-that rate is 4.80%.
+that rate is 4.80%. **Superseded** in part: income and loan-to-value limits now also cap the loan. See [New home price growth and lending limits](new-home-limits.md).
 
 The check does not add the synthetic example's starting equity of £96,911.00. A check that
 treated the rent household as still owning that home would count equity the household does not

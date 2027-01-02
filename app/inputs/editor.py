@@ -683,9 +683,9 @@ class _Editor:
         month = month_label(self.calendar.month_at(0 if start is None else start))
         note = (
             "Amounts marked today's money are entered at today's prices. "
-            f"Inflation carries them forward to {month} for the purchase, "
-            "and to each earlier check month when the budget is checked. "
-            "A one-off amount such as the price does not follow its own growth."
+            "House prices carry the price forward and inflation carries the other amounts, "
+            f"to {month} for the purchase and to each earlier check month when the budget is "
+            "checked."
         )
         home = self.form._group_elements.get("Home")
         parent = holder

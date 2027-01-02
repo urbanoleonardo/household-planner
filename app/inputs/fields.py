@@ -569,6 +569,13 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
                 "Highest monthly payment for the next home", today=True
             ),
             "mortgage_term_months": _count("New mortgage term", above=0),
+            "max_loan_to_income": _factor(
+                "Highest loan for income",
+                "times household salary",
+                above=0,
+                hint="Leave empty for no limit.",
+            ),
+            "max_ltv": _share("Highest loan-to-value", "% of the price", low=None, above=0),
         },
         "Moving costs": {
             "move_fees_gbp": _money("Moving fees", today=True),

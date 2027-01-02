@@ -54,7 +54,7 @@ month `m`.
 ### New home
 
 The price, the highest monthly mortgage payment, the moving fees, and the extra savings kept
-aside are scaled. The mortgage term is not an amount and is unchanged.
+aside are scaled. The mortgage term is not an amount and is unchanged. **Superseded** in part: the price now follows house prices. See [New home price growth and lending limits](new-home-limits.md).
 
 - The purchase in the start month uses the factor for that month.
 - An earlier budget check uses the factor for the check month, because inflation up to the start
@@ -144,7 +144,7 @@ Unless stated otherwise, CPI is 3% a year in every month and `amount_basis` is `
   £206.51 in month 12.
 - **New home.** At month 60, a £400,000 price becomes £463,709.63, a £2,500 payment limit
   becomes £2,898.19, £8,000 of fees become £9,274.19, and £15,000 kept aside becomes £17,389.11.
-  An earlier budget check at month 48 uses a price of £450,203.52.
+  An earlier budget check at month 48 uses a price of £450,203.52. **Superseded** in part: the price now follows house prices. See [New home price growth and lending limits](new-home-limits.md).
 - **Start-month basis.** With `amount_basis: start_month`, a £50,000 salary at month 12 stays
   £50,000.
 - **Illustrative figure.** With the example market assumptions, the typical factor at month 24
@@ -181,7 +181,7 @@ the figure entered.
 ## Limits
 
 - CPI stands in for every covered amount. Pay, share awards, and house prices can move
-  differently from consumer prices before the event starts.
+  differently from consumer prices before the event starts. **Superseded** in part: the price now follows house prices. See [New home price growth and lending limits](new-home-limits.md).
 - The RSU grant is in US dollars and is scaled by UK CPI. With saved investment fits, the
   exchange rate has also moved by the job's start, so the grant's value in pounds changes by
   both.

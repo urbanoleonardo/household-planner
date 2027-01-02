@@ -11,11 +11,8 @@ from typing import Any
 
 from household_planner.calendar import CalendarMonth
 from household_planner.config import MarketPriors
-from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.events.housing import HOUSE_REPORTS, NewHomePrimitive, budget_months
 from household_planner.events.scenario import ResolvedScenario
-from household_planner.fits import SavedFit, read_fit
-from household_planner.growth import typical_carry_forward_factor
 from household_planner.result import SimulationResult
 
 
@@ -53,7 +50,8 @@ class Group(StrEnum):
 
 BUDGET_NOTE = (
     "Typical budget for a next home, in the money of the month that checks it. "
-    "The price is carried into that same month's money, so the two can be compared. "
+    "The typical price follows house prices into that same month's money, so the two can be "
+    "compared. "
     "A price below the typical budget can still fail on some futures."
 )
 START_MONTH_NOTE = (
@@ -292,7 +290,6 @@ def housing_note(outputs: Iterable[Output]) -> str:
 
 HOUSE_PRICES = ("home_price_1", "home_price_2", "home_price_3")
 """The new-home price outputs, in the same check order as `HOUSE_REPORTS`."""
-_EXAMPLE_CPI = REPOSITORY_ROOT / "app" / "models" / "example" / "fits" / "cpi.json"
 
 
 SAVINGS_CASH = "savings_emergency_cash"
@@ -393,23 +390,10 @@ def _housing_months(scenario: ResolvedScenario, horizon: int) -> dict[str, int]:
     return months
 
 
-def _example_cpi() -> SavedFit:
-    """Return the synthetic CPI fit used when a test run omitted the saved fits."""
-    return read_fit(_EXAMPLE_CPI)
-
-
 def _new_home(scenario: ResolvedScenario, horizon: int) -> Any:
     """Return the scenario's New home event, if it has one."""
     view = scenario.view(horizon)
     return next((event for event in view.events if event.type == NewHomePrimitive.type), None)
-
-
-def _price_in_month(event: Any, month: int, market: MarketPriors, cpi: SavedFit) -> int:
-    """Return the new-home price in the money of `month`."""
-    price = float(event.config.price_gbp)
-    if event.config.amount_basis == "today":
-        price *= typical_carry_forward_factor(market, month, cpi)
-    return round(price)
 
 
 def describe_outputs(
@@ -417,7 +401,6 @@ def describe_outputs(
     scenario: ResolvedScenario,
     market: MarketPriors,
     horizon: int,
-    cpi: SavedFit | None = None,
 ) -> tuple[Output, ...]:
     """Label every output of one scenario's result.
 
@@ -426,8 +409,6 @@ def describe_outputs(
         scenario: The scenario that produced the result.
         market: The market assumptions used for the run.
         horizon: Number of simulated months.
-        cpi: The CPI fit of the run, used to carry a today's-money price into each check month.
-            `None` uses the synthetic example fit, which matches tests that omit saved fits.
 
     Returns:
         The outputs in display order, grouped by the question they answer.
@@ -441,7 +422,7 @@ def describe_outputs(
     checks = {key: f"(check {i})" for i, key in enumerate(HOUSE_REPORTS, start=1)}
     checks |= {key: f"(check {i})" for i, key in enumerate(HOUSE_PRICES, start=1)}
     home = _new_home(scenario, horizon)
-    fit = _example_cpi() if cpi is None else cpi
+    prices: dict[str, int] = dict(zip(HOUSE_PRICES, result.home_prices, strict=False))
     outputs = []
     for key, label, basis, group in _OUTPUTS:
         month = months.get(key) if key in checks else None
@@ -450,11 +431,7 @@ def describe_outputs(
         text = label.format(ltv=ltv, cash=cash, when=when)
         if is_price(key):
             late = month is not None and month >= horizon
-            value = (
-                None
-                if home is None or month is None or late
-                else _price_in_month(home, month, market, fit)
-            )
+            value = None if home is None or month is None or late else prices.get(key)
             if home is not None and home.config.amount_basis != "today" and date is not None:
                 text = f"New home price in {date} ({START_MONTH_MARK})"
         else:

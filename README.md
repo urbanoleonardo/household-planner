@@ -10,7 +10,7 @@ Child event covers birth, childcare, and income caps. A New home buys a home at 
 selling the current home if the household owns one. A future that cannot afford the price
 stays where it is. A Spending change adds, changes, or stops a named spending item. Each kind
 of event is reusable and has its own config. Amounts for a later New job, New home, or
-Spending change are entered in today's money and carried forward with inflation. The simulator runs thousands of
+Spending change are entered in today's money and carried forward with inflation, except the New home price, which follows house prices. The simulator runs thousands of
 possible futures and shows the range of outcomes that could follow.
 
 The current examples cover a UK household and its UK taxes. In the local web app you can:
@@ -264,7 +264,9 @@ The [module map](docs/modules.md) names every module.
   growth, and no home equity. The mortgage payment stops when the loan is paid off. When the payment is smaller
   than that month's interest, the unpaid interest is added to the balance.
 - A scenario holds at most one New home, and each future tries to buy once, in its start
-  month. The highest monthly mortgage payment is the only limit on borrowing. A New home
+  month. The highest monthly mortgage payment, 4.5 times household base salary, and 95% of the
+  price [limit borrowing](docs/modeling/new-home-limits.md). The optional `max_loan_to_income`
+  and `max_ltv` keys change the last two. A New home
   budget compares the loan, the deposit, and the costs on one price basis: the money of the
   month in which the budget is checked.
 - The estate charge is off by default. A household file turns it on with

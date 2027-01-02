@@ -25,7 +25,7 @@ from household_planner.draws import DrawSource
 from household_planner.events import REGISTRY
 from household_planner.events.base import MonthContext, Phase, RunContext
 from household_planner.events.child import child_savings
-from household_planner.events.housing import COULD_NOT_BUY
+from household_planner.events.housing import COULD_NOT_BUY, PRICE_REPORTS
 from household_planner.events.scenario import ResolvedScenario
 from household_planner.events.timeline import Timeline
 from household_planner.house_prices import home_growth
@@ -59,6 +59,7 @@ class RunState:
         jurisdiction: Active country rules.
         emergency: Emergency fund targets.
         reports: Values recorded for the result.
+        house_price_index: Nominal house price growth compounded through this month.
     """
 
     household: HouseholdState
@@ -68,6 +69,7 @@ class RunState:
     jurisdiction: Jurisdiction
     emergency: EmergencyFundConfig
     reports: dict[str, float] = field(default_factory=dict)
+    house_price_index: np.ndarray | float = 1.0
 
 
 @dataclass(frozen=True)
@@ -227,7 +229,9 @@ def run_simulation(
         elif supplied is not None:
             r_cash_isa_m = supplied.cash_isa_rate(r_cash_isa_m)
         if house_prices is not None:
-            grown = state.home_value * (1.0 + house_prices.step(m, inflation))
+            growth = 1.0 + house_prices.step(m, inflation)
+            run.house_price_index = run.house_price_index * growth
+            grown = state.home_value * growth
             state.home_value = np.where(state.owns_home, grown, state.home_value)
         context = MonthContext(m, MonthState(ledger, inflation))
 
@@ -302,7 +306,11 @@ def run_simulation(
             else round(float(run.reports[COULD_NOT_BUY]), 2)
         ),
         **_housing_outputs(
-            {name: value for name, value in run.reports.items() if name != COULD_NOT_BUY}
+            {
+                name: value
+                for name, value in run.reports.items()
+                if name != COULD_NOT_BUY and name not in PRICE_REPORTS
+            }
         ),
         monthly=None if recorder is None else recorder.metrics(),
         per_path=per_path_results(state, cpi_cum, seed, months) if per_path else None,
@@ -316,4 +324,7 @@ def run_simulation(
         ),
         savings=savings_breakdown(state, cpi_cum),
         unpaid=unpaid_summary(state, cpi_cum),
+        home_prices=tuple(
+            round(run.reports[name]) for name in PRICE_REPORTS if name in run.reports
+        ),
     )

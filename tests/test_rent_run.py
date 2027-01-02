@@ -49,10 +49,12 @@ def _capture_budget(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     seen: dict[str, float] = {}
     original = housing.solve_max_house
 
-    def capture(max_loan: float, usable: float, fees: float, jurisdiction: Any) -> float:
+    def capture(
+        max_loan: float, usable: float, fees: float, jurisdiction: Any, max_ltv: float
+    ) -> float:
         seen["loan"] = max_loan
         seen["usable"] = usable
-        return original(max_loan, usable, fees, jurisdiction)
+        return original(max_loan, usable, fees, jurisdiction, max_ltv)
 
     monkeypatch.setattr(housing, "solve_max_house", capture)
     return seen
@@ -248,7 +250,12 @@ def test_mortgage_new_home_check_keeps_the_current_loan_rate(
             replace(
                 home,
                 timing=replace(home.timing, start=0),
-                config=replace(home.config, earlier_checks=(), amount_basis="start_month"),
+                config=replace(
+                    home.config,
+                    earlier_checks=(),
+                    amount_basis="start_month",
+                    max_loan_to_income=None,
+                ),
             ),
         ),
     )
