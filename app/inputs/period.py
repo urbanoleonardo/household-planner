@@ -120,8 +120,7 @@ def render(shell: Shell, redraw: Callable[[Shell], None] | None = None) -> None:
         with box("hp-card"):
             text(f"{TITLE}: {describe(state.period)}").mark("scenario-period")
             text(
-                f"{state.selected} uses the simulation period and the household and market "
-                "inputs of Shared setup.",
+                f"{state.selected} uses the simulation period and market inputs of Shared setup.",
                 "hp-muted",
             )
             button("Edit Shared setup", partial(shell.select, None))

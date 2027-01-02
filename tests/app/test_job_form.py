@@ -221,8 +221,8 @@ def test_current_job_override_problem_names_the_field() -> None:
         household=replace(CONFIG.household, scenarios=(broken, *CONFIG.household.scenarios[1:])),
     )
     problems = check(config, (FIRST,), CONFIG)
-    match = next(p for p in problems if p.area == JOB)
-    assert "override" in match.where
+    match = next(p for p in problems if p.area == "override")
+    assert "overrides" in match.where
     assert "Base salary" in match.where
 
 

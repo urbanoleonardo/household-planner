@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
-from app.inputs import editor
+from app.inputs import editor, overrides
 from app.inputs import events as event_actions
 from app.inputs import shared as shared_events
 from app.inputs.fields import event_label
@@ -371,7 +371,16 @@ def render(shell: Shell) -> None:
     if editor.render_open(shell):
         event_actions.decorate_editor(shell)
         return
-    shared_events.render_differences(shell)
+    differences = shared_events.render_differences(shell)
+    _draw(shell)
+    if differences is not None:
+        overrides.render(shell, partial(shared_events.draw_differences, shell, differences))
+
+
+def _draw(shell: Shell) -> None:
+    """Draw the events of the selected scenario or Shared setup."""
+    state = shell.state
+    assert state.config is not None
     current = state.config.household
     source = editor.timing_source(state)
     period = state.period
