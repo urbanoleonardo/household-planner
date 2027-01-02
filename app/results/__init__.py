@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from nicegui import ui
+
 from app.outputs import month_label
-from app.results import charts, inspect, monthly, path, summary, table
+from app.results import charts, fold, inspect, monthly, summary, table
 from app.style import box, text
 
 if TYPE_CHECKING:
@@ -15,7 +17,6 @@ if TYPE_CHECKING:
 SECTIONS: list[Callable[[Shell], None]] = [
     summary.render,
     charts.render_wealth,
-    path.render,
     charts.render_stress_cases,
     monthly.render,
     table.render,
@@ -74,6 +75,7 @@ def render(shell: Shell) -> None:
     def draw() -> None:
         sections.clear()
         with sections:
+            ui.html(fold.CSS, sanitize=False, tag="style")
             inspected = inspect.current(shell)
             if inspected is not None:
                 inspect.render(shell)

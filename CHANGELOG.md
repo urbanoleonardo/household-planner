@@ -29,6 +29,8 @@ release yet.
   crash, 2022-style inflation, a six-month job loss for the highest earner, and a Bank of
   England stress path. One command downloads the market data they need, and the app says how
   to run it when that data is missing.
+- Follow total wealth and other measures over time in one chart, with optional sample futures
+  and exact monthly values on request.
 - Reload the page and keep edits and results. The app warns before you leave with unsaved
   edits and keeps one tab active.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the

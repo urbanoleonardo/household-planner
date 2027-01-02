@@ -247,10 +247,11 @@ def test_the_table_lists_every_month_of_a_long_run(
         assert ">Jan 2030<" in table and ">Dec 2079<" in table
         user.find(marker="months").trigger("click", 599)
         await user.should_see("Values in Dec 2079")
-        user.find(marker="every-month").trigger("toggle", False)
+        assert "open" not in _one(user, "every-month").props
+        user.find(marker="every-month").trigger("toggle", True)
         with user.client:
             shell.refresh_results()
-        assert "open" not in _one(user, "every-month").props
+        assert "open" in _one(user, "every-month").props
 
     _visit(monkeypatch, state, check)
 
