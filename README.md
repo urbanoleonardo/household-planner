@@ -35,7 +35,7 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Use the same features on desktop and on mobile.
 
 <p>
-  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side compares the example scenarios' wealth ranges from January 2030 to December 2034 and shows total wealth over that 5-year run.">
+  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side shows a decision summary and compares the example scenarios' wealth ranges from January 2030 to December 2034.">
   <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Inputs view shows Partner's current job form, with salary, yearly growth, and annual bonus, and Inputs, Results, Models, and Run buttons along the bottom.">
 </p>
 
