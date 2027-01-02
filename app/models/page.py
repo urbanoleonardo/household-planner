@@ -140,7 +140,8 @@ def _history(driver: Driver, fitted: Fitted | None) -> None:
             return
         history = fitted.history
         if history is None:
-            text("The data this fit used is not stored with the app.", "hp-muted")
+            missing = "The data this fit used is not stored with the app."
+            text(fitted.needs if fitted.needs_for_history else missing, "hp-muted")
             return
         average = rate(float(history.observed.mean()))
         title = f"{driver.subject} averaged {average} a year since {history.years[0]}"
@@ -171,7 +172,7 @@ def _futures(
             return
         futures = fitted.futures
         if futures is None:
-            text("No simulated futures are available for this driver.", "hp-muted")
+            text(fitted.needs or "No simulated futures are available for this driver.", "hp-muted")
             return
         last = futures.bands[:, -1]
         when = month_label(futures.months[-1])

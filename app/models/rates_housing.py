@@ -64,6 +64,7 @@ _FITTED_YEARS = 10
 _LTV = rates_model.REFERENCE_LTV / 100.0
 REFERENCE = f"{rate(_LTV)} loan-to-value"
 """The loan-to-value that the shown mortgage rate applies to."""
+NEEDS_INFLATION = "Shown once the saved inflation fits are available."
 NOTE = "The planner's simulation uses these same processes, seed, and number of futures."
 _KINDS = {
     "all": "all property types",
@@ -456,6 +457,18 @@ def read_rates_housing(
             history("housing", fit),
             futures("housing", request),
         )
+    if not _has_inflation(request):
+        shown = {"policy": BANK_RATE, "mortgage": MORTGAGE_SPREAD, "savings": SAVINGS_SPREAD}
+        if home is not None:
+            shown["housing"] = home
+        return {
+            name: replace(
+                fitted,
+                needs=NEEDS_INFLATION,
+                needs_for_history=_observed(fits[shown[name]], data) is not None,
+            )
+            for name, fitted in pages.items()
+        }
     return pages
 
 

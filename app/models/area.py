@@ -325,6 +325,8 @@ class ModelsArea:
                         if basis:
                             text(basis, "hp-muted")
                         text(f"Typical · range {page.range_text(overall)}", "hp-muted hp-mnum")
+                elif fitted.needs:
+                    text(f"Charts: {fitted.needs[0].lower()}{fitted.needs[1:]}", "hp-muted")
                 elif fitted.note:
                     text("Saved fit that the simulation cannot use", "hp-muted")
                 else:

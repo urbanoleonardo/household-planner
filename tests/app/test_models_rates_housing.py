@@ -25,6 +25,7 @@ from app.models.rates_housing import (
     BANK_RATE_DRIVER,
     HOUSING_DRIVER,
     MORTGAGE_DRIVER,
+    NEEDS_INFLATION,
     NOTE,
     RATES_HOUSING,
     REFERENCE,
@@ -167,6 +168,20 @@ def test_missing_and_partial_fits(config: ConfigSet) -> None:
     assert set(alone) == {"housing"}
     with pytest.raises(FitError, match="also needs"):
         read_rates_housing(replace(request, fits={BANK_RATE: fits[BANK_RATE]}), EngineFutures())
+
+
+def test_charts_without_inflation_fits_say_what_they_need(config: ConfigSet) -> None:
+    """Check that pages without inflation fits name them and keep the true data state."""
+    fits = {n: f for n, f in _fits().items() if n not in InflationProcess.drivers}
+    request = FuturesRequest(fits, PERIOD, 20, 1, config)
+    pages = read_rates_housing(request, EngineFutures(), _stored())
+    assert tuple(pages) == IDS
+    for fitted in pages.values():
+        assert fitted.needs == NEEDS_INFLATION and fitted.needs_for_history
+        assert fitted.history is None and fitted.futures is None
+    unstored = read_rates_housing(request, EngineFutures(), EMPTY)
+    assert unstored["policy"].needs == NEEDS_INFLATION
+    assert not unstored["policy"].needs_for_history
 
 
 def test_house_prices_follow_the_home(config: ConfigSet) -> None:

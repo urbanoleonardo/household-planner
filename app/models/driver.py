@@ -145,7 +145,10 @@ class Driver:
 
 @dataclass(frozen=True)
 class Fitted:
-    """The contents of a driver page read from saved fits."""
+    """The contents of a driver page read from saved fits.
+
+    `needs` says what missing charts wait for, and `needs_for_history` whether history waits too.
+    """
 
     data: tuple[DataSource, ...]
     evidence: str
@@ -155,6 +158,8 @@ class Fitted:
     futures: Futures | None
     observations: str = "yearly readings"
     note: str = ""
+    needs: str = ""
+    needs_for_history: bool = False
 
     @property
     def status(self) -> str:
