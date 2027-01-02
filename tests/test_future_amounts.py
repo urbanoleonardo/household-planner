@@ -193,7 +193,7 @@ def test_sign_on_bonus_is_carried_forward() -> None:
     job = dataclasses.replace(PLAIN, sign_on_bonus_gbp=5_000.0)
     ledgers = _run(_job("offer", job, 12), months=13)
     plain = _run(_job("offer", PLAIN, 12), months=13)
-    kept = 1.0 - PRIORS.spillover_tax_rate
+    kept = 0.58  # 40% Income Tax and 2% National Insurance
 
     np.testing.assert_allclose(_cash(ledgers[12]) - _cash(plain[12]), 5_150.0 * kept)
 
@@ -211,7 +211,7 @@ def test_rsu_grant_is_carried_forward() -> None:
     )
     ledgers = _run(_job("offer", job, 12), months=25, priors=priors)
     plain = _run(_job("offer", PLAIN, 12), months=25, priors=priors)
-    kept = 1.0 - PRIORS.spillover_tax_rate
+    kept = 0.58  # 40% Income Tax and 2% National Insurance
 
     np.testing.assert_allclose(_cash(ledgers[24]) - _cash(plain[24]), 4_120.0 * kept)
 

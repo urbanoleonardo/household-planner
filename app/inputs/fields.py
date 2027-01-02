@@ -402,7 +402,6 @@ _DEFINITIONS: dict[type, dict[str, dict[str, FieldDef]]] = {
             "macro_correlation": _factor("Macro correlation", "correlation", low=-1, high=1),
         },
         "Pay and bills": {
-            "spillover_tax_rate": _share("Tax on bonus, RSUs, and excess pension", "%"),
             "rsu_value_multiplier_mean": _factor("RSU value at vesting", "× grant"),
             "rsu_value_multiplier_std": _factor(
                 "RSU value variation", "× grant", low=0, variation=True

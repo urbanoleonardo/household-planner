@@ -225,8 +225,16 @@ def test_jobs_use_growth_and_pay_the_target_bonus(event_id: str) -> None:
         channel_total(ledgers[12].net_income, member), net(config.base_salary_gbp * 1.04)
     )
     bonus = channel_total(ledgers[3].net_income, member) - net(config.base_salary_gbp)
-    share = 1.0 - PRIORS.spillover_tax_rate if config.pay_rules == "full" else 0.6
-    np.testing.assert_allclose(bonus, config.base_salary_gbp * config.bonus_target_pct * share)
+    gross = np.full(N_PATHS, config.base_salary_gbp)
+    extra = gross * config.bonus_target_pct
+    if config.pay_rules == "full":
+        _, paid = UK.net_pay(gross, config.employee_pension_pct, 0.0, config.salary_sacrifice)
+        before, _ = UK.net_pay(gross, 0.0, paid, config.salary_sacrifice)
+        after, _ = UK.net_pay(gross + extra, 0.0, paid, config.salary_sacrifice)
+        expected = after - before
+    else:
+        expected = extra * 0.6
+    np.testing.assert_allclose(bonus, expected)
 
 
 def test_bonus_variation_can_be_switched() -> None:

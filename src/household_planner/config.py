@@ -74,7 +74,6 @@ class MarketPriors:
     pension_return_mean: float
     pension_return_std: float
     macro_correlation: float
-    spillover_tax_rate: float
     rsu_value_multiplier_mean: float
     rsu_value_multiplier_std: float
     rsu_value_multiplier_bounds: tuple[float, float]
@@ -309,7 +308,6 @@ def check_market_priors(
             lambda v: abs(v * priors.macro_correlation) <= 1,
             "times macro_correlation must be between -1 and 1.",
         ),
-        "spillover_tax_rate": SHARE,
         "min_remaining_term_months": POSITIVE,
         "usd_to_gbp": POSITIVE,
         "weeks_per_month": POSITIVE,
@@ -345,11 +343,15 @@ def load_market_priors(path: str | Path) -> MarketPriors:
     return market_priors_from_mapping(_read_yaml_mapping(path), str(path))
 
 
+RETIRED_MARKET_KEYS = frozenset({"spillover_tax_rate"})
+"""Market keys that older files may still set. Their values are ignored."""
+
+
 def market_priors_from_mapping(raw: object, where: str = "market") -> MarketPriors:
     """Build market assumptions from a plain mapping with the layout of a market file.
 
     Args:
-        raw: The mapping of market keys to values.
+        raw: The mapping of market keys to values. Retired keys are ignored.
         where: Name of the input used in error messages.
 
     Returns:
@@ -362,6 +364,7 @@ def market_priors_from_mapping(raw: object, where: str = "market") -> MarketPrio
     if not isinstance(raw, dict):
         raise ConfigError(f"{where}: expected a mapping of config keys.")
     keys = [f.name for f in fields(MarketPriors)]
+    raw = {key: value for key, value in raw.items() if key not in RETIRED_MARKET_KEYS}
     _check_keys(raw, keys, where)
 
     hints = get_type_hints(MarketPriors)

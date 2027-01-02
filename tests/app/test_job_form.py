@@ -97,7 +97,7 @@ def test_current_job_and_new_job_share_the_form() -> None:
         await user.should_see(marker="job-market")
         await user.should_see("Sign-on bonus")
         await user.should_see(marker="job-sign-on")
-        await user.should_see("monthly pension limit")
+        await user.should_see("yearly pension allowance")
         user.find(marker="close-editor").click()
         user.find(marker="Shared setup").click()
         user.find(marker="edit-job:partner").click()

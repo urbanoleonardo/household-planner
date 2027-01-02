@@ -280,7 +280,6 @@ _SHOWN_CHANGES: dict[str, Any] = {
     "mortgage_rate_bounds": (0.08, 0.088),
     "min_remaining_term_months": 600,
     "ltv_report_threshold": 0.1,
-    "spillover_tax_rate": 0.2,
     "usd_to_gbp": 1.2,
     "fixed_bills_cpi_multiplier": 3.0,
     "weeks_per_month": 2.0,

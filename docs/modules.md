@@ -273,7 +273,7 @@ different configs.
 | `src/household_planner/events/timing.py` | Resolution of event timing and milestones |
 | `src/household_planner/events/timeline.py` | Scenario validation and the monthly `Timeline` |
 | `src/household_planner/events/scenario.py` | Loading and resolution of scenarios and the simulation period |
-| `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job |
+| `src/household_planner/events/job.py` | Pay, bonuses, sign-on bonus, RSUs, and pensions for a current job or a New job, each member's yearly tax totals, and the adjusted net income published for later events |
 | `src/household_planner/events/child.py` | Parental leave, childcare, income caps, and child savings |
 | `src/household_planner/events/housing.py` | Current-home remortgaging, the New home purchase, and its budget checks, with funds net of the unpaid balance |
 | `src/household_planner/events/spending_change.py` | Adding, changing, or stopping a named spending item |
@@ -284,7 +284,7 @@ different configs.
 `Jurisdiction` protocol.
 
 - **Inputs:** gross pay, pension contributions, and property price.
-- **Outputs:** net pay, pension contributions, property transaction tax, and pension limits.
+- **Outputs:** net pay, the net value of extra pay at marginal rates, pension contributions, property transaction tax, and pension limits.
 
 | Module | Purpose |
 | --- | --- |

@@ -195,11 +195,13 @@ class RunContext:
         scenario: The resolved scenario.
         n_paths: Number of simulated paths.
         state: Run state supplied by the core loop, such as accounts and the draw source.
+        shared: State that event instances of one run keep between them, by name.
     """
 
     scenario: ScenarioView
     n_paths: int
     state: Any = None
+    shared: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
 
 @dataclass(frozen=True)

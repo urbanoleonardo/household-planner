@@ -222,7 +222,8 @@ those saved fits. Each month it advances the market, applies the starting setup 
 scenario's life events, and settles the household's balances.
 
 `config.py` loads the starting setup. `events/job.py` applies a current job and a New job,
-including an optional sign-on bonus. `events/child.py` applies a Child and its income caps.
+including an optional sign-on bonus, marginal tax on bonuses and share awards, and the yearly
+pension allowance. `events/child.py` applies a Child and its income caps.
 `events/housing.py` remortgages the current home, buys a New home, and reports its budget.
 `events/spending_change.py` adds, changes, or stops a named spending item. `spending.py` applies
 the named spending items and savings pots. The web app in `app/` runs this engine locally.
@@ -231,7 +232,8 @@ The [module map](docs/modules.md) names every module.
 ## Limits
 
 - Only UK tax, National Insurance, pension, and stamp duty rules are implemented. Stamp duty
-  omits the 12% band above £1.5m, and the pension annual allowance is applied month by month.
+  omits the 12% band above £1.5m, and each simulation year is one tax year for
+  bonuses, share awards, and the pension annual allowance, with no carry-forward.
 - Total wealth is accessible savings plus pensions plus home equity, minus any unpaid balance. Home equity is the
   home's value minus the mortgage still owed. It is not cash. A rent start adds zero home
   equity until a New home buys. Child savings stay separate.

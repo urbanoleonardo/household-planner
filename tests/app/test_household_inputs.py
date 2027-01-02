@@ -140,7 +140,7 @@ def test_edits_are_tracked_and_reset(config: ConfigSet) -> None:
         assert "disabled" in _find(user, "reset-all").props
         _enter(user, "starting_balances.cash_gbp", "9000")
         assert "disabled" not in _find(user, "reset-all").props
-        _enter(user, "spillover_tax_rate", "40")
+        _enter(user, "usd_to_gbp", "0.9")
         await user.should_see("1 edit")
         assert state.edited
 
@@ -150,7 +150,7 @@ def test_edits_are_tracked_and_reset(config: ConfigSet) -> None:
 
         user.find(marker="reset-all").click()
         assert state.config == config
-        assert _find(user, "spillover_tax_rate").value == "42.00"
+        assert _find(user, "usd_to_gbp").value == "0.8"
 
     _visit(state, check)
 

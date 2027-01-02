@@ -282,9 +282,9 @@ def _open_market(shell: Shell) -> None:
 
 
 SIGN_ON_NOTE = (
-    "Paid once in this job's first month, before tax. It is taxed like the annual bonus, "
-    "or paid into the pension while an income cap applies. The monthly pension limit still "
-    "applies, so the part of a capped bonus above that limit is paid as cash."
+    "Paid once in this job's first month, before tax. It is taxed like the annual bonus. "
+    "While an income cap applies, the part above the cap goes into the pension, up to the "
+    "yearly pension allowance. Anything above that allowance is paid as cash."
 )
 """How a New job's sign-on bonus is paid."""
 

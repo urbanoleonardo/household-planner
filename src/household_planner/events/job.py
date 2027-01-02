@@ -33,7 +33,7 @@ from household_planner.events.base import (
 )
 from household_planner.growth import YearlyGrowth, carry_forward
 from household_planner.investments import ShareAward
-from household_planner.ledger import Ledger
+from household_planner.ledger import Amount, Ledger
 
 if TYPE_CHECKING:
     from household_planner.engine import MonthState, RunState
@@ -42,6 +42,9 @@ PAY_RULES = ("full", "flat_salary")
 AMOUNT_BASES = ("today", "start_month")
 INCOME_CAP_ACTIVE = "income_cap_active"
 """Fact holding the set of members whose income cap is active this month."""
+ADJUSTED_NET_INCOME = "adjusted_net_income"
+"""Fact mapping each member with a job this month to their adjusted net income."""
+_TAX_YEARS = "job.tax_years"
 PARENTAL_LEAVE = "parental_leave"
 """Fact mapping each member on leave this month to a `LeaveFact`."""
 
@@ -175,6 +178,40 @@ def extra_sacrifice(gross: np.ndarray, employee_pension_pct: float, cap_gbp: flo
     return np.maximum(0.0, gross * (1.0 - employee_pension_pct) - cap_gbp)
 
 
+def adjusted_net_income(ledger: Ledger, member: str) -> Amount:
+    """Return a member's adjusted net income this month, or 0.0 without a job."""
+    return ledger.facts.get(ADJUSTED_NET_INCOME, {}).get(member, 0.0)
+
+
+def _publish_income(ledger: Ledger, member: str, income: np.ndarray) -> None:
+    """Publish a member's adjusted net income for later events."""
+    ledger.facts.setdefault(ADJUSTED_NET_INCOME, {})[member] = income
+
+
+class TaxYear:
+    """One member's running totals for the current simulation year, across jobs."""
+
+    def __init__(self, n_paths: int) -> None:
+        self._n_paths = n_paths
+        self._year = 0
+        self._reset()
+
+    def _reset(self) -> None:
+        self.taxed = np.zeros(self._n_paths)
+        """Variable pay taxed so far."""
+        self.pension = np.zeros(self._n_paths)
+        """Pension contributions made so far."""
+        self.insured = np.zeros(self._n_paths)
+        """Variable pay put into the pension that still bore National Insurance."""
+
+    def at(self, month: int) -> TaxYear:
+        """Reset the totals when `month` falls in a new year, and return them."""
+        if month // 12 != self._year:
+            self._year = month // 12
+            self._reset()
+        return self
+
+
 class JobInstance:
     """A `job` event bound to a run."""
 
@@ -184,6 +221,7 @@ class JobInstance:
         run: RunState,
         n_paths: int,
         caps: tuple[ResolvedIncomeCap, ...] = (),
+        tax_year: TaxYear | None = None,
     ) -> None:
         config = self._config = _filled(event.config)
         self._grows = event.config.salary_growth_mean is not None
@@ -193,6 +231,7 @@ class JobInstance:
         self._draws = run.draws.for_member(config.member)
         self._n_paths = n_paths
         self._caps = caps
+        self._tax_year = TaxYear(n_paths) if tax_year is None else tax_year
         self._gross = np.full(n_paths, config.base_salary_gbp)
         self._sign_on_gbp = config.sign_on_bonus_gbp
         self._rsu_total = config.rsu_total_usd
@@ -308,9 +347,8 @@ class JobInstance:
         config = self._config
         jur = self._run.jurisdiction
         gross = self._gross
-        kept = 1.0 - self._run.priors.spillover_tax_rate
         cap = self._cap(month)
-        cap_active = cap is not None
+        year = self._tax_year.at(month)
 
         rsu = self._rsu(month - self._start)
         bonus = (
@@ -327,17 +365,48 @@ class JobInstance:
             gross, config.employee_pension_pct, sacrifice, config.salary_sacrifice
         )
         net = self._on_leave(net_yr / 12.0, ledger)
-        pension_raw = (employee_yr + gross * config.employer_pension_pct) / 12.0
-        sign_on = self._sign_on(month)
-        if cap_active:
-            pension_raw += gross * bonus + rsu + sign_on
-        else:
-            net += (gross * bonus + rsu + sign_on) * kept
+        regular = (employee_yr + gross * config.employer_pension_pct) / 12.0
+        variable = gross * bonus + rsu + self._sign_on(month)
+        base = np.maximum(0.0, gross - employee_yr)
 
-        allowance = jur.annual_pension_allowance / 12.0
+        left = np.maximum(0.0, jur.annual_pension_allowance - year.pension)
+        kept_regular = np.minimum(regular, left)
+        excess = regular - kept_regular
+        year.pension = year.pension + kept_regular
+        spillover = np.zeros(self._n_paths)
+        sheltered = np.zeros(self._n_paths)
+        if excess.any():
+            spillover = self._after_tax(year, employee_yr, excess, sheltered)
+            year.taxed = year.taxed + excess
+
+        if variable.any():
+            if cap is not None:
+                room = np.maximum(0.0, cap - base - year.taxed)
+                expected = regular * (11 - month % 12)
+                free = np.maximum(0.0, jur.annual_pension_allowance - year.pension - expected)
+                sheltered = np.minimum(np.maximum(0.0, variable - room), free)
+            net += self._after_tax(year, employee_yr, variable, sheltered)
+            year.taxed = year.taxed + variable - sheltered
+            year.pension = year.pension + sheltered
+            if not config.salary_sacrifice:
+                year.insured = year.insured + sheltered
+
         ledger.add_income(config.member, net)
-        ledger.add_pension(config.member, np.minimum(pension_raw, allowance))
-        ledger.add_spillover(np.maximum(0.0, pension_raw - allowance) * kept)
+        ledger.add_pension(config.member, kept_regular + sheltered)
+        ledger.add_spillover(spillover)
+        _publish_income(ledger, config.member, base + year.taxed)
+
+    def _after_tax(
+        self, year: TaxYear, employee_yr: np.ndarray, extra: np.ndarray, sheltered: np.ndarray
+    ) -> np.ndarray:
+        """Return the cash from extra pay taxed on top of salary and this year's earlier pay."""
+        return self._run.jurisdiction.extra_pay_after_tax(
+            self._gross + year.taxed + year.insured,
+            employee_yr + year.insured,
+            extra,
+            sheltered,
+            self._config.salary_sacrifice,
+        )
 
     def _flat_pay(self, month: int, ledger: Ledger) -> None:
         """Record pay under the `flat_salary` rules."""
@@ -354,15 +423,19 @@ class JobInstance:
             0.0,
             config.salary_sacrifice,
         )
+        sign_on = self._sign_on(month)
         net = (
             self._on_leave(net_yr / 12.0, ledger)
             + salary * bonus * config.bonus_net_share
-            + self._sign_on(month) * config.bonus_net_share
+            + sign_on * config.bonus_net_share
         )
+        pension = (employee_yr + salary * config.employer_pension_pct) / 12.0
+        year = self._tax_year.at(month)
+        year.taxed = year.taxed + salary * bonus + sign_on
+        year.pension = year.pension + pension
         ledger.add_income(config.member, net)
-        ledger.add_pension(
-            config.member, (employee_yr + salary * config.employer_pension_pct) / 12.0
-        )
+        ledger.add_pension(config.member, pension)
+        _publish_income(ledger, config.member, np.maximum(0.0, salary - employee_yr) + year.taxed)
 
 
 class JobPrimitive:
@@ -453,5 +526,9 @@ class JobPrimitive:
 
     def bind(self, event: ResolvedEvent[JobConfig], run: RunContext) -> JobInstance:
         """Create the job at its base salary."""
-        caps = tuple(c for c in run.scenario.income_caps if c.member == event.config.member)
-        return JobInstance(event, run.state, run.n_paths, caps)
+        member = event.config.member
+        caps = tuple(c for c in run.scenario.income_caps if c.member == member)
+        years: dict[str, TaxYear] = run.shared.setdefault(_TAX_YEARS, {})
+        if member not in years:
+            years[member] = TaxYear(run.n_paths)
+        return JobInstance(event, run.state, run.n_paths, caps, years[member])
