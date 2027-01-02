@@ -24,10 +24,11 @@ from app.inputs.fields import (
     readable,
 )
 from app.inputs.form import month_label
+from app.inputs.timing import describe_link
 from app.style import box, button, text
 from household_planner.calendar import Calendar
 from household_planner.config import ConfigError, EventHousehold, EventScenario
-from household_planner.events.base import EventConfig
+from household_planner.events.base import EventConfig, TimingReference
 from household_planner.events.child import ChildConfig
 from household_planner.events.scenario import resolve_scenarios
 from household_planner.events.spending_change import SpendingChangeConfig
@@ -172,6 +173,15 @@ def _drop_advice(config: EventHousehold, event: EventConfig[Any]) -> str:
     return f"Delete {event.name} first."
 
 
+def _relink_advice(
+    scenario: EventScenario, event: EventConfig[Any], what: str = "its timing", other: str = ""
+) -> str:
+    """Tell the user to change a dependent event's link, with another way out."""
+    if any(e.id == event.id for e in scenario.events):
+        return f"Change {what} in {event.name}{other} first."
+    return f"Choose Change for this scenario in {event.name} and change {what}{other} first."
+
+
 def item_names(config: EventHousehold, scenario: str | None = None) -> dict[str, str]:
     """Return the name of each spending item, including items that events add."""
     household = actions._household_for(config, scenario)
@@ -262,6 +272,8 @@ def _explain_error(
     detail = _QUOTED.sub(lambda m: f"'{items.get(m[1], members.get(m[1], m[1]))}'", detail)
     message = f"{culprit.name}: {detail}" if culprit is not None else detail
     if other is not None:
+        if _links_to(other, subject.id):
+            return Conflict(message, _relink_advice(after, other), other)
         return Conflict(message, _drop_advice(config, other), other)
     return Conflict(message, fallback)
 
@@ -281,19 +293,16 @@ def conflict(
     others = [e for e in editor.known_events(config, scenario.name) if e.id != event.id]
     for other in others:
         if _needs(other, event):
+            advice = _drop_advice(config, other)
+            if _links_to(other, event.id):
+                drop = "leave it out" if advice.startswith("Leave") else "delete it"
+                advice = _relink_advice(scenario, other, other=f" or {drop}")
             return Conflict(
-                f"{other.name} depends on {event.name} in this scenario.",
-                _drop_advice(config, other),
-                other,
+                f"{other.name} depends on {event.name} in this scenario.", advice, other
             )
     for other in others:
         for member in _caps_needing(other, event):
-            own = any(e.id == other.id for e in scenario.events)
-            advice = (
-                "Remove that income cap first."
-                if own
-                else f"Choose Change for this scenario in {other.name} and remove that cap first."
-            )
+            advice = _relink_advice(scenario, other, "that cap's timing", " or remove the cap")
             who = members.get(member, member)
             message = f"The income cap for {who} in {other.name} is linked to {event.name}."
             return Conflict(message, advice, other)
@@ -407,6 +416,7 @@ def changed_fields(
     calendar: Calendar,
     members: Mapping[str, str] | None = None,
     items: Mapping[str, str] | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Describe the settings in which a scenario's copy differs from the shared event."""
     lines = []
@@ -424,12 +434,17 @@ def changed_fields(
             continue
         if isinstance(old, tuple) and isinstance(new, tuple):
             lines.append(f"{label}: {len(new)} (shared {len(old)})")
-        elif any(is_dataclass(v) or isinstance(v, tuple) for v in (old, new)):
+        elif any(
+            (is_dataclass(v) and not isinstance(v, TimingReference)) or isinstance(v, tuple)
+            for v in (old, new)
+        ):
             lines.append(f"{label} changed")
         else:
             before, after = (
                 "until the end"
                 if is_end and v is None
+                else f"linked to {describe_link(v, names or {})}"
+                if isinstance(v, TimingReference)
                 else show_value(definition, v, calendar, members)
                 for v in (old, new)
             )
@@ -642,6 +657,7 @@ def draw_differences(shell: Shell, holder: ui.element) -> None:
 
     shared = {e.id: e for e in config.shared_events}
     items = item_names(config, scenario.name) if scenario.events else {}
+    names = {e.id: e.name for e in (*config.shared_events, *scenario.events)}
     holder.clear()
     with holder:
         text("What differs from the shared setup", tag="h3")
@@ -658,7 +674,7 @@ def draw_differences(shell: Shell, holder: ui.element) -> None:
                     _entry(shell, "Added", event)
                     continue
                 with _entry(shell, "Changed", event):
-                    lines = changed_fields(shared[event.id], event, calendar, members, items)
+                    lines = changed_fields(shared[event.id], event, calendar, members, items, names)
                     for line in lines[:_SHOWN_CHANGES] or ["Same settings as shared so far"]:
                         text(line, "hp-meta")
                     if len(lines) > _SHOWN_CHANGES:

@@ -391,6 +391,7 @@ class _Checker:
         self.add(Problem(name, SCENARIO, None, (label,), f"{name} › {label}", message))
 
 
+_CYCLE = re.compile(r"timing cycle: (.*)\.$")
 _LEAVE_OVERLAP = re.compile(
     r"overlaps event '(?P<other>[^']+)' on resource 'leave:(?P<member>[^']+)'"
 )
@@ -664,6 +665,11 @@ def _plain_fields(
 ) -> tuple[str | None, Path | None]:
     """Return a plain income-cap or budget-check message, if this error has one."""
     text_ = str(error)
+    cycle = _CYCLE.search(text_)
+    if cycle is not None:
+        ids = dict.fromkeys(node.rsplit(".", 1)[0] for node in cycle[1].split(" -> "))
+        linked = " and ".join(names.get(i, i) for i in ids)
+        return f"Circular link between {linked}. Set one of them to a fixed month.", path
     if isinstance(root, EventConfig) and isinstance(root.config, ChildConfig):
         match = _CAP_INDEX.search(error.key or "")
         cap = None
@@ -914,9 +920,9 @@ class Validation:
         for form in self._forms():
             form.on_display = partial(self._displayed, form)
             for control in form._controls.values():
-                widget = _entry(control.element)
-                if widget is not None:
-                    widget.on_value_change(self._entered)
+                for widget in control.element.descendants():
+                    if isinstance(widget, ui.input):
+                        widget.on_value_change(self._entered)
             for (key, path), (entered, _) in list(self._entries.items()):
                 control = form._controls.get(path) if key == form.key else None
                 widget = _entry(control.element) if control is not None else None
@@ -1102,7 +1108,20 @@ _ENTRY_MESSAGES = frozenset({"Enter a number.", "Enter a whole number.", "Choose
 
 
 def _entry(element: ui.element) -> ui.input | None:
-    return next((e for e in element.descendants() if isinstance(e, ui.input)), None)
+    entries = [e for e in element.descendants() if isinstance(e, ui.input)]
+    if len(entries) > 1:
+        # A timing control holds a month and an offset, and only one applies at a time.
+        return next((e for e in entries if _shown(e, element)), entries[0])
+    return entries[0] if entries else None
+
+
+def _shown(widget: ui.element, root: ui.element) -> bool:
+    node: ui.element | None = widget
+    while node is not None and node is not root:
+        if not node.visible:
+            return False
+        node = node.parent_slot.parent if node.parent_slot is not None else None
+    return True
 
 
 def _link(label: str, action: Any) -> ui.label:

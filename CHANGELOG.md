@@ -21,6 +21,8 @@ release yet.
   them, and shows how often the household could not buy a New home.
 - Edit the market inputs that still affect a run. The app hides the unused ones, and the home
   input is labeled **Home value today**.
+- Change or leave out a shared event in one scenario, and override starting values there.
+- Link an event's start or end, or an income cap's timing, to a milestone of another event.
 - See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
   loss, and a Bank of England stress path.
 - Run the simulator from Python. A run needs a complete saved-fit set. The example in the

@@ -85,7 +85,7 @@ def test_childcare_lists_income_caps() -> None:
         await user.should_see(marker="cap-note")
         await user.should_see("whichever job that person holds")
         await user.should_see("Starts before the child is born.")
-        await user.should_see("Linked: First child, childcare ends")
+        await user.should_see("Falls in Jan 2036")
         cap = _event(state, "child_1").config.income_caps[0]
         assert cap.member == "primary"
         _set(user, "config.income_caps.0.cap_gbp", "65000")
@@ -109,7 +109,7 @@ def test_add_and_remove_income_caps() -> None:
         assert caps[1].start == 12
         assert caps[1].end == 72
         await user.should_see("Income cap 2")
-        _set(user, "until:config.income_caps.1.end", True)
+        _set(user, "mode:config.income_caps.1.end", "open")
         assert _event(state, "child_1").config.income_caps[1].end is None
         user.find(marker="remove-cap:1").click()
         assert len(_event(state, "child_1").config.income_caps) == 1
@@ -287,7 +287,7 @@ def test_add_earlier_check_when_the_move_is_in_the_first_year() -> None:
 
     async def visit(user: User, state: AppState) -> None:
         _open_home(user)
-        _set(user, "timing.start", "2030-06")
+        _set(user, "month:timing.start", "2030-06")
         user.find(marker="remove-check:1").click()
         user.find(marker="remove-check:0").click()
         assert _event(state, "home").config.earlier_checks == ()
@@ -305,7 +305,7 @@ def test_income_cap_end_can_stay_open() -> None:
     async def visit(user: User, state: AppState) -> None:
         _open_child(user)
         user.find(marker="add-cap").click()
-        _set(user, "until:config.income_caps.1.end", True)
+        _set(user, "mode:config.income_caps.1.end", "open")
         cap = _event(state, "child_1").config.income_caps[1]
         assert cap.end is None
         await user.should_see("Until the end")

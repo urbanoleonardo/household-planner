@@ -91,14 +91,14 @@ def test_end_month_and_until_the_end() -> None:
         user.find(marker="Shared setup").click()
         user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
-        _set(user, "until:timing.end", False)
+        _set(user, "mode:timing.end", "fixed")
         _set(user, "month:timing.end", "2032-10")
         assert _event(state, "child_1").timing.end == 33
         await user.should_see("Last active month: Sep 2032")
 
         user.find(marker="reset:timing.end").click()
         assert _event(state, "child_1").timing.end is None
-        _set(user, "until:timing.end", True)
+        _set(user, "mode:timing.end", "open")
         assert _event(state, "child_1").timing.end is None
 
         user.find(marker="close-editor").click()
@@ -114,7 +114,7 @@ def test_milestones_and_linked_timing() -> None:
         user.find(marker="Shared setup").click()
         user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
-        await user.should_see("Linked: First child, childcare ends")
+        await user.should_see("Falls in Jan 2036")
         await user.should_see("Last active month: Dec 2035")
         await user.should_see("Yearly income cap")
         await user.should_see("Starts before the child is born.")
@@ -195,7 +195,7 @@ def test_event_after_the_end_can_be_edited() -> None:
         user.find(marker="setup-tab:events").click()
         user.find(marker="event:child_1").click()
         await user.should_see("This event starts after the simulation ends in Jun 2030")
-        _set(user, "timing.start", "2030-03")
+        _set(user, "month:timing.start", "2030-03")
         assert _event(state, "child_1").timing.start == 2
         await user.should_not_see("This event starts after the simulation ends")
 

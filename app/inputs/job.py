@@ -14,6 +14,7 @@ from app.edits import Path, value_at
 from app.inputs.fields import HIDDEN_VALUES
 from app.inputs.form import month_label
 from app.inputs.household import KEEP_IN_PLACE, ON_RESET_ALL, EditableForm
+from app.inputs.timing import resolve_link
 from app.style import box, button, text
 from household_planner.calendar import Calendar
 from household_planner.config import ConfigError, CurrentJob, EventHousehold, MemberConfig
@@ -169,6 +170,16 @@ def _events_for(config: EventHousehold, scenario: str | None) -> tuple[EventConf
     return known_events(config, scenario)
 
 
+def _months(
+    household: EventHousehold, scenario: str | None, event: EventConfig[Any]
+) -> tuple[int, int | None]:
+    """Return an event's resolved start and end, falling back when they are unknown."""
+    events = _events_for(household, scenario)
+    start = resolve_link(events, event.timing.start, household.simulation_months)
+    end = resolve_link(events, event.timing.end, household.simulation_months)
+    return (0 if start is None else start), end
+
+
 def job_note(
     household: EventHousehold,
     scenario: str | None,
@@ -194,8 +205,7 @@ def job_note(
             continue
         if item.id.startswith("members."):
             continue
-        start = item.timing.start if isinstance(item.timing.start, int) else 0
-        end = item.timing.end if isinstance(item.timing.end, int) else None
+        start, end = _months(household, scenario, item)
         jobs.append((start, item.id, item.name, end))
     jobs.sort(key=lambda row: (row[0], not row[1].startswith("members.")))
     who = member.name
@@ -211,7 +221,7 @@ def job_note(
             )
         return line
     index = next((i for i, row in enumerate(jobs) if row[1] == event.id), None)
-    start = event.timing.start if isinstance(event.timing.start, int) else 0
+    start, end = _months(household, scenario, event)
     if index is None:
         line = f"{who} starts this job in {month_label(calendar.month_at(start))}."
     else:
@@ -226,8 +236,8 @@ def job_note(
             line += (
                 f" {following[2]} replaces it in {month_label(calendar.month_at(following[0]))}."
             )
-        elif isinstance(event.timing.end, int):
-            line += f" {who} has no job from {month_label(calendar.month_at(event.timing.end))}."
+        elif end is not None:
+            line += f" {who} has no job from {month_label(calendar.month_at(end))}."
     return f"{line} When a job ends, unvested RSUs and any unpaid bonus are lost."
 
 
@@ -238,14 +248,17 @@ def cap_conflict(
     if job.pay_rules != "flat_salary":
         return ""
     stop = end if end is not None else 10_000
-    for item in _events_for(household, scenario):
+    events = _events_for(household, scenario)
+    months = household.simulation_months
+    for item in events:
         if item.type != "child" or not isinstance(item.config, ChildConfig):
             continue
         for cap in item.config.income_caps:
             if cap.member != job.member:
                 continue
-            cap_start = cap.start if isinstance(cap.start, int) else 0
-            cap_end = cap.end if isinstance(cap.end, int) else 10_000
+            cap_start = resolve_link(events, cap.start, months) or 0
+            cap_end = resolve_link(events, cap.end, months)
+            cap_end = 10_000 if cap_end is None else cap_end
             if cap_start < stop and start < cap_end:
                 return "An income cap for this person cannot apply while this job uses flat salary."
     return ""
@@ -543,8 +556,7 @@ def decorate_event(shell: Shell, form: EditableForm, event: EventConfig[Any]) ->
     state = shell.state
     assert state.config is not None
     calendar = Calendar(state.period.start)
-    start = event.timing.start if isinstance(event.timing.start, int) else 0
-    end = event.timing.end if isinstance(event.timing.end, int) else None
+    start, end = _months(state.config.household, state.selected, event)
     decorate(
         shell,
         form,
