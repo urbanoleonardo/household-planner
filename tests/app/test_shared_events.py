@@ -233,3 +233,78 @@ def test_blank_scenario_says_nothing_differs() -> None:
         await user.should_see(marker="event:home")
 
     _visit(steps, replace(CONFIG, household=_with(HOUSEHOLD, blank)))
+
+
+def test_engine_clashes_read_plainly() -> None:
+    """Check that clashes found by the engine name the events and say what to do."""
+    twin = replace(CHILD, id="child_2", name="New child")
+    twin = replace_at(twin, ("config", "income_caps"), ())
+    scenario = replace(shared.leave_out(BUY, "child_1"), events=(JOB, twin))
+    reason = shared.restore_blocker(_with(HOUSEHOLD, scenario), scenario, CHILD)
+    assert reason == (
+        "Move or delete New child first. "
+        "Its parental leave for Primary earner would overlap First child."
+    )
+
+    main = replace(JOB, id="main", name="Main job")
+    household = replace(HOUSEHOLD, shared_events=(main,))
+    scenario = shared.leave_out(BUY, "main")
+    reason = shared.restore_blocker(_with(household, scenario), scenario, main)
+    assert reason == (
+        "Move or delete Offer A first. "
+        "It starts a job for Primary earner in the same month as Main job."
+    )
+
+    flat = replace_at(JOB, ("config", "pay_rules"), "flat_salary")
+    flat = replace_at(flat, ("config", "rsu_total_usd"), 0.0)
+    flat = replace(flat, id="flat", name="Flat job")
+    cover = replace(JOB, id="cover", name="Cover", timing=Timing(6, None))
+    capped = replace_at(CHILD, ("config", "income_caps", 0, "start"), 12)
+    scenario = replace(BUY, events=(flat,))
+    household = replace(HOUSEHOLD, shared_events=(capped, cover), scenarios=(scenario,))
+    found = shared.conflict(household, scenario, cover)
+    assert found is not None and found.opener == capped
+    assert (
+        found.message
+        == "The income cap for Primary earner can't apply while a job uses flat salary."
+    )
+    assert found.advice == "Change or leave out First child first."
+
+
+def test_summary_names_spending_items() -> None:
+    """Check that the hidden id of an added item is left out and other items show names."""
+    renamed = replace_at(CAR, ("config", "item"), "gym_fees")
+    renamed = replace_at(renamed, ("config", "item_name"), "Gym fees")
+    assert shared.changed_fields(CAR, renamed, CALENDAR) == [
+        "New item name: Gym fees (shared Car costs)"
+    ]
+    stop = replace(CAR, id="stop", config=SpendingChangeConfig("stop", "holiday"))
+    moved = replace_at(stop, ("config", "item"), "car")
+    household = replace(HOUSEHOLD, shared_events=(CHILD, CAR, stop))
+    names = shared.item_names(household, "Buy")
+    assert shared.changed_fields(stop, moved, CALENDAR, items=names) == [
+        "Spending item: Car costs (shared Holiday)"
+    ]
+
+
+def test_revert_is_refused_when_it_would_break_the_scenario() -> None:
+    """Check that Use shared version explains a clash and keeps the copy."""
+    car = replace(CAR, timing=Timing(6, None))
+    early = replace(car, timing=Timing(2, None))
+    stop = EventConfig(
+        "stop", "spending_change", "Sell car", Timing(4, None), SpendingChangeConfig("stop", "car")
+    )
+    scenario = replace(BUY, events=(JOB, early, stop))
+    household = replace(HOUSEHOLD, shared_events=(CHILD, car), scenarios=(scenario,))
+    config = replace(CONFIG, household=household)
+    assert check(config, ["Buy"]) == []
+
+    async def steps(user: User, state: AppState) -> None:
+        _click(user, "event:car", "use-shared")
+        await user.should_see("Sell car would start before Car costs is added.")
+        await user.should_see("Move or delete Sell car first.")
+        assert state.config == config
+        _click(user, "open-dependent")
+        await user.should_see(marker="remove-event")
+
+    _visit(steps, config)

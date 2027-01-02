@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import partial
@@ -20,6 +21,7 @@ from app.inputs.fields import (
     Kind,
     event_label,
     field_def,
+    readable,
 )
 from app.inputs.form import month_label
 from app.style import box, button, text
@@ -34,6 +36,10 @@ if TYPE_CHECKING:
     from app.layout import Shell
 
 _SHOWN_CHANGES = 4
+_OTHER = re.compile(r"event '(?P<other>[^']+)'")
+_LEAVE = re.compile(r"resource 'leave:(?P<member>[^']+)'")
+_CAP = re.compile(r"config\.income_caps\[(?P<index>\d+)\]")
+_QUOTED = re.compile(r"'([^']+)'")
 
 CSS = """
 .hp-shared-box {
@@ -57,6 +63,7 @@ CSS = """
   border: 1px dashed #aeb8c5; border-radius: 9px; padding: 6px 10px; color: var(--muted);
   overflow-wrap: anywhere;
 }
+.hp-left-out .hp-btn { flex: none; white-space: nowrap; }
 .hp h3.hp-left-out-title { margin-top: 8px; }
 @media (max-width: 860px) {
   .hp-shared-actions .hp-btn { flex: 1 1 100%; }
@@ -165,6 +172,100 @@ def _drop_advice(config: EventHousehold, event: EventConfig[Any]) -> str:
     return f"Delete {event.name} first."
 
 
+def item_names(config: EventHousehold, scenario: str | None = None) -> dict[str, str]:
+    """Return the name of each spending item, including items that events add."""
+    household = actions._household_for(config, scenario)
+    names = {item.id: item.name for item in household.spending.items}
+    for event in (*config.shared_events, *editor.known_events(config, scenario)):
+        c = event.config
+        if isinstance(c, SpendingChangeConfig) and c.action == "add" and c.item_name:
+            names[c.item] = c.item_name
+    return names
+
+
+def _clash(
+    error: ConfigError,
+    subject: EventConfig[Any],
+    other: EventConfig[Any] | None,
+    events: dict[str, EventConfig[Any]],
+    members: dict[str, str],
+    items: dict[str, str],
+) -> str | None:
+    """Explain in plain words how `subject` clashes with `other`."""
+    message = str(error)
+    culprit = events.get(error.event_id or "")
+    if culprit is None:
+        return None
+    if "starts before the add" in message:
+        item = items.get(culprit.config.item, readable(culprit.config.item))
+        return f"{culprit.name} would start before {item} is added."
+    if "unknown spending item" in message:
+        item = items.get(culprit.config.item, readable(culprit.config.item))
+        return f"{culprit.name} needs the spending item {item}."
+    if other is None:
+        return None
+    leave = _LEAVE.search(message)
+    if leave:
+        who = members.get(leave["member"], leave["member"])
+        return f"Its parental leave for {who} would overlap {subject.name}."
+    if "same month" in message and "same member" in message:
+        who = members.get(culprit.config.member, culprit.config.member)
+        return f"It starts a job for {who} in the same month as {subject.name}."
+    if "same month" in message and "same item" in message:
+        return f"It changes the same spending item in the same month as {subject.name}."
+    cap = _CAP.search(error.key or "")
+    if cap and isinstance(culprit.config, ChildConfig):
+        member = culprit.config.income_caps[int(cap["index"])].member
+        who = members.get(member, member)
+        if "flat_salary" in message:
+            return f"The income cap for {who} can't apply while a job uses flat salary."
+        return f"Its income cap for {who} would overlap {subject.name}."
+    if "overlaps" in message:
+        return f"It would overlap {subject.name}."
+    return None
+
+
+def _explain_error(
+    config: EventHousehold,
+    after: EventScenario,
+    subject: EventConfig[Any],
+    error: ConfigError,
+    fallback: str,
+) -> Conflict:
+    """Turn an engine error caused by changing `subject` into plain words and advice."""
+    from app.inputs.validation import _detail, _located, readable_message
+
+    error = _located(error)
+    household = actions._household_for(with_scenario(config, after), after.name)
+    members = {m.id: m.name for m in household.members}
+    events = {e.id: e for e in editor.known_events(with_scenario(config, after), after.name)}
+    events.setdefault(subject.id, subject)
+    names = {i: e.name for i, e in events.items()}
+    for m in household.members:
+        names[f"members.{m.id}.current_job"] = f"{m.name}'s current job"
+    found = _OTHER.search(str(error))
+    pair = [i for i in (error.event_id, found["other"] if found else None) if i]
+    other_id = next((i for i in pair if i != subject.id), None)
+    other = events.get(other_id) if other_id else None
+    items = item_names(config, after.name)
+    clash = _clash(error, subject, other, events, members, items)
+    if clash is not None and other is not None:
+        drop = "leave out" if any(e.id == other.id for e in config.shared_events) else "delete"
+        verb = "Change" if "flat_salary" in str(error) else "Move"
+        return Conflict(clash, f"{verb} or {drop} {other.name} first.", other)
+    if clash is not None:
+        return Conflict(clash, fallback)
+    culprit = events.get(error.event_id or "")
+    detail = readable_message(
+        _detail(error), culprit or household, editor.calendar_of(config), names
+    )
+    detail = _QUOTED.sub(lambda m: f"'{items.get(m[1], members.get(m[1], m[1]))}'", detail)
+    message = f"{culprit.name}: {detail}" if culprit is not None else detail
+    if other is not None:
+        return Conflict(message, _drop_advice(config, other), other)
+    return Conflict(message, fallback)
+
+
 def conflict(
     config: EventHousehold, scenario: EventScenario, event: EventConfig[Any]
 ) -> Conflict | None:
@@ -196,12 +297,23 @@ def conflict(
             who = members.get(member, member)
             message = f"The income cap for {who} in {other.name} is linked to {event.name}."
             return Conflict(message, advice, other)
-    error = _new_problem(config, scenario, leave_out(scenario, event.id))
+    after = leave_out(scenario, event.id)
+    error = _new_problem(config, scenario, after)
     if error is None:
         return None
-    opener = next((e for e in others if e.id == error.event_id), None)
-    advice = _drop_advice(config, opener) if opener else f"{event.name} can't be left out here."
-    return Conflict(editor.describe(error, (*others, event)), advice, opener)
+    return _explain_error(config, after, event, error, f"{event.name} can't be left out here.")
+
+
+def revert_conflict(
+    config: EventHousehold, scenario: EventScenario, event: EventConfig[Any]
+) -> Conflict | None:
+    """Explain why returning to a shared event would break a scenario, or return `None`."""
+    after = use_shared(scenario, event.id)
+    error = _new_problem(config, scenario, after)
+    if error is None:
+        return None
+    fallback = "The shared version doesn't fit the other events in this scenario."
+    return _explain_error(config, after, event, error, fallback)
 
 
 def restore_blocker(
@@ -218,8 +330,10 @@ def restore_blocker(
         gone = other.id in scenario.remove_events and other.id != event.id
         if gone and (_needs(event, other) or _caps_needing(event, other)):
             return f"Restore {other.name} first."
-    error = _new_problem(config, scenario, use_shared(scenario, event.id))
-    return None if error is None else editor.describe(error, (*present, event))
+    found = revert_conflict(config, scenario, event)
+    if found is None:
+        return None
+    return f"{found.advice} {found.message}" if found.opener else found.message
 
 
 def show_value(
@@ -292,12 +406,22 @@ def changed_fields(
     local: EventConfig[Any],
     calendar: Calendar,
     members: Mapping[str, str] | None = None,
+    items: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Describe the settings in which a scenario's copy differs from the shared event."""
     lines = []
     for path in sorted(edited_paths(shared, local), key=lambda p: _order(shared, p)):
         label, definition, is_end = _setting_label(shared, path)
         old, new = value_at(shared, path), value_at(local, path)
+        if path == ("config", "item") and isinstance(local.config, SpendingChangeConfig):
+            if local.config.action == "add":
+                continue
+            known = dict(items or {})
+            if isinstance(shared.config, SpendingChangeConfig) and shared.config.item_name:
+                known[shared.config.item] = shared.config.item_name
+            before, after = (known.get(v) or readable(v) for v in (old, new))
+            lines.append(f"{label}: {after} (shared {before})")
+            continue
         if isinstance(old, tuple) and isinstance(new, tuple):
             lines.append(f"{label}: {len(new)} (shared {len(old)})")
         elif any(is_dataclass(v) or isinstance(v, tuple) for v in (old, new)):
@@ -358,7 +482,7 @@ def _ask(
     dialog.open()
 
 
-def _explain(shell: Shell, event: EventConfig[Any], found: Conflict) -> None:
+def _explain(shell: Shell, title: str, found: Conflict) -> None:
     dialog = actions._dialog(shell)
 
     def go(event_id: str) -> None:
@@ -367,7 +491,7 @@ def _explain(shell: Shell, event: EventConfig[Any], found: Conflict) -> None:
 
     with dialog, box("hp-dialog"):
         ui.html(actions.CSS, sanitize=False, tag="style")
-        text(f"{event.name} can't be left out", "hp-editor-title", "h2")
+        text(title, "hp-editor-title", "h2")
         text(found.message, "hp-warn").mark("leave-out-conflict")
         text(found.advice, "hp-muted").mark("leave-out-advice")
         with box("hp-dialog-actions"):
@@ -384,7 +508,7 @@ def _leave_out(shell: Shell, shared: EventConfig[Any]) -> None:
     event = next((e for e in scenario.events if e.id == shared.id), shared)
     found = conflict(config, scenario, event)
     if found is not None:
-        _explain(shell, event, found)
+        _explain(shell, f"{event.name} can't be left out", found)
         return
 
     def confirm() -> None:
@@ -405,7 +529,11 @@ def _leave_out(shell: Shell, shared: EventConfig[Any]) -> None:
 
 
 def _revert(shell: Shell, shared: EventConfig[Any]) -> None:
-    _, scenario = current(shell)
+    config, scenario = current(shell)
+    found = revert_conflict(config, scenario, shared)
+    if found is not None:
+        _explain(shell, f"{shared.name} can't use the shared version", found)
+        return
 
     def confirm() -> None:
         _forget_entries(shell, shared.id)
@@ -511,6 +639,7 @@ def draw_differences(shell: Shell, holder: ui.element) -> None:
     calendar = Calendar(shell.state.period.start)
     members = {m.id: m.name for m in config.household.members}
     shared = {e.id: e for e in config.shared_events}
+    items = item_names(config, scenario.name) if scenario.events else {}
     holder.clear()
     with holder:
         text("What differs from the shared setup", tag="h3")
@@ -526,7 +655,7 @@ def draw_differences(shell: Shell, holder: ui.element) -> None:
                     _entry(shell, "Added", event)
                     continue
                 with _entry(shell, "Changed", event):
-                    lines = changed_fields(shared[event.id], event, calendar, members)
+                    lines = changed_fields(shared[event.id], event, calendar, members, items)
                     for line in lines[:_SHOWN_CHANGES] or ["Same settings as shared so far"]:
                         text(line, "hp-meta")
                     if len(lines) > _SHOWN_CHANGES:
