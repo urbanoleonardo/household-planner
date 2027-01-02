@@ -65,7 +65,8 @@ class Spending:
         draws: The run's draw source.
         n_paths: Number of simulated paths.
         use_estate_charge: Whether to add the estate charge on top of fixed bills.
-        rent_monthly_gbp: Monthly rent, or `None` when the household has a mortgage.
+        rent_monthly_gbp: Monthly rent in today's money, or `None` when the household has a
+            mortgage.
     """
 
     def __init__(
@@ -83,7 +84,6 @@ class Spending:
         self._rent = rent_monthly_gbp
         self._bills_multiplier = priors.fixed_bills_cpi_multiplier
         self._use_estate_charge = use_estate_charge
-        self._living = np.full(n_paths, config.living_monthly_gbp)
         self._fixed_bills = np.full(n_paths, config.fixed_bills_monthly_gbp)
         self._estate_charge = np.full(n_paths, estate.initial_monthly_gbp)
         self._estate_cfg = EstateChargeConfig(
@@ -129,17 +129,18 @@ class Spending:
         return fixed_bills
 
     def living(self, inflation: Inflation) -> np.ndarray:
-        """Raise living costs by CPI, add noise, and return them above their floor."""
+        """Return this month's living costs, held at or above their floor.
+
+        Without `living_growth`, noise varies around the level indexed with cumulative CPI.
+        The noise and the floor affect only this month.
+        """
         config = self._config
         if (growth := config.living_growth) is not None:
             living = self._grown(config.living_monthly_gbp, growth, inflation, "spending.living")
             return np.maximum(config.living_floor_monthly_gbp, living)
-        self._living = np.maximum(
-            config.living_floor_monthly_gbp,
-            self._living * (1.0 + inflation.monthly)
-            + self._draws.normal("spending.living", 0.0, config.living_noise_std_gbp),
-        )
-        return self._living
+        level = config.living_monthly_gbp * inflation.cumulative
+        noise = self._draws.normal("spending.living", 0.0, config.living_noise_std_gbp)
+        return np.maximum(config.living_floor_monthly_gbp, level + noise)
 
     def discretionary(self, inflation: Inflation) -> np.ndarray:
         """Return this month's discretionary spending, indexed with cumulative CPI."""
@@ -150,12 +151,14 @@ class Spending:
             )
         return config.discretionary_monthly_gbp * inflation.cumulative
 
-    def rent(self) -> float | None:
-        """Return this month's rent, which stays at the entered amount.
+    def rent(self, inflation: Inflation) -> np.ndarray | None:
+        """Return this month's rent, indexed with cumulative CPI.
 
         Returns `None` when the household starts with a mortgage.
         """
-        return self._rent
+        if self._rent is None:
+            return None
+        return self._rent * inflation.cumulative
 
     def shock(self, inflation: Inflation | None = None) -> np.ndarray | float:
         """Draw this month's one-off costs, which are zero on paths without a shock.

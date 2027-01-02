@@ -58,9 +58,14 @@ def _capture_budget(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     return seen
 
 
+def _cpi(annual: float, months: int) -> dict[str, np.ndarray]:
+    """Return a supplied CPI path with the same yearly rate on every path."""
+    return {"cpi": np.full((months, N_PATHS), annual)}
+
+
 def test_rent_month_spends_the_rent_and_records_no_home() -> None:
     """Check the rent-month worked example: housing spending, no loan, and no home."""
-    month = _traced(_rent_scenario(), 1)[0]
+    month = _traced(_rent_scenario(), 1, supplied_paths=_cpi(0.0, 1))[0]
 
     np.testing.assert_array_equal(month.outflows[Outflow.RENT], np.full(N_PATHS, RENT))
     np.testing.assert_array_equal(month.outflows[Outflow.MORTGAGE], np.zeros(N_PATHS))
@@ -68,14 +73,58 @@ def test_rent_month_spends_the_rent_and_records_no_home() -> None:
     np.testing.assert_array_equal(month.closing["home_value"], np.zeros(N_PATHS))
 
 
-def test_rent_stays_at_the_entered_amount() -> None:
-    """Check that rent does not rise with CPI and totals the entered amount over 12 months."""
-    traces = _traced(_rent_scenario(), 12)
-    rents = [trace.outflows[Outflow.RENT] for trace in traces]
+def test_rent_follows_cumulative_cpi() -> None:
+    """Check that each month's rent is the entered rent times that path's CPI index."""
+    traces = _traced(_rent_scenario(events=()), 12)
 
-    for amount in rents:
-        np.testing.assert_array_equal(amount, np.full(N_PATHS, RENT))
-    np.testing.assert_allclose(sum(rents), np.full(N_PATHS, 16_800.0))
+    assert np.all(traces[-1].cpi_cum != 1.0)
+    for trace in traces:
+        np.testing.assert_allclose(trace.outflows[Outflow.RENT], RENT * trace.cpi_cum)
+
+
+def test_rent_worked_example() -> None:
+    """Check the rent worked example at a steady 3% CPI."""
+    traces = _traced(_rent_scenario(events=()), 60, supplied_paths=_cpi(0.03, 60))
+    rents = np.array([trace.outflows[Outflow.RENT] for trace in traces])
+
+    expected = [1_403.45, 1_442.00, 1_622.98]
+    np.testing.assert_allclose(rents[[0, 11, 59], 0], expected, rtol=0.0, atol=0.005)
+    np.testing.assert_allclose(rents[:12].sum(axis=0), 17_071.77, rtol=0.0, atol=0.005)
+
+
+def test_rent_falls_with_prices() -> None:
+    """Check the falling-prices worked example at a steady -1% CPI."""
+    traces = _traced(_rent_scenario(events=()), 12, supplied_paths=_cpi(-0.01, 12))
+
+    np.testing.assert_allclose(traces[11].outflows[Outflow.RENT], 1_386.00)
+
+
+def test_purchase_stops_rent_only_on_paths_that_buy() -> None:
+    """Check that rent stops from the purchase month and continues where a path cannot buy."""
+    home = next(event for event in SCENARIO.events if event.type == "new_home")
+    event = replace(
+        home,
+        timing=replace(home.timing, start=24),
+        config=replace(
+            home.config, price_gbp=250_000.0, earlier_checks=(), amount_basis="start_month"
+        ),
+    )
+    months = 30
+    # Half the paths lose their investments before the purchase month.
+    returns = np.zeros((months, N_PATHS))
+    returns[20, N_PATHS // 2 :] = -0.99
+    paths = {**_cpi(0.03, months), "isa_return": returns}
+    scenario = _rent_scenario(events=(event,))
+    balances = replace(scenario.household.starting_balances, isa_gbp=150_000.0)
+    household = replace(scenario.household, starting_balances=balances)
+    traces = _traced(replace(scenario, household=household), months, supplied_paths=paths)
+    bought = traces[24].closing["home_value"] > 0.0
+
+    assert bought.any() and not bought.all()
+    for trace in traces:
+        rent = RENT * trace.cpi_cum
+        expected = np.where(bought, 0.0, rent) if trace.month >= 24 else rent
+        np.testing.assert_allclose(trace.outflows[Outflow.RENT], expected)
 
 
 def test_mortgage_month_matches_the_synthetic_example() -> None:

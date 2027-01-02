@@ -88,8 +88,10 @@ spending.
 
 ## Expected effect
 
-Configs without the setting are unchanged. With it, removing the upward drift in living costs
-raises wealth, and the width of the outcome range changes little.
+Configs without the setting are unchanged. When this note was written, the setting removed an
+upward drift in living costs, which raised wealth while the width of the outcome range changed
+little. [Living costs and rent growth](living-costs.md) has since removed that drift without the
+setting.
 
 On the synthetic example configs, with the synthetic fit set, 50,000 paths, 120 months, and
 seed 2026, the baseline is the example as configured. Personal variation stays off. Each later

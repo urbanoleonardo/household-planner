@@ -306,7 +306,7 @@ baseline is unchanged by this note.
   from the stressed level.
 - Job loss pays no benefit and does not cut spending. It ends current jobs only. A scenario
   New job can still pay. The synthetic example is in that position.
-- Rent stays at the entered amount. Tax thresholds stay as the country rules set them.
+- Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes. Tax thresholds stay as the country rules set them.
 - The cases use one country, the United Kingdom, matching the accepted UK models.
 - Fitted shocks understate some extreme months. These cases are the separate check for a few
   named stresses. They do not refit the models.

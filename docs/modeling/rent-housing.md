@@ -14,8 +14,9 @@ A rent start treats the rent as monthly housing spending.
 
 - Each month the household pays the rent amount. The whole payment is spent. It does not reduce
   a loan and it does not create home equity.
-- The rent stays at the amount entered. It does not rise with CPI. A later change to the rent
-  is a separate event.
+- The rent entered is in today's money. Each month's rent is that amount times the CPI
+  accumulated through the month, as [Living costs and rent growth](living-costs.md) describes. A later
+  change to the rent is a separate event.
 - The run has no mortgage. It charges no mortgage payment, amortizes no loan, and records no
   mortgage balance.
 - The run has no home. It grows no home value and records no home equity.
@@ -70,7 +71,7 @@ that household's current home equity, mortgage balance, and current loan rate.
 - The decision that a rent household later buying a home has current equity and mortgage
   balance of zero, and that the New home check uses that event's payment limit and term and the
   run's market mortgage rate.
-- The decision that rent stays at the amount entered and does not rise with CPI.
+- [Living costs and rent growth](living-costs.md), for the rule that rent follows CPI.
 - The decision that the New home check on a rent household uses that market mortgage rate with
   no loan-to-value premium.
 - The current mortgage path in the simulator: the payment is charged in full, interest is the
@@ -89,7 +90,7 @@ to rent data.
 | Input | Meaning |
 | --- | --- |
 | Housing type | Rent, or mortgage. One type at the start. |
-| Monthly rent | The rent charged each month on a rent start. 0 or more. It stays at this amount and does not rise with CPI. |
+| Monthly rent | The monthly rent on a rent start, in today's money. 0 or more. It follows CPI. |
 | Mortgage fields | Purchase price, balance, rate, remaining term, and payment. Required on a mortgage start. Rejected on a rent start. |
 | New home payment limit | Highest monthly mortgage payment on the New home event. |
 | New home term | Term of the new mortgage, in months. |
@@ -106,12 +107,13 @@ not part of that household.
 
 ### Rent month
 
-A rent start with rent of £1,400.00 spends £1,400.00 on housing in month 0. The mortgage
+With CPI at 0%, a rent start with rent of £1,400.00 spends £1,400.00 on housing in month 0. The mortgage
 payment is £0. The mortgage balance is £0. There is no home value and no home equity. Paying
 the rent lowers accessible savings by £1,400.00, together with the month's other spending.
 Reported total wealth does not include a home.
 
-The rent stays £1,400.00, so over 12 months housing spending is £16,800.00.
+With CPI at 0%, the rent stays £1,400.00, so over 12 months housing spending is £16,800.00.
+[Living costs and rent growth](living-costs.md) has worked examples with changing prices.
 
 ### Mortgage month
 
@@ -179,9 +181,8 @@ example config becomes a rent household.
   loan in future pounds with savings in today's money.
 - One housing type applies at the start. Paying rent and holding a mortgaged home in the same
   month is not covered.
-- Rent stays at the amount entered. It does not follow CPI or a local rent index. Living costs,
-  bills, and discretionary spending already rise, so a constant rent falls in real terms when
-  prices rise.
+- Rent follows CPI and has no local rent index. [Living costs and rent growth](living-costs.md)
+  lists the limits of that rule.
 - The rule does not model a deposit paid to a landlord, rent paid in advance, or a break
   clause.
 - The mortgage payment stops when the loan is paid off, as [Mortgage payoff](mortgage-payoff.md)

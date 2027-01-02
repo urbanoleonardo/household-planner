@@ -466,7 +466,7 @@ def test_rent_snapshot_run_digests_rent_as_housing_spending(tmp_path: Path) -> N
     written = merge_snapshot(_rent_snapshot(tmp_path / "snapshot"), tmp_path / "household.yaml")
     month = _traced(written, 1)[0]
 
-    np.testing.assert_array_equal(month.outflows[Outflow.RENT], np.full(N_PATHS, RENT))
+    np.testing.assert_allclose(month.outflows[Outflow.RENT], RENT * month.cpi_cum)
     np.testing.assert_array_equal(month.outflows[Outflow.MORTGAGE], np.zeros(N_PATHS))
     np.testing.assert_array_equal(month.closing["mortgage"], np.zeros(N_PATHS))
     np.testing.assert_array_equal(month.closing["home_value"], np.zeros(N_PATHS))

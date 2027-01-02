@@ -98,7 +98,7 @@ stay unchanged.
   or savings draw is applied.
 - A payment smaller than the interest still does not raise the balance.
 - The current loan still keeps its starting rate and payment until a remortgage.
-- Rent stays at the entered amount.
+- Rent follows CPI, as [Living costs and rent growth](living-costs.md) describes.
 - New home still reports a budget. It does not buy a home.
 - Reported total wealth still leaves out home equity.
 

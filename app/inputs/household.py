@@ -560,7 +560,7 @@ def render(shell: Shell) -> None:
         notes={
             "Estate charge": ESTATE_NOTE,
             **(
-                {"Rent": "Rent stays at this amount. It does not rise with inflation."}
+                {"Rent": "Rent follows inflation."}
                 if config.household.household.rent is not None
                 else {}
             ),
