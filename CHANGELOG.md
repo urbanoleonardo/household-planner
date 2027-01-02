@@ -15,6 +15,7 @@ release yet.
 
 - Run the local web app, on desktop or mobile, to edit the starting setup, add life events on
   a timeline, and compare scenarios side by side and month by month.
+- Reach the app privately from your own phone or other devices through Tailscale Serve.
 - Start with a decision summary that shows, for each scenario, how often it ends ahead of a
   chosen scenario on the same futures and the typical gap between them, with its range. The
   summary lists events that start after the run ends, offers to extend the run to include
