@@ -16,7 +16,7 @@ from nicegui.testing.user_simulation import user_simulation
 from app import layout
 from app.adapter import ScenarioResult, StressOutcome, load_inputs, run_scenarios
 from app.layout import Shell
-from app.run import NONE_INCLUDED, QUICK_PATHS, SIZES
+from app.run import FULL_PATHS, NONE_INCLUDED, SIZES
 from app.state import AppState
 from household_planner.config import ConfigError, ConfigSet
 
@@ -43,6 +43,7 @@ class _FakeRun:
         self.gate.set()
         self.fail = False
         self.fits: object = None
+        self.stress_calls: list[str] = []
 
     def __call__(
         self, _: ConfigSet, names: tuple[str, ...], *, n_paths: int, seed: int, fits: object = None
@@ -65,10 +66,12 @@ def fake(sample: dict[str, ScenarioResult], monkeypatch: pytest.MonkeyPatch) -> 
     """Replace the engine with a controllable stand-in."""
     stand_in = _FakeRun(sample)
     monkeypatch.setattr(layout, "run_scenarios", stand_in)
-    monkeypatch.setattr(
-        "app.run.run_one_stress",
-        lambda _config, name, case, **_kwargs: StressOutcome(case, name, 1),
-    )
+
+    def stress(_config: ConfigSet, name: str, case: str, **_kwargs: object) -> StressOutcome:
+        stand_in.stress_calls.append(case)
+        return StressOutcome(case, name, 1)
+
+    monkeypatch.setattr("app.run.run_one_stress", stress)
     return stand_in
 
 
@@ -110,34 +113,57 @@ def _tick(user: User, position: int, included: bool) -> None:
         check.set_value(included)
 
 
-def test_default_size_and_quick_option(config: ConfigSet, fake: _FakeRun) -> None:
-    """Check the default size, the quick option, and the out-of-date state."""
+def test_default_size_and_full_option(config: ConfigSet, fake: _FakeRun) -> None:
+    """Check the default size, the full option, and the out-of-date state."""
     state = AppState(config, "Example")
 
     async def check(user: User, shell: Shell) -> None:
-        assert list(SIZES) == [50_000, 10_000]
-        assert _find(user, "run-size").props["value"] == "50000"
+        assert list(SIZES) == [10_000, 50_000]
+        assert _find(user, "run-size").props["value"] == "10000"
         user.find("Run simulation").click()
-        await user.should_see("Based on 50,000 simulated futures per scenario", retries=100)
+        await user.should_see("Based on 10,000 simulated futures per scenario", retries=100)
         await _until(lambda: not state.running)
 
-        _choose(user, "run-size", QUICK_PATHS)
-        assert state.n_paths == QUICK_PATHS
-        assert _find(user, "run-size-mobile").props["value"] == "10000"
+        _choose(user, "run-size", FULL_PATHS)
+        assert state.n_paths == FULL_PATHS
+        assert _find(user, "run-size-mobile").props["value"] == "50000"
         await user.should_see("The simulation size changed since the last run.")
         assert "hp-dim" in shell.results.classes
         with user:
             shell.refresh_results()
-        await user.should_see("Based on 50,000 simulated futures per scenario")
+        await user.should_see("Based on 10,000 simulated futures per scenario")
 
-        _choose(user, "run-size-mobile", 50_000)
+        _choose(user, "run-size-mobile", 10_000)
         assert "hp-dim" not in shell.results.classes
-        _choose(user, "run-size-mobile", QUICK_PATHS)
+        _choose(user, "run-size-mobile", FULL_PATHS)
         user.find("Run again").click()
-        await user.should_see("Based on 10,000 simulated futures per scenario", retries=100)
+        await user.should_see("Based on 50,000 simulated futures per scenario", retries=100)
         await _until(lambda: not state.running)
-        assert [paths for _, paths in fake.calls] == [50_000, 10_000]
+        assert [paths for _, paths in fake.calls] == [10_000, 50_000]
         assert "hp-dim" not in shell.results.classes
+
+    _visit(state, check)
+
+
+def test_normal_run_skips_stress_cases(config: ConfigSet, fake: _FakeRun) -> None:
+    """Check that a run leaves stress cases for later and that a new run clears them."""
+    state = AppState(config, "Example", n_paths=5)
+
+    async def check(user: User, shell: Shell) -> None:
+        user.find("Run simulation").click()
+        await user.should_see(marker="stress-run", retries=100)
+        await _until(lambda: not state.running)
+        assert fake.stress_calls == [] and state.stress == ()
+
+        user.find(marker="stress-run").click()
+        await _until(lambda: bool(state.stress) and not state.running)
+        assert fake.stress_calls
+        ran = list(fake.stress_calls)
+
+        with user:
+            await shell.start_run()
+        assert fake.stress_calls == ran and state.stress == ()
+        await user.should_see(marker="stress-run")
 
     _visit(state, check)
 

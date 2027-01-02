@@ -18,20 +18,23 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Edit the starting setup and create, rename, duplicate, or delete scenarios.
 - Add and edit New job, Child, New home, and Spending change events on a timeline, for one
   scenario or for all of them.
-- Choose which scenarios to run and simulate 10,000 or 50,000 futures for each.
+- Choose which scenarios to run and simulate 10,000 futures (the default) or 50,000 for each.
 - Start with a decision summary that shows, for each scenario, how often it ends ahead of a
   chosen scenario on the same futures and the typical gap between them, with its range. The
   summary lists events that start after the run ends, offers to extend the run to include
   them, and shows how often the household could not buy a New home.
 - Compare each scenario's typical wealth and its range of outcomes against a chosen scenario.
-- See four stress cases beside the wealth range: a 2008-style crash, 2022-style inflation, job
-  loss, and a Bank of England stress path.
+- Run four stress cases on request beside the wealth range: a 2008-style crash, 2022-style
+  inflation, job loss, and a Bank of England stress path.
 - See total wealth over the simulated months, with the typical line, the pessimistic and optimistic lines, and a few simulated futures.
 - Follow wealth and other measures month by month, with a shaded range of outcomes.
 - See which economic drivers a run used and inspect the economic models in the Models area.
 - Save and reload sets of inputs, and export inputs as YAML and results as CSV. Saved sets go
   in `~/.household-planner/saved-sets`, or in the folder named by
   `HOUSEHOLD_PLANNER_SAVED_SETS`.
+- Reload the page without losing unsaved edits and results while the app is running. Restarting
+  the app discards them, and changes to a config folder on disk need a restart. One tab is
+  active at a time.
 - Use the same features on desktop and on mobile.
 
 <p>
@@ -93,7 +96,8 @@ To open the app privately from your phone, follow [Private access](docs/private-
 The three market stress cases need market data kept outside the repository. See
 [Evaluate the simulator](#evaluate-the-simulator) for the files. The app looks for them in the
 folder named by `HOUSEHOLD_PLANNER_STRESS_SOURCES`. Without that variable, an external config
-folder supplies them from its `stress-data/` folder, or from the config folder itself.
+folder supplies them from its `stress-data/` folder, or from the config folder itself. When
+files are missing, the app skips those cases and says how to add them.
 
 ## Run from Python
 

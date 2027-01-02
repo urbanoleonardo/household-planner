@@ -504,12 +504,12 @@ and mobile. It holds no simulation logic.
 | Module | Purpose |
 | --- | --- |
 | `app/__init__.py` | The app package. Puts `src/` on `sys.path` so a checkout can import `household_planner`. |
-| `app/main.py` | Starts the app on localhost |
-| `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs |
-| `app/state.py` | The state of one app session |
-| `app/adapter.py` | Loads config sets and runs their scenarios on the engine, keeping each future's final wealth so scenarios can be compared on the same futures, and a few futures of total wealth for the wealth-over-time chart |
+| `app/main.py` | Starts the app on localhost with one shared workspace |
+| `app/layout.py` | The shell: top bar, status banner, columns, and mobile tabs. Hands state to a reloaded page and warns before leaving with unsaved edits |
+| `app/state.py` | The state of one app session, kept across reloads |
+| `app/adapter.py` | Loads config sets and runs their scenarios on the engine, keeping each future's final wealth so scenarios can be compared on the same futures, and a few futures of total wealth for the wealth-over-time chart. Also runs stress cases and finds those with missing market data |
 | `app/fits.py` | Reads saved fits. `load_run_fits` picks the set for a run: the config folder's own `fits/` folder, or the UK historical set in `fits/uk` when there is no external folder or its `fits/` folder is missing or empty |
-| `app/run.py` | Run controls, progress, and cancellation |
+| `app/run.py` | Run controls, progress, and cancellation for the simulation and for stress cases run on request |
 | `app/edits.py` | Tracking and resetting edits to config objects |
 | `app/outputs.py` | Labels, groups, and money bases for the engine's outputs |
 | `app/wealth_path.py` | Keeps a few simulated futures of total wealth for the wealth-over-time chart |
@@ -550,7 +550,7 @@ paired gap and its range, and how often the household could not buy a New home. 
 also lists events that start after the run ends and offers to extend the run and rerun it.
 The column then compares scenarios side by side and against the reference scenario, draws total wealth
 over time with the typical line, the 10th and 90th percentile lines, and a few simulated
-futures, shows the four stress cases beside the wealth range, and shows monthly metrics
+futures, offers the four stress cases beside the wealth range, and shows monthly metrics
 across the simulation period.
 
 ### `app/models/`
