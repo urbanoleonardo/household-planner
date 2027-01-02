@@ -502,6 +502,9 @@ class _Editor:
         origin = ORIGINS.get(shell, {}).get(cast(str, state.selected), state.selected)
         loaded = _own_events(state.baseline.household, origin)
         baseline = next((e for e in loaded if e.id == event.id), event)
+        if baseline is event and state.selected is not None and not readonly:
+            shared = state.config.household.shared_events
+            baseline = next((e for e in shared if e.id == event.id), event)
         with box("hp-editor"):
             ui.html(CSS, sanitize=False, tag="style")
             with box("hp-editor-head"):
@@ -514,11 +517,9 @@ class _Editor:
                 where = "Shared setup" if state.selected is None else state.selected
                 kind = event_label(event.type)
                 text(f"{kind} · {where}", "hp-muted")
-            if readonly:
-                text(
-                    "This event is shared by every scenario. Open it in Shared setup to edit it.",
-                    "hp-note",
-                )
+            from app.inputs.shared import render_controls
+
+            render_controls(shell, event, readonly)
             self._problem = text("", "hp-timeline-error").props("role=alert")
             self._late = text(
                 f"This event starts after the simulation ends in {month_label(self.period.end)}, "

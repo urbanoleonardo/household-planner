@@ -131,7 +131,7 @@ def test_shared_event_is_read_only_in_a_scenario() -> None:
 
     async def check(user: User, state: AppState) -> None:
         user.find(marker="event:child_1").click()
-        await user.should_see("Open it in Shared setup to edit it.")
+        await user.should_see("Its settings are read-only here.")
         assert not _find(user, "config.childcare_early_monthly_gbp").enabled
         await user.should_not_see(marker="editor-reset-all")
 

@@ -10,6 +10,7 @@ from nicegui import ui
 
 from app.inputs import editor
 from app.inputs import events as event_actions
+from app.inputs import shared as shared_events
 from app.inputs.fields import event_label
 from app.inputs.form import month_label
 from app.style import box, text
@@ -370,6 +371,7 @@ def render(shell: Shell) -> None:
     if editor.render_open(shell):
         event_actions.decorate_editor(shell)
         return
+    shared_events.render_differences(shell)
     current = state.config.household
     source = editor.timing_source(state)
     period = state.period
@@ -392,10 +394,12 @@ def render(shell: Shell) -> None:
                 with _opener(shell, event.id, event.name):
                     _head(event, None, event.id not in _known_ids(shell))
                     text(f"{event_label(event.type)} · Open to check its timing", "hp-meta")
+            shared_events.render_left_out(shell)
             return
         text("Each event changes the situation from its start month.", "hp-muted")
         if not rows:
             text("No life events yet. Add one to describe a change.", "hp-muted")
+            shared_events.render_left_out(shell)
             return
         _axis(calendar, period.months)
         for row in rows:
@@ -405,3 +409,4 @@ def render(shell: Shell) -> None:
             for row in rows
         ):
             text("Dark ticks mark milestones. Open an event to see their dates.", "hp-muted")
+        shared_events.render_left_out(shell)
