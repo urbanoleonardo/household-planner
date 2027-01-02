@@ -10,6 +10,7 @@ from household_planner.config import DEFAULT_CONFIG_FOLDER, MarketPriors, load_m
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.inflation import EstateChargeConfig, RpiWedgeConfig, step_estate_charge
 from household_planner.result import SimulationResult
+from tests.example_fixture import EARLIER_EXAMPLE
 
 N_PATHS = 10
 MONTHS = 120
@@ -20,7 +21,7 @@ EXPECTED_STEPS = np.array([0.048, 0.038, 0.033] + [0.024] * 7)
 @pytest.fixture
 def config() -> tuple[ResolvedScenario, MarketPriors]:
     """Return the first example scenario with an April RPI charge and invented inflation."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     estate = dataclasses.replace(
         scenario.household.estate_charge, index_type="rpi", annual_reset_month=APRIL
     )
@@ -101,7 +102,7 @@ def test_estate_charge_off_skips_step(
 
 def test_missing_enabled_leaves_the_estate_charge_off() -> None:
     """Check that a household file without enabled keeps the estate charge off."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
 
     assert scenario.household.estate_charge.enabled is False
 

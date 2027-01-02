@@ -40,6 +40,7 @@ from household_planner.result import SimulationResult
 from household_planner.stress_cases import with_job_loss
 from household_planner.tax_and_mortgage import loan_for_payment, monthly_pmt, solve_max_house
 from household_planner.trace import MonthTrace
+from tests.example_fixture import EARLIER_EXAMPLE
 
 N_PATHS = 1
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
@@ -65,7 +66,7 @@ def _inflation(month: int, yearly: float = 0.03) -> Inflation:
 
 def _example_raw() -> dict[str, Any]:
     """Return the example household file as a plain mapping."""
-    path = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+    path = EARLIER_EXAMPLE
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
@@ -137,9 +138,7 @@ def test_named_start_month_basis_keeps_the_entered_price(tmp_path: Path) -> None
 def test_example_price_is_the_published_mover_average() -> None:
     """Check that the synthetic example uses the published mover price in today's money."""
     home = next(
-        event
-        for event in load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0].events
-        if event.type == "new_home"
+        event for event in load_scenarios(EARLIER_EXAMPLE)[0].events if event.type == "new_home"
     )
 
     assert home.config.price_gbp == 335_551.0
@@ -363,7 +362,7 @@ def test_whole_price_loan_uses_the_top_spread() -> None:
 
 def test_cash_after_the_example_purchase_returns_to_the_emergency_target() -> None:
     """Check that cash left by the synthetic sale and purchase is saved to the ISA."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     # A cheaper home leaves cash above the target after the purchase.
     events = tuple(
@@ -386,7 +385,7 @@ def test_cash_after_the_example_purchase_returns_to_the_emergency_target() -> No
 
 def test_start_after_the_horizon_does_not_count_as_unable_to_buy() -> None:
     """Check that a New home after the simulation is left out of the purchase share."""
-    scenario = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+    scenario = load_scenarios(EARLIER_EXAMPLE)[0]
     market = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
     result = run_simulation(scenario, market, n_paths=8, months=24)
 
@@ -394,7 +393,7 @@ def test_start_after_the_horizon_does_not_count_as_unable_to_buy() -> None:
     assert result.home_budget_3 is None
 
 
-EXAMPLE = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+EXAMPLE = load_scenarios(EARLIER_EXAMPLE)[0]
 LIMITED = NewHomeConfig(
     price_gbp=400_000.0,
     contingency_gbp=0.0,

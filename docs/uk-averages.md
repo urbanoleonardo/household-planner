@@ -32,7 +32,7 @@ run it again. Do not commit the downloaded files, investment series, or personal
 | Mortgage balance | £175,655 | UK Finance, 4 November 2026, most recent half year-end | Average outstanding fixed-rate balance. |
 | Mortgage rate | 4.04% | Bank of England CFMZ6K6, October 2026, released 30 November 2026 | Effective rate on outstanding secured loans to individuals. |
 | Mortgage payment | £931.06 a month | Calculated | Repayment on that balance and rate over 300 months. The term is not a published average. |
-| New home payment limit | £1,013 a month | UK Finance, 4 November 2026 | Average fixed-rate capital-and-interest payment. |
+| New home payment limit | £1,013 a month | UK Finance, 4 November 2026 | Average fixed-rate capital-and-interest payment. The example uses a higher, invented limit. |
 | Cash | £10,400 | ONS Wealth and Assets Survey Round 8, April 2020 to March 2022 | Median household net financial wealth. Survey accreditation is suspended from Round 8. |
 | ISA | £0 | Same survey | No separate ISA median is published, so the ISA starts at zero. |
 | Pension per adult | £19,700 | ONS pension Table 6.10, April 2020 to March 2022 | Median private pension wealth for all adults. |
@@ -45,4 +45,23 @@ household owns its home and pays the mortgage separately.
 
 No published UK average is used for bonus rates, pension contribution rates, spending
 floors, one-off costs, the savings pot, remortgage settings, moving fees, contingency,
-the estate charge, or the remaining mortgage term.
+the estate charge, the remaining mortgage term, the new home payment limit, or the salary
+and commute of the later job.
+
+## The example scenarios
+
+`configs/example_household.yaml` runs for five years. Both adults start on the median salary
+with the published salary growth, and a child is born in month 12 in every scenario.
+
+- **Stay in current home** keeps the current home and jobs.
+- **Move to larger home** buys a home in month 36 at the former owner-occupier price, which
+  follows house prices until then. The payment limit is an invented £1,500 a month, so that
+  most futures can afford the move. Selling costs keep the simulator's 10% default.
+- **Change jobs and stay** moves the primary earner to an invented £48,000 job in month 24,
+  with an invented £300 a month commute.
+
+The childcare fees already have funded hours taken off. Childcare support is £128.98 a month,
+the 20% of the early fee that Tax-Free Childcare covers. Both adults earn well below the
+£100,000 income limit, so the household receives it in every ordinary future. A household near
+that limit should enter the fee before any funded hours that depend on income and add their
+value to the support. See [Childcare support based on income](modeling/childcare-support.md).

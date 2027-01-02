@@ -1,4 +1,4 @@
-# Partial synthetic comparison figures for configs/example_household.yaml.
+# Partial synthetic comparison figures for tests/fixtures/earlier_example_household.yaml.
 # Only payslips are given. They are not a real household.
 
 payslips:

@@ -43,6 +43,7 @@ from household_planner.events.scenario import ResolvedScenario, resolve_scenario
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import Ledger, channel_total, entries_total
+from tests.example_fixture import EARLIER_EXAMPLE
 
 HORIZON = 120
 N_PATHS = 4
@@ -394,7 +395,7 @@ def test_rsus_use_the_market_exchange_rate() -> None:
 
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
-EXAMPLE = load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", SCHEMA)
+EXAMPLE = load_event_household(EARLIER_EXAMPLE, SCHEMA)
 CURRENT = "members.primary.current_job"
 
 

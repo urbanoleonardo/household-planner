@@ -3,6 +3,10 @@
 Each note describes one modeling assumption: its rule, sources, parameters, worked examples,
 expected effect, and limits. A note is accepted by a maintainer before its assumption is built.
 
+Figures in these notes for the Offer A and Offer B scenarios come from an earlier version of
+`configs/example_household.yaml`. That version is kept as
+`tests/fixtures/earlier_example_household.yaml`.
+
 | Note | Assumption | Status |
 | --- | --- | --- |
 | [Inflation model](inflation.md) | CPI is a yearly autoregression, and RPI is CPI plus a gap that changes after the February 2030 reform. | Accepted |

@@ -1,10 +1,11 @@
 # Household sheet
 
 This page describes a private workbook a household can fill by hand, then export as a
-snapshot of today. Today, Income, the mortgage, pensions, balances, named spending, the
-savings pot, the estate charge, and More use the values from
+snapshot of today. Today, the mortgage, pensions, balances, named spending, the
+savings pot, the estate charge, and most of More use the values from
 [`configs/example_household.yaml`](../configs/example_household.yaml), which follow
-published UK averages. Budget take-home pay and the monthly saving plan are invented
+published UK averages. To show a person without a job, this sheet leaves out Primary earner's
+job and keeps Partner's pay flat. Budget take-home pay and the monthly saving plan are invented
 example figures for the sheet. Everyday costs, Bill lines, and Can cut lines add up to
 that household's living costs, fixed bills, and discretionary spending. The filled sheet, the CSV export, and any converted household file
 stay outside this repository.
@@ -280,7 +281,7 @@ are different figures. Workplace pension taken from pay before take-home stays o
 
 Bonus is a percent or an amount, in separate cells. The month the bonus is paid is its own
 cell. The monthly salary column is yearly salary divided by 12. Primary earner has a pension
-row on Today and no current job in this starting setup, so Income has no row for that
+row on Today and no current job in this sheet's example, so Income has no row for that
 person. A person with no job keeps the pension row and leaves Income blank.
 
 Other current-job settings belong on More or stay in the household file.

@@ -36,9 +36,10 @@ from household_planner.stress_cases import (
     run_stress_case,
     run_stress_cases,
 )
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import synthetic_fits
 
-SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
+SCENARIOS = load_scenarios(EARLIER_EXAMPLE)
 SCENARIO = SCENARIOS[0]
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 FITS = synthetic_fits()

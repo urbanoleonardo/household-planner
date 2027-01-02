@@ -24,10 +24,11 @@ from household_planner.events.scenario import load_scenarios
 from household_planner.household_sheet import SnapshotError, merge_snapshot
 from household_planner.ledger import Outflow
 from household_planner.trace import MonthTrace
+from tests.example_fixture import EARLIER_EXAMPLE
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "tests" / "household_sheet"
-EXAMPLE = DEFAULT_CONFIG_FOLDER / "example_household.yaml"
+EXAMPLE = EARLIER_EXAMPLE
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 RENT = 1_400.0

@@ -37,6 +37,7 @@ from household_planner.config import DEFAULT_CONFIG_FOLDER
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import resolve_scenarios
 from household_planner.fits import DataSource, SavedFit, write_fit
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import synthetic_fits
 
 CALENDAR = Calendar(CalendarMonth(2030, 1))
@@ -55,7 +56,7 @@ def _fit(driver: str, mean: float = 0.02, model: str = macro.YEARLY_AR1) -> Save
 @pytest.fixture
 def folder(tmp_path: Path) -> Path:
     """Return an external config folder with the synthetic example inputs."""
-    shutil.copy(DEFAULT_CONFIG_FOLDER / "example_household.yaml", tmp_path / "household.yaml")
+    shutil.copy(EARLIER_EXAMPLE, tmp_path / "household.yaml")
     shutil.copy(DEFAULT_CONFIG_FOLDER / "example_market.yaml", tmp_path / "market.yaml")
     return tmp_path
 

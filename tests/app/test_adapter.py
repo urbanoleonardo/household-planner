@@ -31,6 +31,7 @@ from household_planner.engine import run_simulation
 from household_planner.events.base import Timing
 from household_planner.events.scenario import ResolvedScenario, resolve_scenarios
 from household_planner.result import OUTPUT_BASIS, SimulationResult
+from tests.example_fixture import EARLIER_EXAMPLE
 
 
 def _reported_value(result: SimulationResult, key: str) -> int | float | None:
@@ -99,7 +100,7 @@ def test_load_inputs_defaults_to_examples(config: ConfigSet) -> None:
 
 def test_load_inputs_reads_external_folder(tmp_path: Path, config: ConfigSet) -> None:
     """Check that an external folder's household and market files are loaded."""
-    shutil.copy(DEFAULT_CONFIG_FOLDER / "example_household.yaml", tmp_path / "household.yaml")
+    shutil.copy(EARLIER_EXAMPLE, tmp_path / "household.yaml")
     market = (DEFAULT_CONFIG_FOLDER / "example_market.yaml").read_text(encoding="utf-8")
     (tmp_path / "market.yaml").write_text(
         market.replace("ltv_report_threshold: 0.8501", "ltv_report_threshold: 0.75"),

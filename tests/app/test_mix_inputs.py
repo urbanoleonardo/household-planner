@@ -32,6 +32,7 @@ from household_planner.config import DEFAULT_CONFIG_FOLDER, ConfigSet, Holding
 from household_planner.fits import DataSource, SavedFit, write_fit
 from household_planner.house_prices import DEFAULT_AREA, driver_id
 from household_planner.investments import DEFAULT_ISA_MIX, DEFAULT_PENSION_MIX, InvestmentProcess
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import FITS_FOLDER as EXAMPLE_FITS
 
 CONFIG: ConfigSet = load_inputs()
@@ -267,7 +268,7 @@ def test_loaded_house_price_series_is_shown() -> None:
 
 def test_saved_fits_guide_the_controls(tmp_path: Path) -> None:
     """Check that loaded fits are offered and a missing house price fit is flagged."""
-    shutil.copy(DEFAULT_CONFIG_FOLDER / "example_household.yaml", tmp_path / "household.yaml")
+    shutil.copy(EARLIER_EXAMPLE, tmp_path / "household.yaml")
     shutil.copy(DEFAULT_CONFIG_FOLDER / "example_market.yaml", tmp_path / "market.yaml")
     shutil.copytree(EXAMPLE_FITS, tmp_path / FITS_FOLDER)
     for driver in (driver_id(DEFAULT_AREA, "all"), driver_id("X00000003", "terraced")):

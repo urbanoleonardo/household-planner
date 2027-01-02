@@ -55,44 +55,43 @@ country: uk
 # The optional pension_mix sets a pension's investment mix. Without it, the pension holds 70%
 # equity_developed and 30% bond_returns.
 members:
-  - {id: primary, name: Primary earner, pension_gbp: 19700.0}
-  - id: partner
-    name: Partner
+  - id: primary
+    name: Primary earner
     pension_gbp: 19700.0
     # The job this member holds at month 0. Every job has the same required keys. When growth,
     # the bonus, or the RSU grant is null, the settings that depend on it may be null too.
     # An optional end sets the first month without this job.
     current_job:
       # Id of the member who holds this job.
-      member: partner
+      member: primary
       # Annual base salary before tax.
       base_salary_gbp: 40911.0
       # Expected annual salary growth and its spread. Use null for no growth or variation.
       salary_growth_mean: 0.045
       salary_growth_std: 0.015
       # Expected annual bonus as a share of base salary, and its spread. Use null for no bonus.
-      bonus_target_pct: 0.08
+      bonus_target_pct: 0.05
       bonus_std: 0.02
       # Largest possible bonus as a share of base salary.
-      bonus_max_pct: 0.18
+      bonus_max_pct: 0.15
       # Month of each simulation year when the bonus is paid, from 0 to 11.
       bonus_month_of_year: 3
       # Employee and employer pension contributions as shares of base salary. Use null for none.
-      employee_pension_pct: 0.03
-      employer_pension_pct: 0.05
+      employee_pension_pct: 0.04
+      employer_pension_pct: 0.07
       # Whether the employee contribution is paid through salary sacrifice. null means false.
       salary_sacrifice: true
       # Weeks of fully paid parental leave. Use null for none.
-      paid_parental_leave_weeks: 26
+      paid_parental_leave_weeks: 12
       # Total value of the RSU grant in US dollars. Use null for no RSUs.
       rsu_total_usd: 0.0
       # Years over which the RSUs vest, and months before the first vest.
       rsu_vest_years: 4
       rsu_cliff_months: 12
       # full applies growth, RSUs, and the income cap. flat_salary keeps salary fixed.
-      pay_rules: flat_salary
+      pay_rules: full
       # Share of the bonus kept after tax under flat_salary.
-      bonus_net_share: 0.6
+      bonus_net_share: 0.0
       # The optional growth setting replaces salary_growth_mean and salary_growth_std, and
       # applies under both pay_rules.
       # The optional bonus_variation turns random bonuses on or off. Without it, bonuses vary
@@ -100,6 +99,27 @@ members:
       # With saved investment fits, the optional rsu_index chooses the equity index RSUs
       # follow: equity_us_large_cap or equity_developed, the default. The optional
       # rsu_company_std adds yearly company-specific variation and defaults to 0.0.
+  - id: partner
+    name: Partner
+    pension_gbp: 19700.0
+    current_job:
+      member: partner
+      base_salary_gbp: 40911.0
+      salary_growth_mean: 0.045
+      salary_growth_std: 0.015
+      bonus_target_pct: 0.08
+      bonus_std: 0.02
+      bonus_max_pct: 0.18
+      bonus_month_of_year: 3
+      employee_pension_pct: 0.03
+      employer_pension_pct: 0.05
+      salary_sacrifice: true
+      paid_parental_leave_weeks: 26
+      rsu_total_usd: 0.0
+      rsu_vest_years: 4
+      rsu_cliff_months: 12
+      pay_rules: full
+      bonus_net_share: 0.0
 
 # Account balances at the start of the simulation.
 # The optional isa_mix sets the ISA's investment mix. Without it, the ISA holds 100%
@@ -223,20 +243,18 @@ shared_events:
       # Child's age in months when childcare starts and ends.
       childcare_start_age_months: 12
       childcare_end_age_months: 60
-      # Monthly childcare fee before and after childcare_fee_change_age_months.
+      # Monthly childcare fee before and after childcare_fee_change_age_months. These fees
+      # already have funded hours taken off.
       childcare_early_monthly_gbp: 644.89
       childcare_late_monthly_gbp: 575.12
       childcare_fee_change_age_months: 36
       # Monthly childcare support received while every adult works and is within the income limit.
-      childcare_support_monthly_gbp: 150.0
+      # Here it is Tax-Free Childcare alone: 20% of the early fee.
+      childcare_support_monthly_gbp: 128.98
       # Members who pay extra into the pension to keep their annual income at or below
       # cap_gbp from start until end. A cap applies to whichever job the member holds. start
       # may fall before birth, and end: null keeps the cap through the end. Use [] for none.
-      income_caps:
-        - member: primary
-          cap_gbp: 70000.0
-          start: 0
-          end: {event: child_1, milestone: childcare_end, offset_months: 0}
+      income_caps: []
       # Monthly child costs after childcare ends.
       after_childcare_monthly_gbp: 150.0
       # Age when monthly savings for the child start, and the amount.
@@ -245,54 +263,12 @@ shared_events:
       # The optional growth setting replaces CPI for the childcare fees and the costs after
       # childcare.
 
-  # A planned new home. A scenario can hold at most one. The price is the published
-  # Great Britain former owner-occupier average, £335,551, in today's money.
-  - id: home
-    type: new_home
-    name: Home
-    timing: {start: 108, end: null}
-    config:
-      price_gbp: 335551.0
-      amount_basis: today
-      # Cash kept back from the deposit, on top of the later emergency fund target.
-      contingency_gbp: 15000.0
-      # Largest monthly mortgage payment and the term of the new mortgage.
-      max_monthly_mortgage_gbp: 1013.0
-      mortgage_term_months: 300
-      # Moving costs other than property transaction tax.
-      move_fees_gbp: 8000.0
-      # Up to two earlier months when the house budget is also checked. The budget is always
-      # checked at the event's start. Checks map in date order to the three budget outputs.
-      earlier_checks: [72, 84]
-
-# Scenarios to simulate and compare. Each scenario has the same keys.
+# Scenarios to simulate and compare. Each scenario has the same keys. An event with a shared
+# event's id replaces that shared event.
 scenarios:
-  - name: Offer A with income cap
-    # Events for this scenario. An event with a shared event's id replaces that shared event.
-    events:
-      # A job event replaces that member's previous job from its start month.
-      - id: primary_job
-        type: job
-        name: Offer A
-        timing: {start: 0, end: null}
-        config:
-          member: primary
-          base_salary_gbp: 40911.0
-          salary_growth_mean: 0.045
-          salary_growth_std: 0.015
-          bonus_target_pct: 0.05
-          bonus_std: 0.02
-          bonus_max_pct: 0.15
-          bonus_month_of_year: 3
-          employee_pension_pct: 0.04
-          employer_pension_pct: 0.07
-          salary_sacrifice: true
-          paid_parental_leave_weeks: 12
-          rsu_total_usd: 30000.0
-          rsu_vest_years: 4
-          rsu_cliff_months: 12
-          pay_rules: full
-          bonus_net_share: 0.0
+  # The household keeps its current home and jobs.
+  - name: Stay in current home
+    events: []
     # Ids of shared events to leave out.
     remove_events: []
     # Changes to starting values, such as {key: spending.living_monthly_gbp, value: 1000.0}
@@ -303,60 +279,41 @@ scenarios:
     # removes that item or pot.
     overrides: []
 
-  - name: Offer A without income cap
+  - name: Move to larger home
     events:
-      - id: primary_job
-        type: job
-        name: Offer A
-        timing: {start: 0, end: null}
+      # A planned new home. A scenario can hold at most one. The price is the published
+      # Great Britain former owner-occupier average, £335,551, in today's money. It follows
+      # house prices until the purchase.
+      - id: home
+        type: new_home
+        name: Larger home
+        timing: {start: 36, end: null}
         config:
-          member: primary
-          base_salary_gbp: 40911.0
-          salary_growth_mean: 0.045
-          salary_growth_std: 0.015
-          bonus_target_pct: 0.05
-          bonus_std: 0.02
-          bonus_max_pct: 0.15
-          bonus_month_of_year: 3
-          employee_pension_pct: 0.04
-          employer_pension_pct: 0.07
-          salary_sacrifice: true
-          paid_parental_leave_weeks: 12
-          rsu_total_usd: 30000.0
-          rsu_vest_years: 4
-          rsu_cliff_months: 12
-          pay_rules: full
-          bonus_net_share: 0.0
-      # The shared child without its income cap.
-      - id: child_1
-        type: child
-        name: First child
-        timing: {start: 12, end: null}
-        config:
-          parental_leave:
-            - {member: primary, months: 6, unpaid_monthly_pay_gbp: 750.0}
-          childcare_start_age_months: 12
-          childcare_end_age_months: 60
-          childcare_early_monthly_gbp: 644.89
-          childcare_late_monthly_gbp: 575.12
-          childcare_fee_change_age_months: 36
-          childcare_support_monthly_gbp: 150.0
-          income_caps: []
-          after_childcare_monthly_gbp: 150.0
-          savings_start_age_months: 0
-          savings_monthly_gbp: 100.0
+          price_gbp: 335551.0
+          amount_basis: today
+          # Cash kept back from the deposit, on top of the later emergency fund target.
+          contingency_gbp: 5000.0
+          # Largest monthly mortgage payment and the term of the new mortgage.
+          max_monthly_mortgage_gbp: 1500.0
+          mortgage_term_months: 300
+          # Moving costs other than property transaction tax.
+          move_fees_gbp: 8000.0
+          # Up to two earlier months when the house budget is also checked. The budget is always
+          # checked at the event's start. Checks map in date order to the three budget outputs.
+          earlier_checks: [12, 24]
     remove_events: []
     overrides: []
 
-  - name: Offer B with income cap
+  - name: Change jobs and stay
     events:
-      - id: primary_job
+      # A job event replaces that member's previous job from its start month.
+      - id: new_job
         type: job
-        name: Offer B
-        timing: {start: 0, end: null}
+        name: Higher-paying job
+        timing: {start: 24, end: null}
         config:
           member: primary
-          base_salary_gbp: 40911.0
+          base_salary_gbp: 48000.0
           salary_growth_mean: 0.045
           salary_growth_std: 0.018
           bonus_target_pct: 0.12
@@ -372,50 +329,18 @@ scenarios:
           rsu_cliff_months: 12
           pay_rules: full
           bonus_net_share: 0.0
-    remove_events: []
-    overrides: []
-
-  - name: Offer B without income cap
-    events:
-      - id: primary_job
-        type: job
-        name: Offer B
-        timing: {start: 0, end: null}
+          amount_basis: today
+      # A spending change adds, changes, or stops a named spending item from its start month.
+      - id: commute
+        type: spending_change
+        name: Commute
+        timing: {start: 24, end: null}
         config:
-          member: primary
-          base_salary_gbp: 40911.0
-          salary_growth_mean: 0.045
-          salary_growth_std: 0.018
-          bonus_target_pct: 0.12
-          bonus_std: 0.04
-          bonus_max_pct: 0.22
-          bonus_month_of_year: 3
-          employee_pension_pct: 0.07
-          employer_pension_pct: 0.08
-          salary_sacrifice: false
-          paid_parental_leave_weeks: 20
-          rsu_total_usd: 0.0
-          rsu_vest_years: 4
-          rsu_cliff_months: 12
-          pay_rules: full
-          bonus_net_share: 0.0
-      # The shared child without its income cap.
-      - id: child_1
-        type: child
-        name: First child
-        timing: {start: 12, end: null}
-        config:
-          parental_leave:
-            - {member: primary, months: 6, unpaid_monthly_pay_gbp: 750.0}
-          childcare_start_age_months: 12
-          childcare_end_age_months: 60
-          childcare_early_monthly_gbp: 644.89
-          childcare_late_monthly_gbp: 575.12
-          childcare_fee_change_age_months: 36
-          childcare_support_monthly_gbp: 150.0
-          income_caps: []
-          after_childcare_monthly_gbp: 150.0
-          savings_start_age_months: 0
-          savings_monthly_gbp: 100.0
+          action: add
+          item: commute
+          item_name: Commute
+          monthly_gbp: 300.0
+          growth: {mode: linked, rate: 0.0}
+          amount_basis: today
     remove_events: []
     overrides: []

@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 from household_planner.config import (
-    DEFAULT_CONFIG_FOLDER,
     ConfigError,
     EventSchema,
     GrowthSetting,
@@ -27,6 +26,7 @@ from household_planner.events.spending_change import SpendingChangeConfig
 from household_planner.events.timeline import Timeline, resolve_scenario
 from household_planner.ledger import HouseholdState, Ledger, Mortgage, Outflow, channel_total
 from household_planner.macro import Inflation
+from tests.example_fixture import EARLIER_EXAMPLE
 
 HORIZON = 120
 N_PATHS = 2
@@ -36,8 +36,8 @@ CPI_PLUS = GrowthSetting("linked", 0.01)
 FIXED_5 = GrowthSetting("fixed", 0.05)
 FIXED_6 = GrowthSetting("fixed", 0.06)
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
-EXAMPLE = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
-HOUSEHOLD = load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", SCHEMA)
+EXAMPLE = load_scenarios(EARLIER_EXAMPLE)
+HOUSEHOLD = load_event_household(EARLIER_EXAMPLE, SCHEMA)
 
 
 def _inflation(month: int, yearly: float = 0.03) -> Inflation:

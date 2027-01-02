@@ -25,8 +25,9 @@ from household_planner.config import (
 from household_planner.engine import run_simulation
 from household_planner.events.scenario import ResolvedScenario, load_scenarios
 from household_planner.market_paths import REFERENCE_MORTGAGE_RATE
+from tests.example_fixture import EARLIER_EXAMPLE
 
-SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
+SCENARIOS = load_scenarios(EARLIER_EXAMPLE)
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 HOUSEHOLD = SCENARIOS[0].household
 CALENDAR = Calendar(CalendarMonth(2030, 3))

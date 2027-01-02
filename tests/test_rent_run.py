@@ -19,8 +19,9 @@ from household_planner.ledger import Outflow
 from household_planner.monthly import HOME_METRICS
 from household_planner.tax_and_mortgage import loan_for_payment
 from household_planner.trace import MonthTrace
+from tests.example_fixture import EARLIER_EXAMPLE
 
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 RENT = 1_400.0
 N_PATHS = 8

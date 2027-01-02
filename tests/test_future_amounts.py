@@ -33,6 +33,7 @@ from household_planner.growth import (
 from household_planner.jurisdictions.uk import UKJurisdiction
 from household_planner.ledger import Ledger, Outflow, channel_total, entries_total
 from household_planner.macro import Inflation
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import FITS_FOLDER
 
 HORIZON = 120
@@ -311,7 +312,7 @@ def test_missing_amount_basis_is_start_month() -> None:
     values = dataclasses.asdict(PLAIN)
     values.pop("amount_basis")
     loaded = load_value(JobConfig, values, "config", "household", "Example")
-    example = load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", SCHEMA)
+    example = load_event_household(EARLIER_EXAMPLE, SCHEMA)
 
     assert loaded.amount_basis == "start_month"
     for scenario in example.scenarios:
@@ -322,7 +323,7 @@ def test_missing_amount_basis_is_start_month() -> None:
 
 def test_export_writes_each_new_job_basis() -> None:
     """Check that saving a config writes each New job's amount basis."""
-    household = load_event_household(DEFAULT_CONFIG_FOLDER / "example_household.yaml", SCHEMA)
+    household = load_event_household(EARLIER_EXAMPLE, SCHEMA)
     raw = event_household_to_mapping(household)
 
     for scenario in raw["scenarios"]:

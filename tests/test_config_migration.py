@@ -34,6 +34,7 @@ from household_planner.events import REGISTRY
 from household_planner.events.base import EventConfig, Timing
 from household_planner.events.scenario import resolve_scenarios
 from household_planner.jurisdictions.uk import UKJurisdiction
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import synthetic_fits
 
 SCHEMA = EventSchema(EventConfig, Timing, REGISTRY.config_types())
@@ -42,7 +43,7 @@ MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
 def _example() -> dict[str, Any]:
     """Return the example household file as a plain mapping."""
-    return yaml.safe_load((DEFAULT_CONFIG_FOLDER / "example_household.yaml").read_text("utf-8"))
+    return yaml.safe_load((EARLIER_EXAMPLE).read_text("utf-8"))
 
 
 def _country(event_id: str = "country", start: Any = 0, end: Any = None, key: str = "uk") -> Any:

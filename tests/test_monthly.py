@@ -25,8 +25,9 @@ from household_planner.result import (
     SimulationResult,
     member_pension_metric,
 )
+from tests.example_fixture import EARLIER_EXAMPLE
 
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
 
 

@@ -43,9 +43,10 @@ from household_planner.market_paths import SuppliedPaths
 from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 from household_planner.result import PER_PATH_WEALTH, MarketPath, MarketUnit, SimulationResult
 from household_planner.tax_and_mortgage import ltv_rate_spread
+from tests.example_fixture import EARLIER_EXAMPLE
 from tests.synthetic_fits import filled
 
-SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
+SCENARIOS = load_scenarios(EARLIER_EXAMPLE)
 SCENARIO = SCENARIOS[0]
 RSU_SCENARIO = next(
     s for s in SCENARIOS if any(getattr(e.config, "rsu_total_usd", 0) for e in s.events)

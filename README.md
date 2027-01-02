@@ -40,13 +40,13 @@ The current examples cover a UK household and its UK taxes. In the local web app
 - Use the same features on desktop and on mobile.
 
 <p>
-  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. Shared setup shows Starting setup with country and people and current jobs. The right side shows a decision summary and compares the example scenarios' wealth ranges from January 2030 to December 2034.">
-  <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Inputs view shows Partner's current job form, with salary, yearly growth, and annual bonus, and Inputs, Results, Models, and Run buttons along the bottom.">
+  <img src="docs/screenshots/app-desktop.png" width="66%" alt="Household Planner on a desktop screen. The left side shows the life events of the Change jobs and stay scenario. The right side shows a decision summary and compares the three example scenarios' wealth from January 2030 to December 2034.">
+  <img src="docs/screenshots/app-mobile.png" width="29%" alt="Household Planner on a mobile screen. The Results view shows how often moving home and changing jobs end ahead of staying in the current home, with Inputs, Results, Models, and Run buttons along the bottom.">
 </p>
 
-*Desktop and mobile views of the synthetic example household. Starting setup describes the
-household today, including each current job. The desktop view compares the scenarios over the
-default 5-year run, from January 2030 to December 2034. On mobile, the Inputs, Results, Models,
+*Desktop and mobile views of the synthetic example household. Both compare staying in the
+current home, moving to a larger home, and changing jobs over the default 5-year run, from
+January 2030 to December 2034. On mobile, the Inputs, Results, Models,
 and Run buttons sit along the bottom.*
 
 > Household Planner is an experimental simulation tool. Its results are not financial advice.

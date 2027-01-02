@@ -39,9 +39,10 @@ from household_planner.macro import Macro
 from household_planner.model_helpers import data_source
 from household_planner.rates import BANK_RATE, LTV_PREMIUM, MORTGAGE_SPREAD, SAVINGS_SPREAD
 from household_planner.result import PER_PATH_WEALTH
+from tests.example_fixture import EARLIER_EXAMPLE
 
 PRIORS = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
-SCENARIO = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")[0]
+SCENARIO = load_scenarios(EARLIER_EXAMPLE)[0]
 CALENDAR = Calendar(CalendarMonth(2030, 1))
 HOUSE = driver_id(DEFAULT_AREA, DEFAULT_PROPERTY_TYPE)
 K = len(c.DRIVERS)
