@@ -614,6 +614,9 @@ class RentConfig:
 COUNTRIES = ("uk",)
 """Keys of the countries whose rules the simulator has, matching `jurisdictions.JURISDICTIONS`."""
 
+DEFAULT_PENSION_TAX_RATE = 0.15
+"""Effective tax rate on reported pensions when a household file gives none."""
+
 
 @dataclass(frozen=True)
 class StartingHousehold:
@@ -622,6 +625,7 @@ class StartingHousehold:
     `country` is the registry key of the country rules used for the whole simulation.
     A household has one housing type: `mortgage` for a home it owns, or `rent` for a
     rented home. The other housing field is `None`.
+    `pension_tax_rate` is the effective tax rate taken off every reported pension balance.
     """
 
     country: str
@@ -633,6 +637,7 @@ class StartingHousehold:
     estate_charge: EstateChargeSettings
     mortgage: LoanConfig | None = None
     rent: RentConfig | None = None
+    pension_tax_rate: float = DEFAULT_PENSION_TAX_RATE
 
 
 @dataclass(frozen=True)
@@ -999,7 +1004,12 @@ def event_household_from_mapping(
     sections = [f.name for f in fields(StartingHousehold)]
     housing_keys = ("mortgage", "rent")
     raw = _located_housing_mapping(
-        {"start_month": CURRENT_MONTH, "simulation_months": DEFAULT_SIMULATION_MONTHS} | raw,
+        {
+            "start_month": CURRENT_MONTH,
+            "simulation_months": DEFAULT_SIMULATION_MONTHS,
+            "pension_tax_rate": DEFAULT_PENSION_TAX_RATE,
+        }
+        | raw,
         (
             "start_month",
             "simulation_months",
@@ -1052,6 +1062,9 @@ def check_starting_household(
         raise located_error(
             where, "country", f"unknown country '{household.country}'; use {known}.", scenario
         )
+    problem = invalid_value(household, {"pension_tax_rate": SHARE})
+    if problem:
+        raise located_error(where, *problem, scenario=scenario)
     if household.estate_charge.index_type not in ("rpi", "cpi", "fixed_pct"):
         raise located_error(
             where, "estate_charge.index_type", "must be rpi, cpi, or fixed_pct.", scenario

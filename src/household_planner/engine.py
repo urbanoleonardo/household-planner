@@ -183,6 +183,7 @@ def run_simulation(
         )
         rent_monthly = None
     loan = state.mortgage
+    state.pension_tax_rate = household.pension_tax_rate
     state.declare_account(ISA, Growth.ISA, liquid=True, balance=balances.isa_gbp)
 
     spending = Spending(
@@ -282,7 +283,7 @@ def run_simulation(
             tracer.close(ledger, cpi_cum)
 
     liq_real = state.liquid_wealth() / cpi_cum
-    pen_real = state.total_pension() / cpi_cum
+    pen_real = state.reported_pension() / cpi_cum
     equity_real = state.home_equity() / cpi_cum
     tot_real = liq_real + pen_real + equity_real - state.unpaid / cpi_cum
     return SimulationResult(

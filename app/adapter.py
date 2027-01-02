@@ -166,7 +166,7 @@ def _run(
     """Simulate the scenarios one at a time."""
     for scenario in scenarios:
         length = scenario.simulation_months if months is None else months
-        paths = PathCollector(n_paths)
+        paths = PathCollector(n_paths, scenario.household.pension_tax_rate)
         result = run_simulation(
             scenario,
             market,

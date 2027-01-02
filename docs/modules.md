@@ -77,7 +77,7 @@ caller. The household holds the starting setup: country, current jobs, the curre
 mortgage, spending items, and savings pots. Optional `GrowthSetting` values set how pay and
 spending grow, and optional `isa_mix` and `pension_mix` lists of `Holding` set each account's
 investments. A file without `simulation_months` simulates 60 months. A file can still set a
-length from 1 to 600 months.
+length from 1 to 600 months. The optional `pension_tax_rate` defaults to 0.15.
 
 - **Inputs:** a path to a YAML file or folder in `configs/` or outside the repository.
 - **Outputs:** frozen config objects, such as `EventHousehold`, `MarketPriors`, and `ConfigSet`.
@@ -242,7 +242,8 @@ fixed rate. RPI here is CPI plus a configured wedge.
 ### `src/household_planner/ledger.py`
 
 Household balances and the monthly ledger. `HouseholdState` holds cash, accounts, each member's
-pension, the mortgage, the home value, and the unpaid balance. `Ledger` records one month's flows, facts, and reports.
+pension, the mortgage, the home value, and the unpaid balance. `reported_pension` gives pensions
+after the effective tax rate, while the stored balances stay before tax. `Ledger` records one month's flows, facts, and reports.
 
 - **Inputs:** starting balances, declared accounts, and monthly flows.
 - **Outputs:** current balances and the month's recorded flows.
@@ -315,7 +316,7 @@ or a percentage.
 
 - **Inputs:** summary values and optional detailed outputs from the engine.
 - **Outputs:** a `SimulationResult` with percentiles of total wealth (accessible savings,
-  pensions, and home equity, minus the unpaid balance), liquid and pension balances, ending home equity, mortgage
+  pensions after tax, and home equity, minus the unpaid balance), liquid and pension balances, ending home equity, mortgage
   outcomes, cash stress, house budgets, and the share of futures that could not buy. `members` holds each adult's pension,
   savings share, and wealth. `savings` splits accessible savings into cash, the ISA, and other
   savings. `unpaid` summarizes the unpaid balance and the shares of futures that had one. When the run asks for them, `monthly` holds monthly metrics, including each member's
@@ -327,7 +328,7 @@ or a percentage.
 
 `MonthlyRecorder` summarizes wealth, monthly flows, the home, and low cash for each month. It
 also records each member's pension and home equity. Total wealth is accessible savings plus
-pensions plus home equity minus the unpaid balance, in today's money. The `unpaid` metric
+pensions after tax plus home equity minus the unpaid balance, in today's money. The `unpaid` metric
 holds that balance. It keeps percentiles and shares and no per-path
 values.
 
@@ -337,7 +338,7 @@ values.
 ### `src/household_planner/comparison.py`
 
 Builds each future's final results and compares two runs future by future with
-`compare_results`. It also summarizes each adult's pension and wealth, including an equal
+`compare_results`, with pensions after tax. It also summarizes each adult's pension and wealth, including an equal
 share of home equity and of the unpaid balance, splits accessible savings into cash, the ISA,
 and other savings, and summarizes the unpaid balance.
 
@@ -404,7 +405,7 @@ skipped. See [Household checks](household-checks.md).
 
 ### `src/household_planner/evaluation/tracking.py`
 
-Saves dated forecast snapshots and compares later actual balances with them. The comparison
+Saves dated forecast snapshots and compares later actual balances with them, with pensions at their full balance. The comparison
 is informational. See [Forecast tracking](household-checks.md#forecast-tracking).
 
 - **Inputs:** scenarios, market assumptions, and saved fits for a snapshot; a snapshot and a

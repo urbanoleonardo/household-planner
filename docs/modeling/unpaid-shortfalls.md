@@ -44,7 +44,7 @@ The unpaid balance is deducted from the funds available for a New home.
 
 Total wealth is accessible savings plus pensions plus home equity minus the unpaid balance.
 Total wealth can be negative. The same subtraction applies to the summary, per-path, monthly,
-and per-person results, so scenario comparisons include it.
+and per-person results, so scenario comparisons include it. **Superseded:** pensions are now reported after an effective tax rate. See [Tax on pensions in later life](pension-tax.md).
 
 - Accessible savings, pensions, and home equity are reported as before. Accessible savings do
   not go below 0.
@@ -101,7 +101,7 @@ Figures are invented. Returns and inflation are zero unless stated.
 - **Budget.** The same path with a £10,000.00 balance has usable savings of £75,000.00.
 - **Total wealth.** Accessible savings £0.00, pensions £20,000.00, home equity £50,000.00, and
   an unpaid balance of £5,000.00 give total wealth of £65,000.00. With two adults who hold
-  £10,000.00 of pension each, each adult has £32,500.00.
+  £10,000.00 of pension each, each adult has £32,500.00. **Superseded:** these figures hold at a pension tax rate of 0. See [Tax on pensions in later life](pension-tax.md).
 - **Today's money.** A balance of £6,000.00 with cumulative CPI of 1.03 is reported as
   £5,825.24.
 - **Never short.** A path whose savings always cover spending has the same results as before.

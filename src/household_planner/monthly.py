@@ -108,7 +108,7 @@ class MonthlyRecorder:
     def record(self, state: HouseholdState, cpi_cum: np.ndarray, ledger: Ledger) -> None:
         """Summarize the balances at the end of one month and the flows during it."""
         liquid = state.liquid_wealth() / cpi_cum
-        pension = state.total_pension() / cpi_cum
+        pension = state.reported_pension() / cpi_cum
         equity = state.home_equity() / cpi_cum
         unpaid = state.unpaid / cpi_cum
         metrics: dict[str, Amount] = {
@@ -123,7 +123,7 @@ class MonthlyRecorder:
             **self._home_metrics(state, ledger),
         }
         for member, balance in state.pensions.items():
-            metrics[member_pension_metric(member)] = balance / cpi_cum
+            metrics[member_pension_metric(member)] = state.after_pension_tax(balance) / cpi_cum
         for name, values in metrics.items():
             digits = 2 if name == LOAN_TO_VALUE else None
             p10, p50, p90 = (round(float(p), digits) for p in np.percentile(values, PERCENTILES))

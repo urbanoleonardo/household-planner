@@ -133,7 +133,8 @@ A household whose `start_month` is `current` starts in the month of the snapshot
 
 The snapshot holds the 10th, 50th, and 90th percentiles of each balance at the end of each
 simulated month. Amounts are in the pounds of that month, as a statement shows them, so they
-are usually higher than the same forecast shown in today's money.
+are usually higher than the same forecast shown in today's money. Pensions keep their full
+balance, without the pension tax rate, so they match statements.
 
 ### Compare with actual balances
 

@@ -69,7 +69,7 @@ AFTER_END = "After the simulation ends"
 
 PENSION_PERSON_NOTE = (
     "Each pension belongs to the person who holds it. Adults can reach pension access at "
-    "different times. Drawdown tax is not modeled yet. The household Pension row stays the "
+    "different times. Pensions are shown after the tax rate set for later withdrawals. The household Pension row stays the "
     "combined figure."
 )
 SAVINGS_ACCOUNT_NOTE = (

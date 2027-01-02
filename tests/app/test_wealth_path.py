@@ -65,7 +65,7 @@ def test_sample_paths_match_the_monthly_metric(
     months: list[np.ndarray] = []
 
     def grab(trace: MonthTrace) -> None:
-        months.append(np.array(total_wealth(trace), copy=True))
+        months.append(np.array(total_wealth(trace, scenario.household.pension_tax_rate), copy=True))
 
     scenario = resolve_scenarios(config.household)[0]
     run_simulation(
@@ -131,7 +131,7 @@ def test_sampled_wealth_subtracts_the_unpaid_balance(config: ConfigSet) -> None:
         n_paths=5,
         months=6,
         per_path=True,
-        trace=lambda trace: months.append(total_wealth(trace)),
+        trace=lambda trace: months.append(total_wealth(trace, scenario.household.pension_tax_rate)),
     )
 
     assert result.per_path is not None

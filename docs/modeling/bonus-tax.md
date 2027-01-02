@@ -134,7 +134,7 @@ little above £100,000, because each extra pound of variable pay keeps more or l
 
 With a cap, variable pay below the cap moves from the pension to taxed cash, so wealth counted
 before pension tax falls. Large one-off amounts above the cap now fit in the pension, so
-wealth rises. A job with no variable pay and contributions within the allowance is unchanged.
+wealth rises. A job with no variable pay and contributions within the allowance is unchanged. **Superseded:** pensions are now reported after an effective tax rate. See [Tax on pensions in later life](pension-tax.md).
 
 The figures below come from a prototype of this rule on the example configs, with 50,000
 paths, 120 months, seed 2026, NumPy 2.5.5, and the estate charge off. They compare the rule

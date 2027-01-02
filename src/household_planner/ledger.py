@@ -108,6 +108,8 @@ class HouseholdState:
     Attributes:
         unpaid: Interest-free balance of spending that savings could not cover.
         ever_unpaid: Whether each path has had an unpaid balance in any month.
+        pension_tax_rate: Share taken off pension balances when they are reported. The
+            balances in `pensions` stay before tax.
     """
 
     def __init__(
@@ -133,6 +135,7 @@ class HouseholdState:
         self.unpaid = np.zeros(n_paths)
         self.ever_unpaid = np.zeros(n_paths, dtype=bool)
         self.bought_new_home = np.zeros(n_paths, dtype=bool)
+        self.pension_tax_rate = 0.0
 
     @property
     def members(self) -> tuple[str, ...]:
@@ -209,6 +212,14 @@ class HouseholdState:
     def total_pension(self) -> np.ndarray:
         """Return the pensions of all members added in member order."""
         return cast(np.ndarray, _total(list(self.pensions.values())))
+
+    def after_pension_tax[T: (float, np.ndarray)](self, balance: T) -> T:
+        """Return a pension balance after the effective tax rate."""
+        return balance * (1.0 - self.pension_tax_rate)
+
+    def reported_pension(self) -> np.ndarray:
+        """Return the pensions of all members after the effective tax rate."""
+        return self.after_pension_tax(self.total_pension())
 
     def pay_down_mortgage(self, amount: np.ndarray, pot: str) -> None:
         """Pay down the mortgage from the named pot, then the ISA, and sweep the pot into the ISA.

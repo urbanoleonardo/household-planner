@@ -57,6 +57,8 @@ release yet.
   applies per simulation year. The retired `spillover_tax_rate` market key is ignored.
 - Pay childcare support while every adult holds a job and has adjusted net income at or
   below the country's limit, £100,000 in the UK, with or without an income cap.
+- Report pensions after an effective tax rate for later withdrawals, 15% by default. The
+  optional `pension_tax_rate` household key changes it, and 0 shows full balances.
 - Value share awards with the stock market and the exchange rate,
   and split savings and pensions across investment mixes.
 - See how each model works in the app's Models area.
