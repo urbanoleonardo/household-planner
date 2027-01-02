@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 pytest.importorskip("nicegui")
@@ -16,6 +17,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app import layout
 from app.adapter import load_inputs, run_scenarios
+from app.fits import FitSet, LoadedFit, engine_fits
 from app.inputs import growth
 from app.inputs.editor import replace_event
 from app.inputs.fields import FLAT_WITH_GROWTH
@@ -28,6 +30,7 @@ from app.storage import Store
 from household_planner.config import ConfigSet, GrowthSetting
 from household_planner.events.job import _EMPTY
 from household_planner.events.scenario import current_jobs
+from household_planner.growth import typical_carry_forward_factor
 
 CONFIG: ConfigSet = load_inputs()
 LIVING = "spending.living_growth"
@@ -176,7 +179,7 @@ def test_other_events_offer_growth(event_id: str) -> None:
 
 def test_estimate_follows_driver_and_margin(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check that the linked estimate updates with the margin, driver, and CPI."""
-    other = growth.Driver("Other", "Other driver", lambda market, months: 0.05)
+    other = growth.Driver("Other", "Other driver", lambda market, months, fits: 0.05)
     monkeypatch.setattr(growth, "DRIVERS", {**growth.DRIVERS, "other": other})
     state = _state()
 
@@ -188,11 +191,11 @@ def test_estimate_follows_driver_and_margin(monkeypatch: pytest.MonkeyPatch) -> 
         _set(user, f"{LIVING}.rate", "2")
         assert shown.text != before
         market = state.config.market
-        expected = growth.estimate(_spending(state).living_growth, market, state.period.months)
+        fits = engine_fits(state.fits.used)
+        months = state.period.months
+        expected = growth.estimate(_spending(state).living_growth, market, months, fits)
         assert shown.text == expected
-
-        _set(user, "cpi_path.3", "5")
-        assert shown.text != expected
+        assert "typical fitted CPI" in expected
 
         driver = _find(user, f"{LIVING}.driver")
         with user:
@@ -452,5 +455,49 @@ def test_empty_job_settings_stay_empty_while_editing(event_id: str) -> None:
             assert edited().pay_rules == rules
         _set(user, PAY, False)
         edited()
+
+    _visit(state, visit)
+
+
+def _flat_cpi(rate: float) -> dict[str, Any]:
+    """Return a CPI fit whose expected rate stays at `rate`."""
+    fit = engine_fits(_state().fits.used)["cpi"]
+    draws = {
+        **fit.draws,
+        "mean": np.full_like(fit.draws["mean"], rate),
+        "persistence": np.zeros_like(fit.draws["persistence"]),
+    }
+    return {"cpi": replace(fit, draws=draws)}
+
+
+def test_estimate_comes_from_the_saved_fit() -> None:
+    """Check that the estimate follows the CPI fit and ignores the fixed CPI path."""
+    setting = GrowthSetting("linked", 0.01)
+    fits = _flat_cpi(0.04)
+    shown = growth.estimate(setting, CONFIG.market, 60, fits)
+    assert shown.startswith("About 5.00% per year, from typical fitted CPI of 4.00%.")
+    other = replace(CONFIG.market, cpi_path=(0.07,))
+    assert growth.estimate(setting, other, 60, fits) == shown
+    assert growth.estimate(setting, other, 60, {}) == "It varies with each simulated future's CPI."
+
+
+@pytest.mark.parametrize("fitted", [True, False])
+def test_switching_to_fixed_starts_from_the_fitted_rate(fitted: bool) -> None:
+    """Check the fixed rate offered after linked growth, with and without a fit."""
+    state = _state(_with_living(GrowthSetting("linked", 0.01)))
+    expected = 0.0
+    if fitted:
+        fits = engine_fits(state.fits.used)
+        months = state.period.months
+        factor = typical_carry_forward_factor(CONFIG.market, months, fits["cpi"])
+        expected = round(factor ** (12 / months) - 1.0 + 0.01, 4)
+        state.fits = FitSet(used={"cpi": LoadedFit("cpi.json", fits["cpi"])})
+    else:
+        state.fits = FitSet()
+
+    async def visit(user: User, shell: Shell) -> None:
+        _click(user, "Shared setup")
+        _click(user, f"fixed:{LIVING}.mode")
+        assert _spending(state).living_growth == GrowthSetting("fixed", expected)
 
     _visit(state, visit)

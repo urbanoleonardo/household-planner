@@ -24,10 +24,44 @@ engine.
 scorecard is also written in the household folder. The historical replay in that command
 is unchanged by these household checks.
 
+### Whole-engine checks without records
+
+With `--sources`, `household-check.yaml` is optional. When the file is absent, the command
+runs only the whole-engine checks and notes that the household checks were skipped.
+
+```bash
+uv run python -m household_planner.evaluation \
+  --household-check ~/household-planner-data --sources ~/market-data
+```
+
+The folder then needs the household file and `market.yaml`, or `example_market.yaml`. The
+command uses saved fits from `--fits`, then from a `fits/` folder inside the household
+folder, then from `fits/uk`. The scorecard goes to `household-check-scorecard.md` in the
+household folder, or to another path outside the repository given with `--out`.
+
+### Choosing scenarios
+
+Add `--scenario NAME` to run the whole-engine checks on chosen scenarios only. Repeat it to
+choose several, and quote names that contain spaces. Without it, every scenario runs.
+
+```bash
+uv run python -m household_planner.evaluation --sources ~/market-data \
+  --scenario "Offer A with income cap" --scenario "Offer A without income cap"
+```
+
+The first scenario given is used for every check. The others take part in the scenario
+ranking. The scorecard notes which scenarios ran. An unknown name stops the command and
+lists the available names. `--scenario` needs `--sources` and leaves the household checks
+unchanged.
+
 ## Records
 
 `household-check.yaml` holds the comparison figures. Use synthetic values in the repository.
 Keep a real household's figures in the private folder only.
+
+Every key is optional. A record group that is left out, or left empty, is reported as
+`skip`. An unknown key is refused. When `data_version` is left out, the scorecard shows
+`unspecified`. The tax check on published examples always runs.
 
 | Key | Meaning |
 | --- | --- |
@@ -40,7 +74,10 @@ Keep a real household's figures in the private folder only.
 | `home` | A current valuation, and optionally the local index level |
 | `childcare` | Survey or local-quote monthly fees, when a child event has childcare |
 
-An omitted ISA or pension mix is read as the run's default mix: the ISA holds developed-market
+A group that is given is checked in full, so a missing statement or payslip inside it is
+still a miss.
+
+Inside a given `holdings` group, an omitted ISA or pension mix is read as the run's default mix: the ISA holds developed-market
 equity, and each pension holds 70% developed-market equity and 30% bonds, with no fee and no
 currency hedge.
 
@@ -73,7 +110,8 @@ Published examples used by the tax check:
 
 The synthetic fixture for these checks is
 `tests/evaluation/fixtures/household_check.yaml`, compared with
-`configs/example_household.yaml`.
+`configs/example_household.yaml`. `household_check_payslips.yaml` in the same folder is a
+partial example with only payslips.
 
 ## What a pass does not show
 

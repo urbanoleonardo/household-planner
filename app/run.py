@@ -18,7 +18,7 @@ from app.adapter import (
     run_one_stress,
     stress_sources_folder,
 )
-from app.fits import FITS_FOLDER, LoadedFits, driver_label, fixed_drivers
+from app.fits import FITS_FOLDER, LoadedFits, driver_label, fixed_drivers, source_note
 from app.inputs.scenarios import carry_reference
 from app.inputs.validation import Validation
 from app.outputs import stress_label
@@ -331,6 +331,8 @@ class RunControls:
                     else:
                         text("The saved fits could not be read.", "hp-fits-line", "span")
                 else:
+                    if note := source_note(shown):
+                        text(note, "hp-fits-line", "span")
                     for line in _driver_lines(shown):
                         text(line, "hp-fits-line", "span")
                 skipped = len(state.fits.unsupported)
@@ -367,7 +369,11 @@ class RunControls:
                         "hp-muted",
                     )
                 else:
-                    text(f"Saved fits are read from {state.fits.folder}.", "hp-muted")
+                    if source_note(state.fits.used):
+                        own = state.config_folder.expanduser() / FITS_FOLDER
+                        text(f"To use your own fits, save a complete set in {own}.", "hp-muted")
+                    else:
+                        text(f"Saved fits are read from {state.fits.folder}.", "hp-muted")
                     reload = button("Reload saved fits", self.reload_fits)
                     if state.running:
                         reload.props("disabled")

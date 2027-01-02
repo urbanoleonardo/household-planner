@@ -34,6 +34,19 @@ TAX_BAND_GBP = 1.0
 CHILDCARE_BAND = 0.25
 RECORDS_NAME = "household-check.yaml"
 SCORECARD_NAME = "household-check-scorecard.md"
+UNSPECIFIED_VERSION = "unspecified"
+RECORD_KEYS = frozenset(
+    {
+        "data_version",
+        "statements",
+        "payslips",
+        "spending_12m_gbp",
+        "mortgage_balance_after_12m_gbp",
+        "holdings",
+        "home",
+        "childcare",
+    }
+)
 
 # GOV.UK personal-allowance examples, with employee NI at the 2026 to 2027 rates.
 # Stamp duty is the GOV.UK residential example for a £295,000 home.
@@ -53,16 +66,19 @@ PUBLISHED_PENSION_ALLOWANCE = 60_000.0
 
 @dataclass(frozen=True)
 class HouseholdRecords:
-    """Comparison figures for one household. Real figures stay outside the repository."""
+    """Comparison figures for one household. Real figures stay outside the repository.
 
-    data_version: str
-    statements: Mapping[str, Any]
-    payslips: tuple[Mapping[str, Any], ...]
-    spending_12m_gbp: float
-    mortgage_balance_after_12m_gbp: float | None
-    holdings: Mapping[str, Any]
-    home: Mapping[str, Any]
-    childcare: Mapping[str, Any] | None
+    A record group left as `None` was not given, and its check is skipped.
+    """
+
+    data_version: str = UNSPECIFIED_VERSION
+    statements: Mapping[str, Any] | None = None
+    payslips: tuple[Mapping[str, Any], ...] | None = None
+    spending_12m_gbp: float | None = None
+    mortgage_balance_after_12m_gbp: float | None = None
+    holdings: Mapping[str, Any] | None = None
+    home: Mapping[str, Any] | None = None
+    childcare: Mapping[str, Any] | None = None
 
 
 def household_file(folder: Path) -> Path:
@@ -89,30 +105,50 @@ def load_events(folder: str | Path) -> tuple[Any, ...]:
 
 
 def load_records(folder: str | Path) -> HouseholdRecords:
-    """Load `household-check.yaml` from `folder`."""
+    """Load `household-check.yaml` from `folder`. Every key is optional."""
     path = Path(folder).expanduser() / RECORDS_NAME
     if not path.is_file():
         raise ConfigError(f"{path}: household check records not found.", key=RECORDS_NAME)
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ConfigError(f"{path}: records must be a mapping.", key=RECORDS_NAME)
-    try:
-        childcare = raw.get("childcare")
-        mortgage_after = raw.get("mortgage_balance_after_12m_gbp")
-        return HouseholdRecords(
-            data_version=str(raw["data_version"]),
-            statements=dict(raw["statements"]),
-            payslips=tuple(dict(item) for item in raw["payslips"]),
-            spending_12m_gbp=float(raw["spending_12m_gbp"]),
-            mortgage_balance_after_12m_gbp=(
-                None if mortgage_after is None else float(mortgage_after)
-            ),
-            holdings=dict(raw["holdings"]),
-            home=dict(raw.get("home") or {}),
-            childcare=None if childcare is None else dict(childcare),
+    unknown = sorted(str(key) for key in raw if key not in RECORD_KEYS)
+    if unknown:
+        raise ConfigError(
+            f"{path}: unknown records {', '.join(unknown)}. "
+            f"Known records: {', '.join(sorted(RECORD_KEYS))}.",
+            key=RECORDS_NAME,
         )
-    except (KeyError, TypeError, ValueError) as error:
-        raise ConfigError(f"{path}: records are incomplete.", key=RECORDS_NAME) from error
+    version = raw.get("data_version")
+    payslips = raw.get("payslips")
+    try:
+        return HouseholdRecords(
+            data_version=UNSPECIFIED_VERSION if version is None else str(version),
+            statements=_optional_mapping(raw.get("statements")),
+            payslips=None if payslips is None else tuple(dict(item) for item in payslips),
+            spending_12m_gbp=_optional_float(raw.get("spending_12m_gbp")),
+            mortgage_balance_after_12m_gbp=_optional_float(
+                raw.get("mortgage_balance_after_12m_gbp")
+            ),
+            holdings=_optional_mapping(raw.get("holdings")),
+            home=_optional_mapping(raw.get("home")),
+            childcare=_optional_mapping(raw.get("childcare")),
+        )
+    except (TypeError, ValueError) as error:
+        raise ConfigError(f"{path}: records are malformed.", key=RECORDS_NAME) from error
+
+
+def _optional_mapping(value: Any) -> dict[str, Any] | None:
+    return None if value is None else dict(value)
+
+
+def _optional_float(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
+def _skipped(name: str, key: str, threshold: str, records: HouseholdRecords) -> CheckResult:
+    """Return the row for a check whose record group was not given."""
+    return CheckResult(name, f"{key} not given", threshold, "skip", records.data_version)
 
 
 def check_household(folder: str | Path) -> Scorecard:
@@ -175,7 +211,9 @@ def output_path(folder: Path, requested: Path | None) -> Path | None:
     folder = folder.expanduser().resolve()
     private = not folder.is_relative_to(REPOSITORY_ROOT)
     if requested is None:
-        return folder / SCORECARD_NAME if private else None
+        if not private:
+            return None
+        requested = folder / SCORECARD_NAME
     destination = requested.expanduser().resolve()
     if destination.is_relative_to(REPOSITORY_ROOT):
         raise ConfigError(
@@ -197,6 +235,8 @@ def _one_file(folder: Path, kind: str) -> Path:
 
 def _balances(household: StartingHousehold, records: HouseholdRecords) -> CheckResult:
     statements = records.statements
+    if statements is None:
+        return _skipped("Starting balances", "statements", "Exact to the penny", records)
     rows = [
         ("cash", household.starting_balances.cash_gbp, statements.get("cash_gbp")),
         ("ISA", household.starting_balances.isa_gbp, statements.get("isa_gbp")),
@@ -232,6 +272,8 @@ def _balances(household: StartingHousehold, records: HouseholdRecords) -> CheckR
 
 
 def _net_pay(household: StartingHousehold, records: HouseholdRecords) -> CheckResult:
+    if records.payslips is None:
+        return _skipped("Net pay", "payslips", "Within 2%", records)
     payslips = {str(item["member"]): item for item in records.payslips}
     jurisdiction = load_jurisdiction(household.country)
     parts = []
@@ -268,8 +310,10 @@ def _net_pay(household: StartingHousehold, records: HouseholdRecords) -> CheckRe
 
 
 def _spending(household: StartingHousehold, records: HouseholdRecords) -> CheckResult:
-    modeled = _modeled_spending(household)
     stated = records.spending_12m_gbp
+    if stated is None:
+        return _skipped("Spending", "spending_12m_gbp", "Within 10% over 12 months", records)
+    modeled = _modeled_spending(household)
     gap = _relative_gap(modeled, stated)
     status = "pass" if gap <= SPENDING_BAND else "miss"
     value = f"modeled £{modeled:.2f}, recorded £{stated:.2f}, gap {gap:.2%}"
@@ -292,18 +336,17 @@ def _mortgage(household: StartingHousehold, records: HouseholdRecords) -> CheckR
             "skip",
             records.data_version,
         )
+    if records.mortgage_balance_after_12m_gbp is None:
+        return _skipped(
+            "Mortgage",
+            "mortgage_balance_after_12m_gbp",
+            "Within 0.10% after 12 months",
+            records,
+        )
     if loan.remortgage is not None and loan.remortgage.fixed_until <= 12:
         return CheckResult(
             "Mortgage",
             "miss: remortgage inside the 12-month window",
-            "Within 0.10% after 12 months",
-            "miss",
-            records.data_version,
-        )
-    if records.mortgage_balance_after_12m_gbp is None:
-        return CheckResult(
-            "Mortgage",
-            "miss: lender balance after 12 months is missing",
             "Within 0.10% after 12 months",
             "miss",
             records.data_version,
@@ -323,6 +366,8 @@ def _mortgage(household: StartingHousehold, records: HouseholdRecords) -> CheckR
 
 
 def _holdings(household: StartingHousehold, records: HouseholdRecords) -> CheckResult:
+    if records.holdings is None:
+        return _skipped("Holdings", "holdings", "Same mix, fee, and hedge", records)
     expected_isa = _mix_from_records(records.holdings.get("isa"), DEFAULT_ISA_MIX)
     entered_isa = household.starting_balances.isa_mix or DEFAULT_ISA_MIX
     misses = []
@@ -354,6 +399,8 @@ def _home(household: StartingHousehold, records: HouseholdRecords) -> CheckResul
             "skip",
             records.data_version,
         )
+    if records.home is None:
+        return _skipped("Home", "home", "Gap is reported", records)
     entered = household.mortgage.purchase_price_gbp
     area = household.mortgage.area or "K02000001"
     kind = household.mortgage.property_type or "all"
@@ -397,7 +444,7 @@ def _rules(household: StartingHousehold, records: HouseholdRecords) -> CheckResu
     parts.append(f"pension annual allowance: £{allowance:.2f}")
     if abs(allowance - PUBLISHED_PENSION_ALLOWANCE) > TAX_BAND_GBP:
         misses.append("pension annual allowance")
-    payslips = {str(item["member"]): item for item in records.payslips}
+    payslips = {str(item["member"]): item for item in records.payslips or ()}
     for member in household.members:
         if member.current_job is None:
             continue
@@ -440,13 +487,7 @@ def _childcare(events: Sequence[Any], records: HouseholdRecords) -> CheckResult:
             records.data_version,
         )
     if records.childcare is None:
-        return CheckResult(
-            "Childcare",
-            "miss: childcare records are missing",
-            "Within 25%, or backed by a local quote",
-            "miss",
-            records.data_version,
-        )
+        return _skipped("Childcare", "childcare", "Within 25%, or backed by a local quote", records)
     if records.childcare.get("local_quote"):
         return CheckResult(
             "Childcare",

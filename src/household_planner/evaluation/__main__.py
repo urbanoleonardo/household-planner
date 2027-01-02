@@ -3,18 +3,23 @@
 Usage:
   `uv run python -m household_planner.evaluation --sources DATA_FOLDER`
   `uv run python -m household_planner.evaluation --household-check FOLDER`
+  `uv run python -m household_planner.evaluation --household-check FOLDER --sources DATA_FOLDER
+  --scenario NAME`
 """
 
 from __future__ import annotations
 
 import argparse
 import subprocess
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
 
 from household_planner.config import load_market_priors
 from household_planner.evaluation.household_check import (
+    RECORDS_NAME,
     check_household,
     format_household_scorecard,
     household_file,
@@ -28,7 +33,7 @@ from household_planner.evaluation.whole_engine import (
     load_fits,
     load_public_history,
 )
-from household_planner.events.scenario import load_scenarios
+from household_planner.events.scenario import ResolvedScenario, load_scenarios
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -44,7 +49,20 @@ def main(argv: list[str] | None = None) -> None:
         "--household-check",
         type=Path,
         default=None,
-        help="Household folder with household.yaml and household-check.yaml.",
+        help=(
+            "Household folder with household.yaml and household-check.yaml. "
+            "With --sources, household-check.yaml is optional."
+        ),
+    )
+    parser.add_argument(
+        "--scenario",
+        action="append",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Scenario for the whole-engine checks. Repeat to choose several. "
+            "Defaults to every scenario."
+        ),
     )
     parser.add_argument(
         "--fits", type=Path, default=None, help="Saved-fit folder. Defaults to fits/uk."
@@ -55,27 +73,49 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.household_check is None and args.sources is None:
         parser.error("--sources is required unless --household-check is set")
-
-    texts: list[str] = []
-    if args.household_check is not None:
-        household_card = check_household(args.household_check)
-        texts.append(format_household_scorecard(household_card))
-    if args.sources is not None:
-        texts.append(_whole_engine(args))
-    text = "\n".join(texts)
+    if args.scenario is not None and args.sources is None:
+        parser.error("--scenario needs --sources, because it applies to the whole-engine checks")
 
     destination = args.out
     if args.household_check is not None:
         destination = output_path(args.household_check, args.out)
+
+    texts: list[str] = []
+    notes: tuple[str, ...] = ()
+    if args.household_check is not None:
+        records = args.household_check.expanduser() / RECORDS_NAME
+        if args.sources is not None and not records.exists():
+            notes = (f"Household checks skipped: {RECORDS_NAME} not found.",)
+        else:
+            household_card = check_household(args.household_check)
+            texts.append(format_household_scorecard(household_card))
+    if args.sources is not None:
+        texts.append(_whole_engine(args, notes))
+    text = "\n".join(texts)
+
     if destination is None:
         print(text, end="")
     else:
         destination.write_text(text, encoding="utf-8")
 
 
-def _whole_engine(args: argparse.Namespace) -> str:
+def _choose_scenarios(
+    scenarios: Sequence[ResolvedScenario], names: Sequence[str] | None
+) -> tuple[ResolvedScenario, ...]:
+    """Return the named scenarios in the order given, or every scenario."""
+    if names is None:
+        return tuple(scenarios)
+    by_name = {scenario.name: scenario for scenario in scenarios}
+    unknown = [name for name in names if name not in by_name]
+    if unknown:
+        known = ", ".join(repr(name) for name in by_name)
+        missing = ", ".join(repr(name) for name in unknown)
+        raise SystemExit(f"Unknown scenario {missing}. Available scenarios: {known}.")
+    return tuple(by_name[name] for name in dict.fromkeys(names))
+
+
+def _whole_engine(args: argparse.Namespace, notes: tuple[str, ...] = ()) -> str:
     """Run the whole-engine checks and return the scorecard."""
-    series, bank = load_public_history(args.sources)
     if args.household_check is None:
         scenarios = example_scenarios()
         priors = example_priors()
@@ -86,8 +126,13 @@ def _whole_engine(args: argparse.Namespace) -> str:
         priors = load_market_priors(_market_file(folder))
         fits_folder = args.fits if args.fits is not None else folder / "fits"
         fits = load_fits(fits_folder) if Path(fits_folder).is_dir() else load_fits()
+    chosen = _choose_scenarios(scenarios, args.scenario)
+    if args.scenario is not None:
+        listed = ", ".join(scenario.name for scenario in chosen)
+        notes = (*notes, f"Scenarios evaluated: {listed}. The first is used for every check.")
+    series, bank = load_public_history(args.sources)
     scorecard = evaluate(
-        scenarios,
+        chosen,
         priors,
         fits,
         series,
@@ -97,6 +142,8 @@ def _whole_engine(args: argparse.Namespace) -> str:
         data_version=_data_version(args.sources),
         engine=_engine_id(),
     )
+    if notes:
+        scorecard = replace(scorecard, notes=(*notes, *scorecard.notes))
     return format_scorecard(scorecard)
 
 

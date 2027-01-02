@@ -5,13 +5,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from typing import Any
 
+import numpy as np
 import pytest
 
 pytest.importorskip("nicegui")
 
 from nicegui.testing.user_simulation import user_simulation
 
-from app.inputs.fields import FIELDS, Kind, field_def, readable
+from app.inputs.fields import FIELDS, UNUSED_MARKET_FIELDS, Kind, field_def, field_names, readable
 from app.inputs.form import Form
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
@@ -21,7 +22,9 @@ from household_planner.config import (
     Holding,
     load_market_priors,
 )
-from household_planner.events.scenario import load_scenarios
+from household_planner.engine import run_simulation
+from household_planner.events.scenario import ResolvedScenario, load_scenarios
+from household_planner.market_paths import REFERENCE_MORTGAGE_RATE
 
 SCENARIOS = load_scenarios(DEFAULT_CONFIG_FOLDER / "example_household.yaml")
 MARKET = load_market_priors(DEFAULT_CONFIG_FOLDER / "example_market.yaml")
@@ -173,8 +176,8 @@ def test_tuples_and_undefined_fields_render() -> None:
     """Check that tuple entries and undefined fields get controls."""
 
     def market(user: Any, form: Any) -> None:
-        _widget(user, "cpi_path.3").set_value("2")
-        assert form.value.cpi_path[3] == 0.02
+        _widget(user, "mortgage_rate_bounds.1").set_value("9")
+        assert form.value.mortgage_rate_bounds[1] == 0.09
 
     def new(user: Any, form: Any) -> None:
         assert user.find("Travel cost")
@@ -268,3 +271,63 @@ def test_optional_job_fields_can_be_cleared_and_reveal_dependents() -> None:
         assert not form._controls[("bonus_month_of_year",)].element.visible
 
     _form(job, check)
+
+
+_SHOWN_CHANGES: dict[str, Any] = {
+    "rpi_wedge_pre_reform": 0.05,
+    "rpi_wedge_post_reform": 0.05,
+    "rpi_reform_month_offset": 0,
+    "mortgage_rate_bounds": (0.08, 0.088),
+    "min_remaining_term_months": 600,
+    "ltv_report_threshold": 0.1,
+    "spillover_tax_rate": 0.2,
+    "usd_to_gbp": 1.2,
+    "fixed_bills_cpi_multiplier": 3.0,
+    "weeks_per_month": 2.0,
+}
+
+
+def _busy_scenario() -> ResolvedScenario:
+    """Return an example scenario that uses every market input still shown."""
+    scenario = SCENARIOS[0]
+    household = replace(
+        scenario.household, estate_charge=replace(HOUSEHOLD.estate_charge, enabled=True)
+    )
+    events = tuple(
+        replace(
+            event,
+            timing=replace(event.timing, start=30),
+            config=replace(event.config, earlier_checks=(26,), max_monthly_mortgage_gbp=3_000.0),
+        )
+        if event.type == "new_home"
+        else event
+        for event in scenario.events
+    )
+    return replace(scenario, household=household, events=events)
+
+
+def _outcome(market: Any, fits: dict[str, Any], supplied: bool = False) -> Any:
+    paths = {REFERENCE_MORTGAGE_RATE: np.full((36, 4), 0.05)} if supplied else None
+    return run_simulation(
+        _busy_scenario(), market, n_paths=4, months=36, fits=fits, supplied_paths=paths
+    )
+
+
+def test_market_form_shows_only_inputs_that_change_results(fits: dict[str, Any]) -> None:
+    """Check that each market input shown changes a result and hidden ones do not."""
+    assert set(field_names(MARKET)) == set(_SHOWN_CHANGES)
+    base = _outcome(MARKET, fits)
+    stressed = _outcome(MARKET, fits, supplied=True)
+    for name, value in _SHOWN_CHANGES.items():
+        supplied = name == "mortgage_rate_bounds"
+        changed = _outcome(replace(MARKET, **{name: value}), fits, supplied)
+        assert changed != (stressed if supplied else base), name
+
+    def nudge(value: Any) -> Any:
+        if isinstance(value, tuple):
+            return tuple(nudge(item) for item in value)
+        return value + 1 if isinstance(value, int) else value * 0.9
+
+    moved = replace(MARKET, **{n: nudge(getattr(MARKET, n)) for n in UNUSED_MARKET_FIELDS})
+    assert _outcome(moved, fits) == base
+    assert _outcome(moved, fits, supplied=True) == stressed

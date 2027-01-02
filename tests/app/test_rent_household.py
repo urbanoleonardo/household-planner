@@ -23,7 +23,7 @@ from household_planner.config import ConfigSet, RentConfig
 
 RENT = 1_400.0
 MORTGAGE_LABELS = (
-    "Purchase price",
+    "Home value today",
     "Outstanding balance",
     "Interest rate",
     "Remaining term",

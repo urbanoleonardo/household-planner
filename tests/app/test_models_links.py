@@ -14,7 +14,7 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from app import adapter
-from app.fits import FITS_FOLDER
+from app.fits import FITS_FOLDER, load_fits
 from app.layout import Shell
 from app.models import catalog, links
 from app.models.driver import FuturesRequest
@@ -186,8 +186,11 @@ def test_links_without_correlations(
     _visit(config, tmp_path, check)
 
 
-def test_links_empty_and_error(config: ConfigSet, tmp_path: Path) -> None:
+def test_links_empty_and_error(
+    config: ConfigSet, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Check the empty state and the error state of the tab."""
+    monkeypatch.setattr("app.state.load_run_fits", load_fits)  # Reach the empty state.
     folder = tmp_path / FITS_FOLDER
     folder.mkdir()
 
