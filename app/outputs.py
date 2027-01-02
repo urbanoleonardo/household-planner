@@ -118,18 +118,13 @@ def assumption_lead(versions: tuple[str, ...]) -> str:
     return "This run used UK data-driven fits."
 
 
-def assumption_line(versions: tuple[str, ...]) -> str:
-    """Return the compact assumptions sentence for inspect and a phone card."""
-    return f"{assumption_lead(versions)} {TODAYS_MONEY_NOTE} {PESSIMISTIC_NOTE} {DRIVERS_NOTE}"
-
-
 STRESS_TOPIC = "Stress cases"
-"""The heading of the named cases shown beside the wealth range."""
+"""The heading of the named cases."""
 
 STRESS_BADGE = "Not the Monte Carlo range"
 """The label that keeps a stress case separate from Pessimistic."""
 
-STRESS_TITLE = "Four named cases beside the range"
+STRESS_TITLE = "Four named cases to test"
 """The takeaway title of the stress-case section."""
 
 STRESS_FAILED = (

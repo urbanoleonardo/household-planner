@@ -46,7 +46,7 @@ from app.outputs import (
     stress_money,
     stress_note,
 )
-from app.results import compare
+from app.results import compare, fold
 from app.style import box, button, dot, text
 
 if TYPE_CHECKING:
@@ -73,8 +73,11 @@ _STYLE: dict[Any, Any] = {
 }
 
 CSS = """
+.hp-charts:empty, .hp-folded-charts:empty { display: none; }
+.hp-folded-charts { display: flex; flex-direction: column; gap: 8px; }
+.hp-folded-charts .hp-chart-box { max-width: 640px; }
 .hp-charts {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 12px;
+  align-items: start; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 12px;
 }
 .hp-topic {
   font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase;
@@ -866,7 +869,7 @@ def _stress_outcome(state: AppState, case: str, scenario: str) -> StressOutcome 
 
 
 def render_stress_cases(shell: Shell, names: tuple[str, ...] | None = None) -> None:
-    """Draw the named stress cases beside the wealth range, with the action that runs them."""
+    """Draw the named stress cases, with the action that runs them."""
     rows = [row for row in series_of(shell.state) if names is None or row.name in names]
     if not rows:
         return
@@ -890,7 +893,7 @@ def _stress_body(shell: Shell, rows: Sequence[Series]) -> None:
     cases = [case for case, _label, _about in STRESS_CASES if case not in missing]
     text(STRESS_TOPIC, "hp-topic")
     text(STRESS_BADGE, "hp-stress-badge", "span")
-    text("Named cases beside the range" if missing else STRESS_TITLE, tag="h3")
+    text("Named cases to test" if missing else STRESS_TITLE, tag="h3")
     text(stress_note(_end(rows)), "hp-muted")
     if missing:
         labels = [stress_label(case) for case in missing]
@@ -963,7 +966,12 @@ def _split(rows: Sequence[Series], reference: str) -> None:
         _legend([("Accessible savings (solid)", ""), ("Pension (hatched)", "hp-hatched")])
 
 
-def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
+def _house(
+    state: AppState,
+    rows: Sequence[Series],
+    reference: str,
+    on_target: Callable[[], None] | None = None,
+) -> None:
     topic = "Affording the next home"
     housed = [row for row in rows if row.budgets]
     if not housed:
@@ -1054,6 +1062,8 @@ def _house(state: AppState, rows: Sequence[Series], reference: str) -> None:
             current = (float(low.value), float(high.value))
             state.display_settings[TARGET_KEY] = list(current)
             draw(current)
+            if on_target is not None:
+                on_target()
 
     for field in (low, high):
         field.on("keydown.enter", update)
@@ -1123,14 +1133,140 @@ def _shows_remortgage(state: AppState, rows: Sequence[Series]) -> bool:
     return config is None or config.household.household.mortgage is not None
 
 
+def _same(rows: Sequence[Series], keys: Sequence[str]) -> bool:
+    """Whether several scenarios share the same values for every key."""
+    seen = {
+        tuple((r.outputs[k].value, r.outputs[k].check_month, r.outputs[k].threshold) for k in keys)
+        for r in rows
+    }
+    return len(rows) > 1 and len(seen) == 1
+
+
+def _shared(note: str) -> str:
+    return f"Same in every scenario: {note}"
+
+
+def _house_note(row: Series, target: tuple[float, float] | None) -> str:
+    """Summarize the next-home figures that every scenario shares."""
+    last = max(row.budgets, key=lambda o: o.check_month or 0)
+    budget = float(last.value or 0)
+    note = f"{short_money(budget)} budget in {last.check_date}"
+    price = _price_at(row, last)
+    if price is not None:
+        asked = float(price.value or 0)
+        verdict = "typically affordable" if budget >= asked else "typically out of reach"
+        note += f" against a {short_money(asked)} price, {verdict}"
+    if target is not None:
+        hit = _reached(row, target[0])
+        goal = short_money(target[0])
+        note += (
+            f". Reaches your {goal} target by {hit.check_date}"
+            if hit
+            else (f". Does not reach your {goal} target")
+        )
+    chance = row.outputs["could_not_buy_pct"].value
+    if chance is not None:
+        note += f". {percent(float(chance))} could not buy"
+    return note
+
+
+def _remortgage_note(row: Series) -> str:
+    level = percent(row.outputs["ltv_within_threshold_pct"].threshold or 0.0)
+    chance = percent(row.value("ltv_within_threshold_pct"))
+    payment = row.value("remortgage_payment_p50")
+    return (
+        f"{chance} chance of loan-to-value at or below {level}, typical payment "
+        f"£{payment:,.0f} a month afterwards (in future pounds)"
+    )
+
+
+def render_late_housing(shell: Shell, name: str | None = None) -> None:
+    """Name the housing checks after the run ends whose charts are hidden.
+
+    With a `name`, list every late check of that scenario.
+    """
+    rows = series_of(shell.state)
+    if name is not None:
+        rows = [row for row in rows if row.name == name]
+    notes = []
+    if name is not None or not any(row.budgets for row in rows):
+        notes.append(_late_budgets(rows))
+    if name is not None or not any(row.has_remortgage for row in rows):
+        notes.append(_late_remortgages(rows))
+    late = " ".join(note for note in notes if note)
+    if late:
+        text(late, "hp-no-housing").mark("late-housing")
+
+
 def render_others(shell: Shell) -> None:
-    """Draw the savings, next-home, remortgage, and low-cash charts."""
+    """Draw the savings, next-home, remortgage, and low-cash charts.
+
+    Charts with the same figures in every scenario are folded, and charts for checks that all
+    fall after the run ends are left out.
+    """
     state = shell.state
     rows = series_of(state)
     reference = compare.reference(state).name
-    with box("hp-charts"):
-        _split(rows, reference)
-        _house(state, rows, reference)
-        if _shows_remortgage(state, rows):
+    first = rows[0]
+    grid = box("hp-charts")
+    with grid:
+        folded = box("hp-folded-charts")
+
+        def show(
+            key: str, topic: str, keys: Sequence[str], note: str, draw: Callable[[], None]
+        ) -> ui.label | None:
+            if not _same(rows, keys):
+                draw()
+                return None
+            with folded:
+                section = fold.fold(state, f"chart-{key}", topic, _shared(note), card=True)
+            with section.body:
+                draw()
+            return section.note
+
+        show(
+            "split",
+            "Where the wealth sits",
+            ("end_liquid", "end_pension"),
+            f"{short_money(first.value('end_liquid'))} savings, "
+            f"{short_money(first.value('end_pension'))} pension",
+            partial(_split, rows, reference),
+        )
+        if any(row.budgets for row in rows):
+            header: ui.label | None = None
+
+            def retarget() -> None:
+                if header is not None:
+                    header.set_text(_shared(_house_note(first, stored_target(state))))
+
+            keys = [k for k in first.outputs if is_budget(k) or is_price(k)]
+            header = show(
+                "house",
+                "Affording the next home",
+                [*keys, "could_not_buy_pct"],
+                _house_note(first, stored_target(state)) if first.budgets else "",
+                partial(_house, state, rows, reference, retarget),
+            )
+        elif not any(row.has_new_home for row in rows):
+            _house(state, rows, reference)
+        if any(row.has_remortgage for row in rows):
+            show(
+                "remortgage",
+                "First remortgage",
+                ("ltv_within_threshold_pct", "remortgage_payment_p50"),
+                _remortgage_note(first) if first.has_remortgage else "",
+                partial(_remortgage, rows, reference),
+            )
+        elif _shows_remortgage(state, rows) and not any(row.remortgages for row in rows):
             _remortgage(rows, reference)
-        _stress(rows, reference)
+        level = first.outputs["low_cash_pct"].threshold or 0.0
+        show(
+            "low-cash",
+            "Running low on cash",
+            ("low_cash_pct",),
+            f"{percent(first.value('low_cash_pct'))} chance cash drops below £{level:,.0f} "
+            "at any point",
+            partial(_stress, rows, reference),
+        )
+    folded.move(grid, target_index=-1)
+    render_late_housing(shell)

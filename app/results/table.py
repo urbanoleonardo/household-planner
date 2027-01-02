@@ -18,7 +18,6 @@ from app.outputs import (
     Basis,
     Group,
     Output,
-    assumption_line,
     group_heading,
     housing_note,
     is_budget,
@@ -27,8 +26,7 @@ from app.outputs import (
     stress_label,
     stress_money,
 )
-from app.results import compare
-from app.results.charts import run_fit_versions
+from app.results import compare, fold
 from app.style import box, button, dot, text
 
 if TYPE_CHECKING:
@@ -37,7 +35,16 @@ if TYPE_CHECKING:
 
 EMPTY = "–"
 _EXPANDED: WeakKeyDictionary[Shell, set[str]] = WeakKeyDictionary()
-_REMORTGAGE_KEYS = frozenset({"remortgage_payment_p50", "ltv_within_threshold_pct"})
+_OPTIONAL_KEYS = frozenset(
+    {"remortgage_payment_p50", "ltv_within_threshold_pct", "could_not_buy_pct"}
+)
+_BREAKDOWN = frozenset({Group.PENSION_PERSON, Group.SAVINGS_ACCOUNT, Group.WEALTH_PERSON})
+_BREAKDOWN_KEY = "results:breakdown"
+
+
+def shown_keys(runs: Sequence[ScenarioResult]) -> frozenset[str]:
+    """Return the outputs that have a value inside the run for at least one scenario."""
+    return frozenset(o.key for run in runs for o in run.outputs if o.value is not None)
 
 
 def format_value(output: Output) -> str:
@@ -58,14 +65,9 @@ def share_note(output: Output) -> str | None:
     return f"{output.share_of_wealth:.2f}% of household total wealth"
 
 
-def _budget_shown(outputs: Sequence[Output]) -> bool:
-    """Whether a budget check is present for at least one scenario."""
-    return any(output.value is not None or output.after_end for output in outputs)
-
-
 def _shown(outputs: Sequence[Output]) -> bool:
     """Whether an output is present for at least one scenario."""
-    return any(output.value is not None or output.after_end for output in outputs)
+    return any(output.value is not None for output in outputs)
 
 
 def row_label(outputs: Sequence[Output], check: int) -> str:
@@ -112,6 +114,7 @@ CSS = """
   display: block; font-size: 12px; font-weight: 400; color: var(--muted);
   white-space: normal; max-width: 148px; margin-left: auto;
 }
+.hp-gap-lines { white-space: pre-line; }
 .hp-ahead-line { margin: 0; overflow-wrap: anywhere; max-width: 100%; font-size: 14px; }
 .hp-cards { display: none; }
 @media (max-width: 860px) {
@@ -128,7 +131,6 @@ CSS = """
   .hp-scenario-head > button.hp-inspect-name {
     flex: 1; min-width: 0; overflow-wrap: anywhere;
   }
-  .hp-assumption-line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
   .hp-card-stress { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .hp-card-stress .hp-case-row {
     display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
@@ -158,12 +160,14 @@ CSS = """
   }
   .hp-measures .hp-share { white-space: normal; }
 }
+.hp-table.hp-folded .hp-breakdown { display: none; }
+.hp button.hp-breakdown-toggle {
+  border: 0; padding: 0; background: none; color: var(--accent); font: inherit;
+  font-weight: 650; text-align: left; cursor: pointer; min-height: 40px;
+}
+.hp-table tr.hp-toggle-row > td { background: var(--surface); position: static; }
 @media (max-width: 400px) {
-  .hp-measures dl { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
-  .hp-measures dt { margin-top: 6px; }
-  .hp-measures dd { text-align: left; white-space: normal; }
-  .hp-measures .hp-share { margin-left: 0; max-width: none; }
-  .hp-measures .hp-delta { display: inline; margin-left: 6px; }
+  .hp-measures .hp-share { max-width: 120px; }
   .hp-card-stress .hp-case-row { flex-wrap: wrap; }
   .hp-card-stress .hp-case-row > span:last-child { white-space: normal; }
 }
@@ -217,9 +221,7 @@ def _housing_note(runs: Sequence[ScenarioResult]) -> str:
 def _has_budgets(runs: tuple[ScenarioResult, ...]) -> bool:
     """Whether any scenario has a next-home budget check to show."""
     return any(
-        is_budget(output.key) and (output.value is not None or output.after_end)
-        for run in runs
-        for output in run.outputs
+        is_budget(output.key) and output.value is not None for run in runs for output in run.outputs
     )
 
 
@@ -258,11 +260,39 @@ def _name_button(shell: Shell, run: ScenarioResult, marker: str) -> None:
     name.mark(marker)
 
 
+def _breakdown_toggle(state: AppState, element: ui.element, count: int) -> None:
+    """Draw the control that shows or hides the per-person and per-account rows."""
+
+    def sync() -> None:
+        shown = state.open_sections.get(_BREAKDOWN_KEY, False)
+        if shown:
+            element.classes(remove="hp-folded")
+        else:
+            element.classes("hp-folded")
+        toggle.set_text(
+            "▾ Hide breakdown by person and account"
+            if shown
+            else f"▸ Show breakdown by person and account ({count} rows)"
+        )
+        toggle.props(f"aria-expanded={'true' if shown else 'false'}")
+
+    def flip() -> None:
+        state.open_sections[_BREAKDOWN_KEY] = not state.open_sections.get(_BREAKDOWN_KEY, False)
+        sync()
+
+    toggle = text("", "hp-breakdown-toggle", "button").on("click", flip).mark("breakdown")
+    sync()
+
+
 def _table(shell: Shell, base: ScenarioResult) -> None:
     """Draw the desktop table with one column per scenario."""
     state = shell.state
     runs = state.results
-    with box("hp-table-wrap").props("tabindex=0"), box("hp-table", "table"):
+    grid = box("hp-table-wrap").props("tabindex=0")
+    with grid:
+        element = box("hp-table", "table")
+    count = sum(o.group in _BREAKDOWN for o in base.outputs)
+    with element:
         with box(tag="thead"), box(tag="tr"):
             text("Measure", tag="th")
             for run in runs:
@@ -278,13 +308,23 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
             rows = zip(*(run.outputs for run in runs), strict=True)
             for outputs, base_output in zip(rows, base.outputs, strict=True):
                 first = outputs[0]
-                if is_home_check(first.key) and not _budget_shown(outputs):
+                if (is_home_check(first.key) or first.key in _OPTIONAL_KEYS) and not _shown(
+                    outputs
+                ):
                     continue
-                if first.key in _REMORTGAGE_KEYS and not _shown(outputs):
-                    continue
+                extra = " hp-breakdown" if first.group in _BREAKDOWN else ""
+                if extra and group not in _BREAKDOWN:
+                    with (
+                        box("hp-toggle-row", "tr"),
+                        box(tag="td").props(f"colspan={len(runs) + 1}"),
+                    ):
+                        _breakdown_toggle(state, element, count)
                 if first.group is not group:
                     group = first.group
-                    with box("hp-group", "tr"), box(tag="th").props(f"colspan={len(runs) + 1}"):
+                    with (
+                        box(f"hp-group{extra}", "tr"),
+                        box(tag="th").props(f"colspan={len(runs) + 1}"),
+                    ):
                         _heading(
                             first,
                             "span",
@@ -295,7 +335,7 @@ def _table(shell: Shell, base: ScenarioResult) -> None:
                         )
                 check += is_budget(first.key)
                 label = row_label(outputs, check)
-                with box(tag="tr"):
+                with box(extra.strip(), "tr"):
                     text(label, tag="th").props("scope=row")
                     for run, output in zip(runs, outputs, strict=True):
                         classes = "hp-ref" if run is base else ""
@@ -328,9 +368,15 @@ def full_measures(
     base: ScenarioResult,
     shown: frozenset[str],
     runs: Sequence[ScenarioResult],
+    state: AppState,
 ) -> None:
-    """Draw every shown measure of one scenario, with differences from the reference."""
-    _measures(run, base, True, True, shown, runs)
+    """Draw every shown measure of one scenario, with the breakdown folded below."""
+    _measures(run, base, True, True, shown, runs, breakdown=False)
+    count = sum(o.group in _BREAKDOWN for o in run.outputs)
+    if count:
+        label = f"Breakdown by person and account ({count} rows)"
+        with fold.fold(state, "inspect-breakdown", label).body:
+            _measures(run, base, True, True, shown, runs, breakdown=True)
 
 
 def _measures(
@@ -340,18 +386,19 @@ def _measures(
     explain: bool,
     shown: frozenset[str],
     runs: Sequence[ScenarioResult],
+    breakdown: bool | None = None,
 ) -> None:
     """Draw a card's main or full measures under their group headings."""
     group = None
     measures: ui.element | None = None
     check = 0
     for output, base_output in zip(run.outputs, base.outputs, strict=True):
-        if is_home_check(output.key) and output.key not in shown:
-            continue
-        if output.key in _REMORTGAGE_KEYS and output.key not in shown:
+        if (is_home_check(output.key) or output.key in _OPTIONAL_KEYS) and output.key not in shown:
             continue
         check += is_budget(output.key)
         if not expanded and output.key not in compare.MAIN_MEASURES:
+            continue
+        if breakdown is not None and (output.group in _BREAKDOWN) is not breakdown:
             continue
         if output.group is not group or measures is None:
             group = output.group
@@ -413,9 +460,6 @@ def _card(
             _name_button(shell, run, f"inspect-card:{run.name}")
             if run is base:
                 text("Reference", "hp-badge", "span")
-        text(assumption_line(run_fit_versions(shell)), "hp-assumption-line").mark(
-            f"card-assumptions:{run.name}"
-        )
         _card_stress(shell, run)
         measures = box("hp-measures")
 
@@ -429,12 +473,7 @@ def _card(
             is_open = run.name in expanded
             measures.clear()
             with measures:
-                shown = frozenset(
-                    output.key
-                    for result in state.results
-                    for output in result.outputs
-                    if output.value is not None or output.after_end
-                )
+                shown = shown_keys(state.results)
                 _measures(run, base, is_open, notes or is_open, shown, state.results)
             more.set_text("Show fewer results" if is_open else "Show all results")
             more.props(f"aria-expanded={'true' if is_open else 'false'}")
@@ -448,9 +487,9 @@ def _comparison(shell: Shell, expanded: set[str]) -> None:
     base = compare.reference(state)
     if len(state.results) == 1:
         text("Only one scenario has results. Run at least two scenarios to compare them.")
+        text("Select a scenario to inspect it.", "hp-muted")
     else:
-        text(compare.color_note(base.name), "hp-muted")
-    text("Select a scenario to inspect it.", "hp-muted")
+        text(f"{compare.color_note(base.name)} Select a scenario to inspect it.", "hp-muted")
     _table(shell, base)
     noted = next((run for run in state.results if run is not base), base)
     with box("hp-cards"):

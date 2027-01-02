@@ -148,13 +148,17 @@ def test_remortgage_without_budget_checks(
     short = tuple(_shortened(config, run, 60, monkeypatch) for run in runs)
 
     async def check(user: User, shell: Shell) -> None:
-        house = _texts(user, "chart:house")
-        assert "No next-home budget to show" in house
-        assert any("after the simulation ends" in t for t in house)
-        assert not any("housing event" in t for t in house)
+        await user.should_not_see(marker="chart:house")
+        late = "Next-home budget checks after the simulation ends"
+        await user.should_see(f"{late}: Jan 2036, Jan 2037, Jan 2039 for every scenario.")
         remortgage = _texts(user, "chart:remortgage")
         assert "No remortgage results to show" not in remortgage
-        assert AFTER_END in _texts(user, f"card:{runs[0].name}")
+        user.find(marker=f"more:{runs[0].name}").click()
+        assert AFTER_END not in _texts(user, f"card:{runs[0].name}")
+        await user.should_not_see("Next-home budget in Jan 2036")
+        user.find(marker=f"inspect:{runs[0].name}").click()
+        await user.should_see("Back to comparison")
+        assert any(late in t for t in _texts(user, "inspect"))
 
     _visit(_state(config, short), check)
 
@@ -189,11 +193,9 @@ def test_budget_checks_without_remortgage(
     short = tuple(_shortened(moved, run, 30, monkeypatch) for run in runs)
 
     async def check(user: User, shell: Shell) -> None:
-        remortgage = _texts(user, "chart:remortgage")
-        assert "No remortgage results to show" in remortgage
-        assert any("first remortgage falls after the simulation ends" in t for t in remortgage)
-        house = _texts(user, "chart:house")
-        assert any("Jan 2033 for every scenario" in t for t in house)
+        await user.should_not_see(marker="chart:remortgage")
+        await user.should_see("first remortgage falls after the simulation ends")
+        await user.should_see("Jan 2033 for every scenario")
 
     _visit(_state(moved, short), check)
 
@@ -233,13 +235,29 @@ def test_missing_housing_keeps_its_message(
     short = _shortened(config, runs[0], 12, monkeypatch)
 
     async def check(user: User, shell: Shell) -> None:
-        house = " ".join(_texts(user, "chart:house"))
-        assert f"No New home event in {without.name}." in house
-        assert f"Jan 2036, Jan 2037, Jan 2039 for {short.name}" in house
-        remortgage = " ".join(_texts(user, "chart:remortgage"))
-        assert f"does not remortgage in {without.name}" in remortgage
+        await user.should_see(f"Jan 2036, Jan 2037, Jan 2039 for {short.name}")
+        await user.should_see(f"after the simulation ends in {short.name}.")
+        await user.should_not_see(marker="chart:house")
+        await user.should_not_see(marker="chart:remortgage")
 
     _visit(_state(config, (short, without)), check)
+
+
+def test_partly_late_housing_keeps_its_row(
+    config: ConfigSet, runs: tuple[ScenarioResult, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a row stays when only some scenarios have it after the end."""
+    short = _shortened(config, runs[0], 12, monkeypatch)
+
+    async def check(user: User, shell: Shell) -> None:
+        await user.should_see(AFTER_END)
+        assert any(short.name in t for t in _texts(user, "chart:remortgage"))
+        user.find(marker=f"inspect:{runs[0].name}").click()
+        await user.should_see("Back to comparison")
+        assert any("first remortgage falls after" in t for t in _texts(user, "inspect"))
+
+    full = replace(runs[1], result=replace(runs[1].result, monthly=None))
+    _visit(_state(config, (short, full)), check)
 
 
 def test_remortgage_without_a_new_home(config: ConfigSet) -> None:

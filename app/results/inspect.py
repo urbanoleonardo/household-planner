@@ -14,6 +14,9 @@ from app.style import box, button, dot, text
 if TYPE_CHECKING:
     from app.layout import Shell
 
+PAIRED_NOTE = "Total wealth in today's money, compared future by future."
+GAP_NOTE = f"{PAIRED_NOTE} The gap can differ from the difference below."
+
 _OPEN: WeakKeyDictionary[Shell, str] = WeakKeyDictionary()
 
 CSS = """
@@ -40,13 +43,7 @@ CSS = """
   margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .hp-inspect .hp-measures .hp-share { white-space: normal; max-width: none; }
-@media (max-width: 400px) {
-  .hp-inspect .hp-measures dl { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
-  .hp-inspect .hp-measures dt { margin-top: 6px; }
-  .hp-inspect .hp-measures dd { text-align: left; white-space: normal; }
-  .hp-inspect .hp-measures .hp-share { margin-left: 0; max-width: none; }
-  .hp-inspect .hp-measures .hp-delta { display: inline; margin-left: 6px; }
-}
+.hp-inspect .hp-measures .hp-share { max-width: 140px; }
 """
 
 
@@ -115,15 +112,16 @@ def render(shell: Shell) -> None:
             text(compare.ahead_sentence(run, base, gap), "hp-ahead-line").mark(
                 f"inspect-ahead:{run.name}"
             )
-            if gap is not None:
-                text(compare.gap_sentence(gap), "hp-ahead-line").mark(f"inspect-gap:{run.name}")
+            if gap is not None and not compare.is_level(gap):
+                text(compare.gap_sentence(gap), "hp-ahead-line hp-gap-lines").mark(
+                    f"inspect-gap:{run.name}"
+                )
+                text(GAP_NOTE, "hp-muted")
+            elif gap is not None:
+                text(PAIRED_NOTE, "hp-muted")
         ui.html(charts.CSS, sanitize=False, tag="style")
         charts.render_assumptions(shell)
-        shown = frozenset(
-            output.key
-            for result in state.results
-            for output in result.outputs
-            if output.value is not None or output.after_end
-        )
+        shown = table.shown_keys(state.results)
         with box("hp-measures"):
-            table.full_measures(run, base, shown, state.results)
+            table.full_measures(run, base, shown, state.results, state)
+        charts.render_late_housing(shell, run.name)

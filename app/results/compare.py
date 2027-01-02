@@ -38,18 +38,21 @@ RATE_NOTE = (
     "a rise from 10.00% to 12.00% is +2.00 pp."
 )
 
-AHEAD_HEADING = "How often one scenario ends ahead"
-"""The heading of the paired share of futures."""
+LEAD_NOTE = (
+    "Total wealth in today's money, compared future by future. "
+    "Gaps can differ from the charts below."
+)
+"""What the paired share and gap measure."""
 
 AHEAD_NOTE = (
-    "Each scenario is run on the same simulated futures, and the share is rounded to the "
-    "nearest percent."
+    "Every scenario runs on the same simulated futures. Shares are rounded to the nearest percent."
 )
 """What the paired share means, without claiming extra precision."""
 
 GAP_NOTE = (
-    "Gaps in total wealth are in today's money: the typical gap is the median, and the range "
-    "runs from the 10th to the 90th percentile."
+    "The typical gap is the median of the gaps in "
+    "each future, so it can differ from the gap between the typical outcomes in the charts "
+    "below. The range runs from the 10th to the 90th percentile."
 )
 """How to read the paired gap in total wealth."""
 
@@ -175,15 +178,15 @@ def format_ahead_share(wins: int, n_paths: int) -> str:
     if n_paths <= 0:
         raise ValueError("A paired share needs at least one future.")
     if wins <= 0:
-        return "none of them"
+        return "none of the futures"
     if wins >= n_paths:
-        return "every one of them"
+        return "every future"
     shown = round(wins / n_paths * 100.0)
     if shown <= 0:
-        return "under 1% of them"
+        return "under 1% of futures"
     if shown >= 100:
-        return "over 99% of them"
-    return f"about {shown}% of them"
+        return "over 99% of futures"
+    return f"about {shown}% of futures"
 
 
 def ahead_sentence(
@@ -193,11 +196,17 @@ def ahead_sentence(
     gap = paired_gap(run, base) if gap is None else gap
     if gap is None:
         return UNPAIRED_NOTE
+    if is_level(gap):
+        return "Level in every future"
     wins, n_paths = _wins(gap)
-    return (
-        f"On the same {n_paths:,} futures, {run.name} ends with more total wealth than "
-        f"{base.name} in {format_ahead_share(wins, n_paths)}."
-    )
+    if wins == 0:
+        return "Never ahead"
+    return f"Ahead in {format_ahead_share(wins, n_paths)}"
+
+
+def is_level(gap: PairedDifference) -> bool:
+    """Whether two scenarios end with the same total wealth in every future."""
+    return not np.any(gap.values)
 
 
 def format_gap(value: int) -> str:
@@ -210,6 +219,6 @@ def format_gap(value: int) -> str:
 def gap_sentence(gap: PairedDifference) -> str:
     """Say the typical paired gap and its 10th to 90th percentile range."""
     return (
-        f"Typical gap {format_gap(gap.p50)}, "
-        f"with 8 in 10 gaps between {format_gap(gap.p10)} and {format_gap(gap.p90)}."
+        f"Typical gap {format_gap(gap.p50)}\n"
+        f"8 in 10 gaps: {format_gap(gap.p10)} to {format_gap(gap.p90)}"
     )
