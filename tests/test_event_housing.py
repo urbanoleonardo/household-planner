@@ -99,6 +99,7 @@ def _run_state() -> tuple[HouseholdState, SimpleNamespace]:
         jurisdiction=UKJurisdiction(),
         emergency=EmergencyFundConfig(20_000.0, 25_000.0, 60, 3_000.0),
     )
+    run.macro.interest_rates = SimpleNamespace(mortgage_rate=lambda ltv: np.full_like(ltv, 0.05))
     return state, run
 
 

@@ -213,13 +213,6 @@ def test_clipped_share_counts_draws_cut_off() -> None:
     assert paths["pension_return"].clipped_share is None
     assert paths["cash_isa_rate"].clipped_share >= 0.0
 
-    tight = replace(
-        PRIORS,
-        cash_isa_rate_floor=0.05,
-        home_value_growth_bounds=(1.0, 1.0),
-        mortgage_rate_mapping_bounds=(0.5, 0.5),
-    )
-    paths = _run(priors=tight).market_paths
     for name in ("cash_isa_rate", "home_value_growth", "mortgage_rate"):
         assert np.isfinite(paths[name].values).all()
 

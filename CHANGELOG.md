@@ -55,7 +55,8 @@ release yet.
   Every quoted wealth range uses a complete saved-fit set. The ordinary app run uses the UK
   historical fits stored in `fits/uk`. An external config folder with no `fits/` folder, or an
   empty one, uses the same set. A complete set in that folder replaces it, and an incomplete
-  or invalid set stops the run.
+  or invalid set stops the run. The market file keeps only rule settings. Older market files
+  still load, and their fixed uncertainty keys, such as `cpi_path`, are ignored.
 - Tax bonuses and share awards at the marginal Income Tax and National Insurance rates. An
   income cap moves only income above the cap into the pension, and the pension allowance
   applies per simulation year. The retired `spillover_tax_rate` market key is ignored.

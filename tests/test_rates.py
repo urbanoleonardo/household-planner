@@ -128,10 +128,6 @@ def test_bank_rate_responds_to_simulated_inflation() -> None:
     run.inflation(0)
     np.testing.assert_allclose(run.interest_rates.bank_rate, 0.03 + 0.5 * 0.04)
 
-    fixed = Macro(PRIORS, DrawSource(7, 4), 4, _fits(_bank(mean=0.03, response=0.5)), CALENDAR)
-    cpi = fixed.inflation(0).annual
-    np.testing.assert_allclose(fixed.interest_rates.bank_rate, 0.03 + 0.5 * (cpi - 0.02))
-
 
 def test_mortgage_rate_takes_the_band_at_or_above_the_ltv() -> None:
     """Check that each loan adds the premium of the lowest band at or above its LTV."""

@@ -174,12 +174,12 @@ class MarketPathRecorder:
     def _declare_run(self, household: StartingHousehold) -> None:
         """Declare the drivers this run uses, so months without a value are empty."""
         macro = self.macro
-        self.declare(CPI, bounded=InflationProcess.name not in macro.processes)
+        self.declare(CPI)
         self.declare(ISA_RETURN)
         self.declare(PENSION_RETURN)
         for driver in (CASH_ISA_RATE, HOME_VALUE_GROWTH):
             self.declare(driver, bounded=True)
-        self.declare(MORTGAGE_RATE, bounded=macro.interest_rates is None)
+        self.declare(MORTGAGE_RATE)
         if InflationProcess.name in macro.processes:
             self.declare(RPI)
             self.declare(RPI_TRAILING)
@@ -320,10 +320,6 @@ def _rates(recorder: MarketPathRecorder, inflation: Inflation) -> None:
     del inflation
     rates = recorder.macro.interest_rates
     if rates is None:
-        priors = recorder.priors
-        raw = priors.central_bank_rate_initial + priors.cash_isa_tracker_spread
-        floor = priors.cash_isa_rate_floor
-        recorder.observe(CASH_ISA_RATE, max(floor, raw), clipped=raw < floor)
         return
     from household_planner.interest_rates_model import RATE_FLOOR
 
@@ -460,20 +456,11 @@ class SuppliedPaths:
         self._paths: dict[str, np.ndarray] = {}
         known = _run_drivers(macro, household)
         house = macro.processes.get(HOUSE_PRICES)
-        sparse = set()
-        if house is None:
-            sparse.add(HOME_VALUE_GROWTH)
-        if macro.interest_rates is None:
-            sparse.add(MORTGAGE_RATE)
         for driver, path in paths.items():
             if driver not in known:
                 raise _error(str(driver), "unknown market driver for this run.")
             values = _values(driver, path, known[driver], (months, n_paths))
-            if driver in sparse:
-                if np.isinf(values).any():
-                    raise _error(driver, "values must be finite.")
-            else:
-                _check_finite(driver, values)
+            _check_finite(driver, values)
             self._paths[driver] = values
         if macro.interest_rates is not None:
             self._share_aliases()
@@ -509,12 +496,6 @@ class SuppliedPaths:
             for month in months:
                 if 0 <= month < self.months:
                     _check_finite(driver, self._paths[driver][month], month)
-
-    def cash_isa_rate(self, simulated: float | np.ndarray) -> float | np.ndarray:
-        """Return this month's monthly cash ISA rate."""
-        if CASH_ISA_RATE in self._paths:
-            return _monthly(self.now(CASH_ISA_RATE))
-        return simulated
 
     def _share_aliases(self) -> None:
         """Give both names of one fitted rate the same supplied path."""

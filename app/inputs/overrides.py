@@ -65,7 +65,6 @@ _JOB_LABELS = {
 _KINDS = (
     Kind.NUMBER,
     Kind.RATE,
-    Kind.GROWTH,
     Kind.MONTH,
     Kind.MONTH_OF_YEAR,
     Kind.SWITCH,

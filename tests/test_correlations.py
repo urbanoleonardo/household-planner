@@ -404,13 +404,10 @@ def test_engine_yield_matches_the_validation_path() -> None:
     np.testing.assert_allclose(np.array(seen), paths)
 
 
-def test_shared_shock_is_dropped_only_with_the_fit() -> None:
-    """Check that the shared macro shock is unused with the correlation fit and kept without."""
-    model = Macro(PRIORS, DrawSource(9, 10), 10, _all(_link()), CALENDAR)
-    np.testing.assert_array_equal(model.shared_shock, np.zeros(10))
+def test_correlation_fit_is_built() -> None:
+    """Check that a complete fit set builds the correlation process."""
     plain = Macro(PRIORS, DrawSource(9, 10), 10, _all(), CALENDAR)
     assert plain.correlations is not None
-    np.testing.assert_array_equal(plain.shared_shock, np.zeros(10))
     assert set(plain.investments.order) == set(InvestmentProcess.drivers[:2])
 
 

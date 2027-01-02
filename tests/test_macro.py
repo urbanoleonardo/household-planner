@@ -1,14 +1,13 @@
 """Tests for inflation and investment returns."""
 
-import dataclasses
-
 import numpy as np
 import pytest
 
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import DEFAULT_CONFIG_FOLDER, MarketPriors, load_market_priors
 from household_planner.draws import DrawSource
-from household_planner.macro import Macro, cash_isa_monthly_rate
+from household_planner.fits import FitError
+from household_planner.macro import Macro
 from tests.synthetic_fits import synthetic_fits
 
 N_PATHS = 50
@@ -29,20 +28,16 @@ def _macro(priors: MarketPriors) -> tuple[Macro, DrawSource]:
     return Macro(priors, draws, N_PATHS, FITS, CALENDAR), DrawSource(SEED, N_PATHS)
 
 
-def test_cash_isa_rate_follows_central_bank_rate(priors: MarketPriors) -> None:
-    """Check that the cash ISA rate is the tracker rate converted to a monthly rate."""
-    priors = dataclasses.replace(
-        priors, central_bank_rate_initial=0.05, cash_isa_tracker_spread=-0.01
-    )
+def test_draws_need_saved_fits(priors: MarketPriors) -> None:
+    """Check that inflation and returns cannot be drawn without saved fits."""
+    macro = Macro(priors, DrawSource(SEED, N_PATHS), N_PATHS)
 
-    assert cash_isa_monthly_rate(priors) == pytest.approx(1.04 ** (1 / 12) - 1)
-
-
-def test_cash_isa_rate_respects_floor(priors: MarketPriors) -> None:
-    """Check that the cash ISA rate does not fall below its floor."""
-    priors = dataclasses.replace(priors, central_bank_rate_initial=0.0, cash_isa_rate_floor=0.02)
-
-    assert cash_isa_monthly_rate(priors) == pytest.approx(1.02 ** (1 / 12) - 1)
+    with pytest.raises(FitError, match="inflation fits"):
+        macro.inflation(0)
+    with pytest.raises(FitError, match="investment fits"):
+        macro.isa_return()
+    with pytest.raises(FitError, match="investment fits"):
+        macro.pension_return()
 
 
 def test_inflation_draws_cpi_from_the_saved_fit(priors: MarketPriors) -> None:

@@ -14,7 +14,6 @@ from nicegui.testing.user_simulation import user_simulation
 
 from app.adapter import load_inputs, run_scenarios
 from app.edits import edited_paths, reset_at
-from app.inputs.fields import UNUSED_MARKET_FIELDS
 from app.inputs.household import ESTATE_NOTE, FORMS, MARKET_NOTE, market_summary, setup_summaries
 from app.layout import Shell
 from app.state import AppState
@@ -56,10 +55,14 @@ def _enter(user: User, marker: str, value: str) -> None:
 def test_edited_paths_and_reset(config: ConfigSet) -> None:
     """Check that edits are found and reset one at a time."""
     market = config.market
-    changed = replace(market, cpi_std=0.02, cpi_path=(0.01, *market.cpi_path[1:]))
+    changed = replace(
+        market, usd_to_gbp=0.9, mortgage_rate_bounds=(0.01, market.mortgage_rate_bounds[1])
+    )
 
-    assert edited_paths(market, changed) == {("cpi_std",), ("cpi_path", 0)}
-    assert edited_paths(market, reset_at(market, changed, ("cpi_std",))) == {("cpi_path", 0)}
+    assert edited_paths(market, changed) == {("usd_to_gbp",), ("mortgage_rate_bounds", 0)}
+    assert edited_paths(market, reset_at(market, changed, ("usd_to_gbp",))) == {
+        ("mortgage_rate_bounds", 0)
+    }
 
 
 def test_shared_setup_shows_sections(config: ConfigSet) -> None:
@@ -114,19 +117,17 @@ def test_estate_charge_summary_follows_the_household_switch(config: ConfigSet) -
     assert setup_summaries(on, calendar)["Estate charge"] == "£150 a month"
 
 
-def test_unused_market_inputs_are_hidden_and_kept(config: ConfigSet) -> None:
-    """Check that replaced market inputs get no control and keep their loaded values."""
-    longer = replace(config, market=replace(config.market, cpi_path=(0.02,) * 7))
-    state = AppState(longer, "Example", n_paths=5)
-    assert market_summary(longer.market) == "£0.80 per US$"
+def test_market_inputs_can_be_edited(config: ConfigSet) -> None:
+    """Check that a market input edit reaches the summary."""
+    state = AppState(config, "Example", n_paths=5)
+    assert market_summary(config.market) == "£0.80 per US$"
 
     async def check(user: User, shell: Shell) -> None:
         form = next(form for form in reversed(FORMS[shell]) if form.key == "market")
-        assert not {path[0] for path in form._controls} & UNUSED_MARKET_FIELDS
         assert not {"Cash savings", "Investments"} & set(form._group_elements)
-        assert state.config == longer and not state.edited
+        assert state.config == config and not state.edited
         _enter(user, "usd_to_gbp", "0.9")
-        assert state.config.market == replace(longer.market, usd_to_gbp=0.9)
+        assert state.config.market == replace(config.market, usd_to_gbp=0.9)
         await user.should_see("£0.90 per US$")
 
     _visit(state, check)

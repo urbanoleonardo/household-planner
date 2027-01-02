@@ -95,7 +95,7 @@ divergences). The normal version is kept.
 ## In the engine
 
 `run_simulation` runs this process when `fits` holds the `cpi`, `rpi_gap_pre_reform`, and
-`rpi_gap_post_reform` fits. Without them it keeps the fixed assumptions.
+`rpi_gap_post_reform` fits. Without them it keeps the fixed assumptions. **Superseded:** every run now needs saved fits. See [Data-driven market run](default-market-run.md).
 
 - Each path takes one set of fitted parameters and starts from the latest observed value.
 - A new rate is drawn at the start of each simulation year and applied evenly across its

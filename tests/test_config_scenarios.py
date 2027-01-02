@@ -126,14 +126,16 @@ def test_config_set_loads_from_folder_outside_repository(tmp_path: Path, prefix:
     assert not tmp_path.resolve().is_relative_to(REPO_ROOT)
     household = _example_raw()
     household["starting_balances"]["cash_gbp"] = 1234.0
-    market = yaml.safe_load(MARKET_PATH.read_text(encoding="utf-8")) | {"cpi_std": 0.015}
+    market = yaml.safe_load(MARKET_PATH.read_text(encoding="utf-8")) | {
+        "rpi_wedge_pre_reform": 0.015
+    }
     _write(tmp_path / f"{prefix}household.yaml", household)
     _write(tmp_path / f"{prefix}market.yaml", market)
 
     config_set = load_config_set(SCHEMA, str(tmp_path))
 
     assert config_set.household.household.starting_balances.cash_gbp == 1234.0
-    assert config_set.market.cpi_std == 0.015
+    assert config_set.market.rpi_wedge_pre_reform == 0.015
 
 
 def test_config_set_rejects_missing_folder_or_file(tmp_path: Path) -> None:

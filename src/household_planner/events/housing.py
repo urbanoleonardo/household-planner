@@ -32,13 +32,13 @@ from household_planner.events.base import (
     ScenarioView,
 )
 from household_planner.events.job import base_salaries
+from household_planner.fits import FitError
 from household_planner.growth import carry_forward, carry_forward_factor
-from household_planner.house_prices import HOUSE_PRICES
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Outflow
 from household_planner.market_paths import HOME_VALUE_GROWTH, MORTGAGE_RATE
+from household_planner.rates import InterestRatesProcess
 from household_planner.tax_and_mortgage import (
     loan_for_payment,
-    ltv_rate_spread,
     monthly_pmt,
     solve_max_house,
 )
@@ -57,7 +57,6 @@ FITTED_NEW_HOME_LTV = 0.75
 """Loan-to-value of the fitted mortgage rate used for a rent household's New home check."""
 AMOUNT_BASES = ("today", "start_month")
 FITTED_BANDS = (0.60, 0.75, 0.85, 0.90, 0.95, 1.0)
-FIXED_BANDS = (0.60, 0.75, 0.85, 0.90, 1.0)
 DEFAULT_SELLING_COST_RATE = 0.10
 DEFAULT_MAX_LOAN_TO_INCOME = 4.5
 DEFAULT_MAX_LTV = 0.95
@@ -68,70 +67,37 @@ def _median(values: np.ndarray) -> float:
     return float(np.percentile(values, 50))
 
 
-def _fixed_market_mortgage_rate(run: RunState) -> np.ndarray:
-    """Draw the fixed-assumption mortgage rate before any loan-to-value spread."""
-    priors = run.priors
-    corr = priors.macro_correlation
-    z_rate = corr * run.macro.shared_shock + np.sqrt(1.0 - corr**2) * (
-        run.draws.normal("housing.mortgage_rate", 0.0, 1.0)
-    )
-    position = 1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate))
-    u_rate = np.clip(position, *priors.mortgage_rate_mapping_bounds)
-    lo, md, hi = priors.mortgage_rate_triangle
-    fc = (md - lo) / (hi - lo)
-    rate = np.where(
-        u_rate < fc,
-        lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
-        hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
-    )
-    supplied = run.macro.supplied_paths
-    if supplied is not None and MORTGAGE_RATE in supplied:
-        rate = supplied.now(MORTGAGE_RATE)
-    if (paths := run.macro.market_paths) is not None:
-        paths.observe(MORTGAGE_RATE, rate, clipped=u_rate != position)
-    return np.clip(rate, *priors.mortgage_rate_bounds)
+def _interest_rates(run: RunState) -> InterestRatesProcess:
+    """Return the run's fitted interest rates."""
+    rates = run.macro.interest_rates
+    if rates is None:
+        raise FitError("Mortgage rates need saved interest-rate fits.")
+    return rates
 
 
 def market_mortgage_rate(run: RunState) -> np.ndarray:
     """Return the market mortgage rate for a new loan, with no loan-to-value premium.
 
-    With saved interest-rate fits, this is that year's 75% loan-to-value rate. Without those
-    fits, it is the fixed assumptions' rate at the 85% reference, held within the market
-    bounds. A supplied mortgage-rate path is that market rate.
+    This is that year's 75% loan-to-value rate. A supplied mortgage-rate path is that market
+    rate, held within the market bounds.
     """
     supplied = run.macro.supplied_paths
     if supplied is not None and MORTGAGE_RATE in supplied:
         return np.clip(supplied.now(MORTGAGE_RATE), *run.priors.mortgage_rate_bounds)
-    rates = run.macro.interest_rates
-    if rates is not None:
-        return rates.mortgage_rate(np.full(run.household.n_paths, FITTED_NEW_HOME_LTV))
-    return _fixed_market_mortgage_rate(run)
+    return _interest_rates(run).mortgage_rate(np.full(run.household.n_paths, FITTED_NEW_HOME_LTV))
 
 
 def purchase_mortgage_rate(run: RunState, ltv: np.ndarray) -> np.ndarray:
     """Return the purchase mortgage rate for each loan-to-value ratio."""
     supplied = run.macro.supplied_paths
-    rates = run.macro.interest_rates
+    rates = _interest_rates(run)
     if supplied is not None and MORTGAGE_RATE in supplied:
         market = np.clip(supplied.now(MORTGAGE_RATE), *run.priors.mortgage_rate_bounds)
-        if rates is not None:
-            premium = rates.mortgage_rate(ltv) - rates.mortgage_rate(
-                np.full(ltv.shape, FITTED_NEW_HOME_LTV)
-            )
-            return np.clip(market + premium, *run.priors.mortgage_rate_bounds)
-        return np.clip(market + ltv_rate_spread(ltv), *run.priors.mortgage_rate_bounds)
-    if rates is not None:
-        return rates.mortgage_rate(ltv)
-    return np.clip(
-        _fixed_market_mortgage_rate(run) + ltv_rate_spread(ltv), *run.priors.mortgage_rate_bounds
-    )
-
-
-def _band_caps(run: RunState) -> tuple[float, ...]:
-    """Return the loan-to-value caps used when choosing a purchase loan."""
-    if run.macro.interest_rates is not None:
-        return FITTED_BANDS
-    return FIXED_BANDS
+        premium = rates.mortgage_rate(ltv) - rates.mortgage_rate(
+            np.full(ltv.shape, FITTED_NEW_HOME_LTV)
+        )
+        return np.clip(market + premium, *run.priors.mortgage_rate_bounds)
+    return rates.mortgage_rate(ltv)
 
 
 def purchase_loan(
@@ -149,7 +115,7 @@ def purchase_loan(
     loan = np.zeros_like(price)
     rate = np.zeros_like(price)
     previous = 0.0
-    for cap in _band_caps(run):
+    for cap in FITTED_BANDS:
         band_rate = purchase_mortgage_rate(run, np.full(price.shape, cap))
         affordable = loan_for_payment(payment_limit, band_rate, term)
         candidate = np.minimum(price, np.minimum(affordable, min(cap, max_ltv) * price))
@@ -239,7 +205,6 @@ class HomeInstance:
         self._run = run
         self._state = run.household
         self._remortgage = remortgage
-        self._fitted_prices = HOUSE_PRICES in run.macro.processes
         self._first = remortgage.fixed_until
         self._pot = self._state.declare_account(
             LTV_POT, Growth.CASH_ISA, liquid=True, transfer_after=Outflow.MORTGAGE, before=ISA
@@ -258,50 +223,17 @@ class HomeInstance:
 
     def phases(self) -> tuple[Phase, ...]:
         """Return the phases remortgaging uses."""
-        return (Phase.HOME_VALUE, Phase.FINANCING, Phase.SAVING)
+        return (Phase.FINANCING, Phase.SAVING)
 
     def step(self, phase: Phase, month: MonthContext) -> None:
-        """Update the home value, refinance, or save into the LTV pot."""
+        """Refinance or save into the LTV pot."""
         state: MonthState = month.state
         m = month.month
-        if phase is Phase.HOME_VALUE:
-            if not self._fitted_prices:
-                self._update_home_value(m)
-        elif phase is Phase.FINANCING:
+        if phase is Phase.FINANCING:
             if m >= self._first and (m - self._first) % self._remortgage.interval_months == 0:
                 self._refinance(m, state.ledger)
         elif phase is Phase.SAVING and m < self._first:
             state.ledger.add_transfer(LTV_POT, self._remortgage.ltv_pot_monthly_gbp)
-
-    def _update_home_value(self, month: int) -> None:
-        """Value the home at the first remortgage and grow it each year after."""
-        priors = self._run.priors
-        draws = self._run.draws
-        state = self._state
-        if month == self._first:
-            corr = priors.macro_correlation
-            z_val = -corr * self._run.macro.shared_shock + np.sqrt(1.0 - corr**2) * draws.normal(
-                "housing.valuation", 0.0, 1.0
-            )
-            grown = state.home_value * np.clip(
-                priors.remortgage_valuation_mean + priors.remortgage_valuation_std * z_val,
-                *priors.remortgage_valuation_bounds,
-            )
-            state.home_value = np.where(state.owns_home, grown, state.home_value)
-        elif month > self._first and (month - self._first) % 12 == 0:
-            raw = draws.normal(
-                "housing.home_value_growth",
-                priors.home_value_growth_mean,
-                priors.home_value_growth_std,
-            )
-            growth = np.clip(raw, *priors.home_value_growth_bounds)
-            if self._supplied is not None and HOME_VALUE_GROWTH in self._supplied:
-                growth = 1.0 + self._supplied.now(HOME_VALUE_GROWTH)
-            state.home_value = np.where(
-                state.owns_home, state.home_value * growth, state.home_value
-            )
-            if (paths := self._run.macro.market_paths) is not None:
-                paths.observe(HOME_VALUE_GROWTH, growth - 1.0, clipped=growth != raw)
 
     def _pay_down(self) -> None:
         """Pay down the mortgage toward the target LTV at the first remortgage."""
@@ -324,8 +256,7 @@ class HomeInstance:
 
         home_value = np.where(self._state.home_value > 0.0, self._state.home_value, 1.0)
         ltv = np.where(self._state.owns_home, loan.balance / home_value, 0.0)
-        rates = self._run.macro.interest_rates
-        drawn = self._fixed_rate(ltv) if rates is None else rates.mortgage_rate(ltv)
+        drawn = _interest_rates(self._run).mortgage_rate(ltv)
         payment = monthly_pmt(
             loan.balance,
             drawn,
@@ -342,28 +273,6 @@ class HomeInstance:
             ledger.reports["remortgage_payment_p50"] = _median(
                 loan.payment[owning] if np.any(owning) else loan.payment
             )
-
-    def _fixed_rate(self, ltv: np.ndarray) -> np.ndarray:
-        """Draw a mortgage rate from the fixed assumptions."""
-        priors = self._run.priors
-        corr = priors.macro_correlation
-        z_rate = corr * self._run.macro.shared_shock + np.sqrt(1.0 - corr**2) * (
-            self._run.draws.normal("housing.mortgage_rate", 0.0, 1.0)
-        )
-        position = 1.0 / (1.0 + np.exp(-priors.mortgage_rate_mapping_slope * z_rate))
-        u_rate = np.clip(position, *priors.mortgage_rate_mapping_bounds)
-        lo, md, hi = priors.mortgage_rate_triangle
-        fc = (md - lo) / (hi - lo)
-        r_base = np.where(
-            u_rate < fc,
-            lo + np.sqrt(u_rate * (hi - lo) * (md - lo)),
-            hi - np.sqrt((1.0 - u_rate) * (hi - lo) * (hi - md)),
-        )
-        if self._supplied is not None and MORTGAGE_RATE in self._supplied:
-            r_base = self._supplied.now(MORTGAGE_RATE)
-        if (paths := self._run.macro.market_paths) is not None:
-            paths.observe(MORTGAGE_RATE, r_base, clipped=u_rate != position)
-        return np.clip(r_base + ltv_rate_spread(ltv), *priors.mortgage_rate_bounds)
 
 
 def bind_home(household: StartingHousehold, run: Any) -> HomeInstance | None:

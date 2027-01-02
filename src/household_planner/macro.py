@@ -63,15 +63,6 @@ class Inflation:
     rpi: Rpi | None = None
 
 
-def cash_isa_monthly_rate(priors: MarketPriors) -> float:
-    """Return the monthly cash ISA rate, after applying the annual floor."""
-    annual = max(
-        priors.cash_isa_rate_floor,
-        priors.central_bank_rate_initial + priors.cash_isa_tracker_spread,
-    )
-    return (1.0 + annual) ** (1.0 / 12.0) - 1.0
-
-
 def _monthly(annual: np.ndarray | float) -> np.ndarray:
     """Convert an annual rate to the monthly rate that compounds to it."""
     return (1.0 + annual) ** (1.0 / 12.0) - 1.0
@@ -256,10 +247,8 @@ def build_processes(fits: Fits, draws: DrawSource, calendar: Calendar | None) ->
 class Macro:
     """Market and inflation draws for one simulation run.
 
-    Creating it draws the shared macro shock for the whole run.
-
     Args:
-        priors: Market assumptions.
+        priors: Market assumptions. Unused, because saved fits drive every draw.
         draws: The run's draw source.
         n_paths: Number of simulated paths.
         fits: Saved fits by driver. A simulation run requires a complete set.
@@ -274,15 +263,9 @@ class Macro:
         fits: Fits | None = None,
         calendar: Calendar | None = None,
     ) -> None:
-        self._priors = priors
-        self._draws = draws
         self._cumulative = np.ones(n_paths)
         self.processes = build_processes(fits or {}, draws, calendar)
         self.correlations: CorrelationProcess | None = self.processes.get(CorrelationProcess.name)
-        if self.correlations is None:
-            self.shared_shock = draws.normal("macro.shared", 0.0, 1.0)
-        else:
-            self.shared_shock = np.zeros(n_paths)
         self._inflation_process: InflationProcess | None = self.processes.get(InflationProcess.name)
         self.investments: InvestmentProcess | None = self.processes.get(InvestmentProcess.name)
         self.interest_rates: InterestRatesProcess | None = self.processes.get(
@@ -293,49 +276,24 @@ class Macro:
 
     def inflation(self, month: int) -> Inflation:
         """Draw this month's CPI, add it to the cumulative index, and update fitted rates."""
-        rpi = None
         if self._inflation_process is None:
-            annual = self._fixed_cpi(month)
-        else:
-            annual, rpi = self._inflation_process.step(month)
+            raise FitError("Inflation needs saved inflation fits.")
+        annual, rpi = self._inflation_process.step(month)
         if self.interest_rates is not None:
             self.interest_rates.step(month, annual)
         monthly = _monthly(annual)
         self._cumulative = self._cumulative * (1.0 + monthly)
         return Inflation(annual=annual, monthly=monthly, cumulative=self._cumulative, rpi=rpi)
 
-    def _fixed_cpi(self, month: int) -> np.ndarray:
-        """Draw this month's annual CPI rate around the fixed path."""
-        priors = self._priors
-        corr = priors.macro_correlation
-        z_cpi = corr * self.shared_shock + np.sqrt(1.0 - corr**2) * self._draws.normal(
-            "macro.cpi", 0.0, 1.0
-        )
-        year = min(month // 12, len(priors.cpi_path) - 1)
-        raw = priors.cpi_path[year] + priors.cpi_std * z_cpi
-        cpi = np.clip(raw, *priors.cpi_bounds)
-        if self.market_paths is not None:
-            self.market_paths.observe(CPI, cpi, clipped=cpi != raw)
-        return cpi
+    def _fitted_investments(self) -> InvestmentProcess:
+        if self.investments is None:
+            raise FitError("Investment returns need saved investment fits.")
+        return self.investments
 
     def isa_return(self) -> np.ndarray:
-        """Return this month's ISA return, from saved investment fits when present."""
-        if self.investments is not None:
-            return self.investments.isa_return()
-        priors = self._priors
-        df = priors.isa_tail_df
-        loading = priors.isa_macro_loading * priors.macro_correlation
-        z_t = self._draws.standard_t("macro.isa", df) / np.sqrt(df / (df - 2.0))
-        z_isa = -loading * self.shared_shock + np.sqrt(1.0 - loading**2) * z_t
-        return priors.isa_return_mean / 12.0 + (priors.isa_return_std / np.sqrt(12.0)) * z_isa
+        """Return this month's ISA return from the saved investment fits."""
+        return self._fitted_investments().isa_return()
 
     def pension_return(self) -> np.ndarray:
-        """Return this month's pension return, from saved investment fits when present."""
-        if self.investments is not None:
-            return self.investments.pension_return()
-        priors = self._priors
-        return self._draws.normal(
-            "macro.pension",
-            priors.pension_return_mean / 12.0,
-            priors.pension_return_std / np.sqrt(12.0),
-        )
+        """Return this month's pension return from the saved investment fits."""
+        return self._fitted_investments().pension_return()

@@ -31,6 +31,7 @@ from household_planner.events.base import (
     ScenarioView,
     event_error,
 )
+from household_planner.fits import FitError
 from household_planner.growth import YearlyGrowth, carry_forward
 from household_planner.investments import ShareAward
 from household_planner.ledger import Amount, Ledger
@@ -331,7 +332,6 @@ class JobInstance:
     def _rsu(self, elapsed: int) -> np.ndarray:
         """Return the value of RSUs vesting this month."""
         config = self._config
-        priors = self._run.priors
         if self._award is not None:
             self._award.advance(elapsed)
         if (
@@ -339,15 +339,9 @@ class JobInstance:
             and config.rsu_cliff_months <= elapsed <= config.rsu_vest_years * 12
             and elapsed % 12 == 0
         ):
-            if self._award is not None:
-                return (self._rsu_total / config.rsu_vest_years) * self._award.pounds_per_dollar()
-            multiplier = np.clip(
-                self._draws.normal(
-                    "job.rsu", priors.rsu_value_multiplier_mean, priors.rsu_value_multiplier_std
-                ),
-                *priors.rsu_value_multiplier_bounds,
-            )
-            return (self._rsu_total / config.rsu_vest_years) * priors.usd_to_gbp * multiplier
+            if self._award is None:
+                raise FitError("Share awards need saved investment fits.")
+            return (self._rsu_total / config.rsu_vest_years) * self._award.pounds_per_dollar()
         return np.zeros(self._n_paths)
 
     def _sign_on(self, month: int) -> np.ndarray:

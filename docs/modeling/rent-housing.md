@@ -52,7 +52,7 @@ purchase price is known, so the check adds no loan-to-value premium. **Supersede
 - With saved interest-rate fits, the rate is that year's 75% loan-to-value mortgage rate.
 - Without those fits, the rate is the fixed assumptions' mortgage rate before the loan-to-value
   spread: the same market draw a remortgage uses, taken in the check month, at the 85% reference
-  loan-to-value, then held within the market bounds.
+  loan-to-value, then held within the market bounds. **Superseded:** every run now needs saved fits. See [Data-driven market run](default-market-run.md).
 - A supplied mortgage-rate path, when the run has one, is that market rate.
 
 The fitted reference is 75% and the fixed reference is 85%, matching the two market paths the

@@ -174,7 +174,7 @@ spread, with nearly the same forecast score. The normal versions are kept.
 
 `run_simulation` runs these processes when `fits` holds the `equity_us_large_cap`,
 `equity_developed`, `equity_correlation`, `bond_returns`, and `usd_gbp` fits. Without them it
-keeps the fixed assumptions.
+keeps the fixed assumptions. **Superseded:** every run now needs saved fits. See [Data-driven market run](default-market-run.md).
 
 - Each path takes one set of fitted parameters. The three equity fits share one joint draw.
 - The ISA's mix is `starting_balances.isa_mix`, and each member's pension mix is

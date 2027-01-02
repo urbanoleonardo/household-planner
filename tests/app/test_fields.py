@@ -12,7 +12,7 @@ pytest.importorskip("nicegui")
 
 from nicegui.testing.user_simulation import user_simulation
 
-from app.inputs.fields import FIELDS, UNUSED_MARKET_FIELDS, Kind, field_def, field_names, readable
+from app.inputs.fields import FIELDS, Kind, field_def, field_names, readable
 from app.inputs.form import Form
 from household_planner.calendar import Calendar, CalendarMonth
 from household_planner.config import (
@@ -314,7 +314,7 @@ def _outcome(market: Any, fits: dict[str, Any], supplied: bool = False) -> Any:
 
 
 def test_market_form_shows_only_inputs_that_change_results(fits: dict[str, Any]) -> None:
-    """Check that each market input shown changes a result and hidden ones do not."""
+    """Check that each market input shown changes a result."""
     assert set(field_names(MARKET)) == set(_SHOWN_CHANGES)
     base = _outcome(MARKET, fits)
     stressed = _outcome(MARKET, fits, supplied=True)
@@ -322,12 +322,3 @@ def test_market_form_shows_only_inputs_that_change_results(fits: dict[str, Any])
         supplied = name == "mortgage_rate_bounds"
         changed = _outcome(replace(MARKET, **{name: value}), fits, supplied)
         assert changed != (stressed if supplied else base), name
-
-    def nudge(value: Any) -> Any:
-        if isinstance(value, tuple):
-            return tuple(nudge(item) for item in value)
-        return value + 1 if isinstance(value, int) else value * 0.9
-
-    moved = replace(MARKET, **{n: nudge(getattr(MARKET, n)) for n in UNUSED_MARKET_FIELDS})
-    assert _outcome(moved, fits) == base
-    assert _outcome(moved, fits, supplied=True) == stressed

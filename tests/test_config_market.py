@@ -34,8 +34,7 @@ def test_example_market_loads() -> None:
     expected = {k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()}
     assert dataclasses.asdict(priors) == expected
     assert isinstance(priors.rpi_reform_month_offset, int)
-    assert isinstance(priors.cpi_path, tuple)
-    assert len(priors.mortgage_rate_triangle) == 3
+    assert isinstance(priors.mortgage_rate_bounds, tuple)
 
 
 def test_market_priors_is_frozen() -> None:
@@ -43,7 +42,7 @@ def test_market_priors_is_frozen() -> None:
     priors = load_market_priors(EXAMPLE_PATH)
 
     with pytest.raises(dataclasses.FrozenInstanceError):
-        priors.cpi_std = 0.02
+        priors.rpi_wedge_pre_reform = 0.02
 
 
 def test_market_priors_has_no_defaults() -> None:
@@ -61,8 +60,10 @@ def test_loads_from_folder_outside_repository(tmp_path: Path) -> None:
     example = load_market_priors(EXAMPLE_PATH)
     assert load_market_priors(external) == example
 
-    _write(external, _example_raw() | {"cpi_std": 0.015})
-    assert load_market_priors(str(external)) == dataclasses.replace(example, cpi_std=0.015)
+    _write(external, _example_raw() | {"rpi_wedge_pre_reform": 0.015})
+    assert load_market_priors(str(external)) == dataclasses.replace(
+        example, rpi_wedge_pre_reform=0.015
+    )
 
 
 @pytest.mark.parametrize("key", FIELD_NAMES)
@@ -88,14 +89,14 @@ def test_unknown_key_raises(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("key", "value", "message"),
     [
-        ("cpi_std", None, "finite number"),
-        ("cpi_std", "high", "finite number"),
-        ("cpi_std", True, "finite number"),
-        ("cpi_std", float("nan"), "finite number"),
+        ("rpi_wedge_pre_reform", None, "finite number"),
+        ("rpi_wedge_pre_reform", "high", "finite number"),
+        ("rpi_wedge_pre_reform", True, "finite number"),
+        ("rpi_wedge_pre_reform", float("nan"), "finite number"),
         ("rpi_reform_month_offset", 12.5, "integer"),
-        ("cpi_path", [], "non-empty list"),
-        ("cpi_path", [0.02, None], "finite number"),
-        ("mortgage_rate_triangle", [0.04, 0.05], "three values"),
+        ("mortgage_rate_bounds", [], "non-empty list"),
+        ("mortgage_rate_bounds", [0.02, None], "finite number"),
+        ("mortgage_rate_bounds", [0.04, 0.05, 0.06], "two values"),
     ],
 )
 def test_invalid_value_raises(tmp_path: Path, key: str, value: object, message: str) -> None:
@@ -119,3 +120,10 @@ def test_retired_spillover_tax_rate_is_ignored(tmp_path: Path) -> None:
     older = _write(tmp_path / "market.yaml", _example_raw() | {"spillover_tax_rate": 0.42})
 
     assert load_market_priors(older) == load_market_priors(EXAMPLE_PATH)
+
+
+def test_earlier_market_file_still_loads() -> None:
+    """Check that an earlier file with fixed uncertainty values loads and ignores them."""
+    earlier = Path(__file__).parent / "fixtures" / "earlier_example_market.yaml"
+
+    assert load_market_priors(earlier) == load_market_priors(EXAMPLE_PATH)

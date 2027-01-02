@@ -38,7 +38,12 @@ from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortga
 from household_planner.macro import Inflation
 from household_planner.result import SimulationResult
 from household_planner.stress_cases import with_job_loss
-from household_planner.tax_and_mortgage import loan_for_payment, monthly_pmt, solve_max_house
+from household_planner.tax_and_mortgage import (
+    loan_for_payment,
+    ltv_rate_spread,
+    monthly_pmt,
+    solve_max_house,
+)
 from household_planner.trace import MonthTrace
 from tests.example_fixture import EARLIER_EXAMPLE
 
@@ -187,12 +192,27 @@ class _Supplied:
         return None
 
 
+_PATCHES: list[pytest.MonkeyPatch] = []
+
+
+@pytest.fixture(autouse=True)
+def _patches() -> Any:
+    """Undo the worked-example bands after each test."""
+    with pytest.MonkeyPatch.context() as patch:
+        _PATCHES.append(patch)
+        yield
+        _PATCHES.pop()
+
+
 def _run_for(state: HouseholdState, rate: float = 0.048) -> SimpleNamespace:
-    """Return a run whose market mortgage rate is `rate` and that has no saved fits."""
+    """Return a run whose market mortgage rate is `rate`."""
+    # The worked examples add the spreads of `ltv_rate_spread` to the 85% rate.
+    _PATCHES[-1].setattr(housing, "FITTED_NEW_HOME_LTV", 0.85)
+    _PATCHES[-1].setattr(housing, "FITTED_BANDS", (0.60, 0.75, 0.85, 0.90, 1.0))
     priors = SimpleNamespace(mortgage_rate_bounds=(-1.0, 1.0))
     macro = SimpleNamespace(
         supplied_paths=_Supplied(rate, state.n_paths),
-        interest_rates=None,
+        interest_rates=SimpleNamespace(mortgage_rate=ltv_rate_spread),
         market_paths=None,
         processes={},
     )

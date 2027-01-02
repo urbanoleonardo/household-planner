@@ -32,7 +32,7 @@ from household_planner.house_prices import home_growth
 from household_planner.jurisdictions import load_jurisdiction
 from household_planner.jurisdictions.base import Jurisdiction
 from household_planner.ledger import ISA, Growth, HouseholdState, Ledger, Mortgage, Outflow
-from household_planner.macro import Fits, Inflation, Macro, _require_complete, cash_isa_monthly_rate
+from household_planner.macro import Fits, Inflation, Macro, _require_complete
 from household_planner.market_paths import (
     MarketPathRecorder,
     MarketPathsMode,
@@ -202,10 +202,8 @@ def run_simulation(
     if macro.investments is not None:
         macro.investments.follow(household)
     house_prices = home_growth(macro, mortgage)
-    r_cash_isa_m = cash_isa_monthly_rate(priors)
-    supplied = None
     if supplied_paths is not None:
-        supplied = SuppliedPaths(supplied_paths, macro, draws, household, n_paths, months)
+        SuppliedPaths(supplied_paths, macro, draws, household, n_paths, months)
 
     rules = load_jurisdiction(household.country) if jurisdiction is None else jurisdiction
     run = RunState(state, draws, priors, macro, rules, emergency)
@@ -224,10 +222,8 @@ def run_simulation(
         ledger = Ledger()
         inflation = macro.inflation(m)
         cpi_cum = inflation.cumulative
-        if macro.interest_rates is not None:
-            r_cash_isa_m = macro.interest_rates.savings_monthly
-        elif supplied is not None:
-            r_cash_isa_m = supplied.cash_isa_rate(r_cash_isa_m)
+        assert macro.interest_rates is not None  # `_require_complete` ensures it.
+        r_cash_isa_m = macro.interest_rates.savings_monthly
         if house_prices is not None:
             growth = 1.0 + house_prices.step(m, inflation)
             run.house_price_index = run.house_price_index * growth

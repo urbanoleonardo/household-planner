@@ -364,8 +364,6 @@ def show_value(
         return str(value)
     if definition.kind is Kind.RATE:
         return f"{value * 100:.2f}%"
-    if definition.kind is Kind.GROWTH:
-        return f"{(value - 1) * 100:.2f}%"
     if definition.kind is Kind.MONTH:
         return month_label(calendar.month_at(int(value)))
     if definition.kind is Kind.MONTH_OF_YEAR:

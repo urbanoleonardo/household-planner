@@ -62,7 +62,7 @@ loan-to-value report threshold, the shortest remaining mortgage term, the spillo
 and the fixed-bills multiplier. Keys that currently supply uncertainty, such as `cpi_path`,
 `isa_return_mean`, and `mortgage_rate_triangle`, stop driving a run. Carry-forward of today's
 money uses the CPI fit. RSU valuation follows the fitted investment process. Each account's
-mix stays a user setting. Developed-market equity in pounds stays the shared equity driver. **Superseded:** the spillover tax rate is retired and ignored. See [Tax on bonuses and share awards](bonus-tax.md).
+mix stays a user setting. Developed-market equity in pounds stays the shared equity driver. **Superseded:** the spillover tax rate is retired and ignored. See [Tax on bonuses and share awards](bonus-tax.md). **Superseded:** the fixed uncertainty keys are retired and ignored in older market files.
 
 This slice uses the UK models already accepted. A later country waits until it is added.
 
