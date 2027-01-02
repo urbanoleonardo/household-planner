@@ -29,8 +29,9 @@ release yet.
   same in every scenario fold away, housing checks after the run ends take one line, and the
   decision summary leads with how often each scenario ends ahead.
 - Run four stress cases on request at the end of the results, and cancel them: a 2008-style
-  crash, 2022-style inflation, job loss, and a Bank of England stress path. When market data
-  is missing, one message explains how to get it.
+  crash, 2022-style inflation, a six-month job loss for the highest earner, and a Bank of
+  England stress path. One command downloads the market data they need, and the app says how
+  to run it when that data is missing.
 - Follow total wealth and other measures over time in one chart, with optional sample futures
   and exact monthly values on request.
 - Reload the page and keep edits and results. The app warns before you leave with unsaved

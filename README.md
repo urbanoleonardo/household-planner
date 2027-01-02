@@ -95,11 +95,19 @@ port or `--no-browser` to start without opening a browser.
 
 To open the app privately from your phone, follow [Private access](docs/private-access.md).
 
-The three market stress cases need market data kept outside the repository. See
-[Evaluate the simulator](#evaluate-the-simulator) for the files. The app looks for them in the
-folder named by `HOUSEHOLD_PLANNER_STRESS_SOURCES`. Without that variable, an external config
-folder supplies them from its `stress-data/` folder, or from the config folder itself. When
-files are missing, the app skips those cases and says how to add them.
+The job loss case pauses the highest-paid job for the first six months. The three market
+stress cases need market data kept outside the repository. Download it once:
+
+```bash
+uv run python -m household_planner.stress_download
+```
+
+The command saves the files in `~/.household-planner/stress-data`, where the app looks by
+default. To use another folder, add its path to the command. The app reads the folder named by
+`HOUSEHOLD_PLANNER_STRESS_SOURCES` first, then stress data kept with an external config folder
+(its `stress-data/` folder, or files in the config folder itself), then the default folder.
+When files are missing, the app skips those cases and shows the command. See
+[Evaluate the simulator](#evaluate-the-simulator) for the files.
 
 ## Run from Python
 
@@ -278,15 +286,17 @@ scorecard. It replays past periods, compares wealth with resampled history, chec
 ranking and sensitivity, and runs the stress cases:
 
 ```bash
-uv run python -m household_planner.evaluation --sources ~/household-planner-market-data
+uv run python -m household_planner.stress_download
+uv run python -m household_planner.evaluation --sources ~/.household-planner/stress-data
 ```
 
-The `--sources` folder sits outside the repository and holds these downloaded files:
+The `--sources` folder sits outside the repository and holds these files, which
+`household_planner.stress_download` fetches:
 
-- `Developed_3_Factors_CSV.zip`, `Portfolios_Formed_on_ME_CSV.zip`, and `XUDLUSS.csv`, which
-  the investment fitting command downloads. See
+- `Developed_3_Factors_CSV.zip`, `Portfolios_Formed_on_ME_CSV.zip`, and `XUDLUSS.csv`. See
   [sources downloaded locally](data/README.md#sources-downloaded-locally).
-- `UK-HPI-full-file-2026-10.csv`, the full monthly UK House Price Index file.
+- `UK-HPI-full-file-YYYY-MM.csv`, any monthly release of the full UK House Price Index file.
+  The latest release in the folder is used.
 - `variable-paths-for-the-2025-bank-capital-stress-test.xlsx`, the Bank of England stress
   paths.
 

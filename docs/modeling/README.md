@@ -24,6 +24,7 @@ expected effect, and limits. A note is accepted by a maintainer before its assum
 | [Mortgage interest shortfall](mortgage-interest-shortfall.md) | When the mortgage payment is smaller than that month's interest, the unpaid interest is added to the balance. | Accepted |
 | [Data-driven market run](default-market-run.md) | Every quoted wealth range uses a complete saved-fit set. The ordinary run uses the UK historical saved fits stored in `fits/uk`. CI and the golden baseline use a synthetic fit set labeled synthetic. A missing fit stops the run. Raw investment series stay outside the repository. | Accepted |
 | [Stress cases](stress-cases.md) | Four named cases sit beside the wealth range: a 2008-style crash, 2022-style inflation, job loss, and a Bank of England stress path. Each stays separate from the 10th percentile. | Accepted |
+| [Temporary job loss](temporary-job-loss.md) | The job loss case pauses the highest-paid job for six months. One command downloads the market data for the other cases. | Accepted |
 | [New home purchase](new-home.md) | A New home buys a priced home in its start month, selling the current home when the household owns one. A future that cannot afford the price stays put. | Accepted |
 
 Every quoted wealth range uses a complete saved-fit set. The ordinary run loads the UK

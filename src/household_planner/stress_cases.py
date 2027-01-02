@@ -1,17 +1,21 @@
 """Run the four named stress cases beside the Monte Carlo wealth range.
 
 Each case is a separate simulation of the same household, period, path count, seed, and
-saved-fit set as the quoted range. A market case replays the accepted path. Job loss removes
-every current job. See `docs/modeling/stress-cases.md`.
+saved-fit set as the quoted range. A market case replays the accepted path. Job loss pauses
+the highest-paid job for six months. See `docs/modeling/stress-cases.md` and
+`docs/modeling/temporary-job-loss.md`.
 """
 
 from __future__ import annotations
 
 import csv
 import math
+import re
+import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 
@@ -19,6 +23,7 @@ from household_planner.calendar import MONTHS_PER_YEAR, Calendar
 from household_planner.config import ConfigError, MarketPriors
 from household_planner.config_io import REPOSITORY_ROOT
 from household_planner.engine import run_simulation
+from household_planner.events.base import JobPause
 from household_planner.events.scenario import ResolvedScenario
 from household_planner.fits import SavedFit
 from household_planner.house_prices_model import UNITED_KINGDOM
@@ -56,8 +61,11 @@ INFLATION_REFERENCE = "2021-12"
 INFLATION_MONTHS = 24
 BANK_QUARTERS = 20
 BANK_MONTHS = 60
+JOB_LOSS_MONTHS = 6
 
-HPI_FILE = "UK-HPI-full-file-2026-10.csv"
+HPI_FILE = "UK-HPI-full-file-YYYY-MM.csv"
+"""Name pattern of the monthly UK House Price Index full file."""
+_HPI_NAME = re.compile(r"UK-HPI-full-file-(\d{4}-(?:0[1-9]|1[0-2]))\.csv")
 DEVELOPED_FILE = "Developed_3_Factors_CSV.zip"
 US_LARGE_CAP_FILE = "Portfolios_Formed_on_ME_CSV.zip"
 EXCHANGE_FILE = "XUDLUSS.csv"
@@ -65,6 +73,16 @@ BANK_FILE = "variable-paths-for-the-2025-bank-capital-stress-test.xlsx"
 
 EQUITY_DEVELOPED = "equity_developed"
 EQUITY_US = "equity_us_large_cap"
+
+_READ_ERRORS = (
+    OSError,
+    ValueError,
+    KeyError,
+    IndexError,
+    csv.Error,
+    zipfile.BadZipFile,
+    ElementTree.ParseError,
+)
 
 _HISTORICAL = {
     CRASH: (CRASH_REFERENCE, CRASH_MONTHS, False),
@@ -135,13 +153,79 @@ class BankOfEnglandScenario:
     gilt_yield: Mapping[str, float]
 
 
-def without_current_jobs(scenario: ResolvedScenario) -> ResolvedScenario:
-    """Return the scenario with every current job removed from the starting setup."""
-    members = tuple(
-        replace(member, current_job=None) if member.current_job is not None else member
-        for member in scenario.household.members
-    )
-    return replace(scenario, household=replace(scenario.household, members=members))
+def with_job_loss(scenario: ResolvedScenario, months: int | None = None) -> ResolvedScenario:
+    """Return the scenario with its highest-paid job in month 0 paused for six months.
+
+    A tie goes to the member listed first. A scenario with no job in month 0 is unchanged.
+    """
+    view = scenario.view(scenario.simulation_months if months is None else months)
+    jobs = [e for e in view.events if e.type == "job" and e.timing.is_active(0)]
+    if not jobs:
+        return scenario
+    main = min(jobs, key=lambda e: (-e.config.base_salary_gbp, view.members.index(e.config.member)))
+    return replace(scenario, job_pause=JobPause(main.id, JOB_LOSS_MONTHS))
+
+
+def find_hpi_file(folder: Path) -> Path | None:
+    """Return the latest monthly UK House Price Index full file in `folder`, if any."""
+    if not folder.is_dir():
+        return None
+    found = [p for p in folder.iterdir() if _HPI_NAME.fullmatch(p.name) and p.is_file()]
+    return max(found, default=None)
+
+
+def hpi_release(path: Path) -> str:
+    """Return the `YYYY-MM` release month named by a UK House Price Index full file."""
+    match = _HPI_NAME.fullmatch(path.name)
+    if match is None:
+        raise ConfigError(f"{path.name} is not named {HPI_FILE}.", key="sources")
+    return match[1]
+
+
+def check_source(path: Path) -> None:
+    """Check that one downloaded source file can be read and covers every month needed.
+
+    Raises:
+        ConfigError: If the file cannot be read or lacks a month or quarter.
+    """
+    name = path.name
+    if name == BANK_FILE:
+        bank = load_bank_of_england(path.parent)
+        quarters = ("Q4 2024", *_projection_quarters())
+        levels = (
+            bank.house_prices,
+            bank.uk_equity,
+            bank.us_equity,
+            bank.bank_rate,
+            bank.gilt_yield,
+        )
+        for series in levels:
+            _require_quarters(series, quarters)
+        earlier = tuple(_previous_year(q) for q in quarters[1:5])
+        _require_quarters(bank.cpi, (*earlier, *quarters[1:]))
+        return
+    series = _read_source(path, CRASH)
+    for case, (reference, window, _) in _HISTORICAL.items():
+        needed = _window_months(reference, window)
+        if name not in (DEVELOPED_FILE, US_LARGE_CAP_FILE):
+            needed = (reference, *needed)
+        for month in needed:
+            _value(series, month, case, name)
+
+
+def _require_quarters(series: Mapping[str, float], quarters: tuple[str, ...]) -> None:
+    for quarter in quarters:
+        _quarter(series, quarter, BANK, BANK_FILE)
+
+
+def _read_source(path: Path, case: str) -> dict[str, float]:
+    if path.name == DEVELOPED_FILE:
+        return _french(path, ["Mkt-RF", "RF"], "developed equity", case)
+    if path.name == US_LARGE_CAP_FILE:
+        return _french(path, ["Hi 30"], "US large-cap equity", case)
+    if path.name == EXCHANGE_FILE:
+        return _exchange(path, case)
+    return _house_prices(path, case)
 
 
 def market_starts(fits: Fits) -> MarketStarts:
@@ -267,17 +351,10 @@ def load_historical_series(sources: str | Path, case: str = CRASH) -> Historical
         mortgage_rate=_index(rates[MORTGAGE_SERIES[75]].months, rates[MORTGAGE_SERIES[75]].rates),
         savings_rate=_index(rates[SAVINGS_SERIES].months, rates[SAVINGS_SERIES].rates),
         gilt_yield=_index(gilt.months, gilt.values),
-        house_prices=_house_prices(_require_file(folder, HPI_FILE, case), case),
-        equity_developed=_french(
-            _require_file(folder, DEVELOPED_FILE, case),
-            ["Mkt-RF", "RF"],
-            "developed equity",
-            case,
-        ),
-        equity_us_large_cap=_french(
-            _require_file(folder, US_LARGE_CAP_FILE, case), ["Hi 30"], "US large-cap equity", case
-        ),
-        usd_to_gbp=_exchange(_require_file(folder, EXCHANGE_FILE, case), case),
+        house_prices=_read_source(_require_file(folder, HPI_FILE, case), case),
+        equity_developed=_read_source(_require_file(folder, DEVELOPED_FILE, case), case),
+        equity_us_large_cap=_read_source(_require_file(folder, US_LARGE_CAP_FILE, case), case),
+        usd_to_gbp=_read_source(_require_file(folder, EXCHANGE_FILE, case), case),
     )
 
 
@@ -288,7 +365,7 @@ def load_bank_of_england(sources: str | Path) -> BankOfEnglandScenario:
     try:
         macro = read_sheet(path, "Macroeconomic variables")
         yields = read_sheet(path, "Yield curves")
-    except (OSError, ValueError, KeyError) as error:
+    except _READ_ERRORS as error:
         raise ConfigError(f"{BANK}: cannot read {path.name}.", key="sources") from error
     headers = _header_columns(macro, 2)
     gilt_column = _gilt_column(yields)
@@ -328,7 +405,7 @@ def run_stress_case(
     length = scenario.simulation_months if months is None else months
     if case == JOB_LOSS:
         result = run_simulation(
-            without_current_jobs(scenario),
+            with_job_loss(scenario, length),
             priors,
             n_paths=n_paths,
             months=length,
@@ -640,8 +717,8 @@ def _external_folder(sources: str | Path, case: str) -> Path:
 
 
 def _require_file(folder: Path, name: str, case: str) -> Path:
-    path = folder / name
-    if not path.is_file():
+    path = find_hpi_file(folder) if name == HPI_FILE else folder / name
+    if path is None or not path.is_file():
         raise ConfigError(
             f"{case}: {name} is missing. Download it outside the repository.", key="sources"
         )
@@ -650,13 +727,16 @@ def _require_file(folder: Path, name: str, case: str) -> Path:
 
 def _house_prices(path: Path, case: str) -> dict[str, float]:
     prices: dict[str, float] = {}
-    with path.open(encoding="utf-8", newline="") as handle:
-        for row in csv.DictReader(handle):
-            if row.get("AreaCode") != UNITED_KINGDOM or not row.get("AveragePrice"):
-                continue
-            day, month, year = row["Date"].split("/")
-            del day
-            prices[f"{year}-{month}"] = float(row["AveragePrice"])
+    try:
+        with path.open(encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                if row.get("AreaCode") != UNITED_KINGDOM or not row.get("AveragePrice"):
+                    continue
+                day, month, year = row["Date"].split("/")
+                del day
+                prices[f"{year}-{month}"] = float(row["AveragePrice"])
+    except _READ_ERRORS as error:
+        raise ConfigError(f"{case}: cannot read {path.name}.", key="sources") from error
     if not prices:
         raise ConfigError(f"{case}: {path.name} has no UK average prices.", key="sources")
     return prices
@@ -665,7 +745,7 @@ def _house_prices(path: Path, case: str) -> dict[str, float]:
 def _french(path: Path, columns: list[str], name: str, case: str) -> dict[str, float]:
     try:
         series = load_french(path, columns, name)
-    except (OSError, ValueError) as error:
+    except _READ_ERRORS as error:
         raise ConfigError(f"{case}: cannot read {name}.", key="sources") from error
     return _index(series.months, series.values)
 
@@ -673,7 +753,7 @@ def _french(path: Path, columns: list[str], name: str, case: str) -> dict[str, f
 def _exchange(path: Path, case: str) -> dict[str, float]:
     try:
         series = load_exchange_rate(path, "USD/GBP")
-    except (OSError, ValueError) as error:
+    except _READ_ERRORS as error:
         raise ConfigError(f"{case}: cannot read the exchange rate.", key="sources") from error
     return _index(series.months, series.values)
 
@@ -697,7 +777,10 @@ def _quarter_values(rows: Mapping[int, Mapping[int, str]], column: int) -> dict[
         label = cells.get(1, "")
         raw = cells.get(column)
         if label.startswith("Q") and raw not in (None, ""):
-            values[label] = float(raw)
+            try:
+                values[label] = float(raw)
+            except ValueError as error:
+                raise ConfigError(f"{BANK}: cannot read {BANK_FILE}.", key="sources") from error
     return values
 
 
@@ -723,16 +806,20 @@ __all__ = [
     "CRASH",
     "INFLATION",
     "JOB_LOSS",
+    "JOB_LOSS_MONTHS",
     "BankOfEnglandScenario",
     "HistoricalSeries",
     "MarketStarts",
     "StressCaseResult",
     "bank_of_england_paths",
+    "check_source",
+    "find_hpi_file",
     "historical_paths",
+    "hpi_release",
     "load_bank_of_england",
     "load_historical_series",
     "market_starts",
     "run_stress_case",
     "run_stress_cases",
-    "without_current_jobs",
+    "with_job_loss",
 ]

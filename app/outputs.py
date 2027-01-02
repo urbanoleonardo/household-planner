@@ -150,7 +150,7 @@ STRESS_CASES: tuple[tuple[str, str, str], ...] = (
     (
         "job loss",
         "Job loss",
-        "A household change: the current jobs end. A later return to work is a separate scenario.",
+        "A household change: the highest-paid job pays nothing for the first 6 months, then resumes.",
     ),
     (
         "Bank of England stress path",

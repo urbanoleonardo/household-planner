@@ -38,8 +38,11 @@ from household_planner.stress_cases import (
     HPI_FILE,
     INFLATION,
     US_LARGE_CAP_FILE,
+    find_hpi_file,
     run_stress_case,
 )
+from household_planner.stress_download import COMMAND as STRESS_COMMAND
+from household_planner.stress_download import default_folder as default_stress_folder
 
 DEFAULT_PATHS = 10_000
 DEFAULT_SEED = 2026
@@ -234,28 +237,40 @@ class StressOutcome:
     error: str | None = None
 
 
-def stress_sources_folder(config_folder: str | Path | None = None) -> Path | None:
-    """Return the folder of market series for the stress cases, or `None` if none is set.
+def stress_sources_folder(config_folder: str | Path | None = None) -> Path:
+    """Return the folder of market series for the stress cases.
 
-    The ordinary checkout reads `HOUSEHOLD_PLANNER_STRESS_SOURCES`. An external config folder
-    uses its `stress-data` folder when that folder exists, otherwise the config folder itself.
-    Folders inside the repository are ignored so raw series stay outside the checkout.
+    `HOUSEHOLD_PLANNER_STRESS_SOURCES` comes first. Next is stress data kept with an external
+    config folder: its `stress-data` folder, or the config folder itself when it holds any of
+    the files. Otherwise the default user folder of the download command is used.
     """
     override = os.environ.get(STRESS_SOURCES_VARIABLE)
     if override:
         return Path(override).expanduser()
+    return _config_stress_folder(config_folder) or default_stress_folder()
+
+
+def _config_stress_folder(config_folder: str | Path | None) -> Path | None:
+    """Return stress data kept with an external config folder, if there is any."""
     if config_folder is None:
         return None
     root = Path(config_folder).expanduser()
-    nested = root / STRESS_DATA_FOLDER
-    folder = nested if nested.is_dir() else root
     try:
-        resolved = folder.resolve()
+        if root.resolve().is_relative_to(REPOSITORY_ROOT):
+            return None
     except OSError:
-        return folder
-    if resolved.is_relative_to(REPOSITORY_ROOT):
-        return None
-    return folder
+        return root
+    nested = root / STRESS_DATA_FOLDER
+    if nested.is_dir():
+        return nested
+    files = (*_HISTORICAL_FILES, BANK_FILE)
+    return root if any(_has_stress_file(root, name) for name in files) else None
+
+
+def _has_stress_file(folder: Path, name: str) -> bool:
+    if name == HPI_FILE:
+        return find_hpi_file(folder) is not None
+    return (folder / name).is_file()
 
 
 def missing_stress_cases(sources: str | Path | None) -> tuple[str, ...]:
@@ -266,22 +281,24 @@ def missing_stress_cases(sources: str | Path | None) -> tuple[str, ...]:
     return tuple(
         case
         for case, files in _STRESS_FILES.items()
-        if not all((folder / name).is_file() for name in files)
+        if not all(_has_stress_file(folder, name) for name in files)
     )
 
 
 def stress_data_help(config_folder: str | Path | None = None) -> str:
-    """Say where to put the market data for the stress cases."""
+    """Say how to download the market data for the stress cases."""
+    command = f'"{STRESS_COMMAND}"'
     if os.environ.get(STRESS_SOURCES_VARIABLE):
-        where = f"the folder named by {STRESS_SOURCES_VARIABLE}"
-    elif config_folder is not None and stress_sources_folder(config_folder) is not None:
-        where = f"a {STRESS_DATA_FOLDER} folder inside your config folder"
-    else:
-        where = (
-            f"a folder outside the repository, then restart the app with "
-            f"{STRESS_SOURCES_VARIABLE} set to that folder"
+        return (
+            f"To get it, run {command} followed by the folder named by {STRESS_SOURCES_VARIABLE}."
         )
-    return f"To get it, follow the stress cases setup in the README and save the files in {where}."
+    kept = _config_stress_folder(config_folder)
+    if kept is None:
+        return f"To get it, run {command} in the project folder."
+    where = "your config folder"
+    if kept != Path(str(config_folder)).expanduser():
+        where = f"the {STRESS_DATA_FOLDER} folder inside your config folder"
+    return f"To get it, run {command} followed by the path of {where}."
 
 
 def run_one_stress(

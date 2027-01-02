@@ -48,7 +48,6 @@ from household_planner.stress_cases import (
     CRASH,
     DEVELOPED_FILE,
     EXCHANGE_FILE,
-    HPI_FILE,
     INFLATION,
     JOB_LOSS,
     US_LARGE_CAP_FILE,
@@ -130,7 +129,8 @@ def test_stress_wording_stays_apart_from_the_percentile() -> None:
     assert "today's money" in note
     assert "10th percentile" in note
     assert stress_label(JOB_LOSS) == "Job loss"
-    assert "current jobs" in stress_about(JOB_LOSS)
+    assert "highest-paid job" in stress_about(JOB_LOSS)
+    assert "6 months" in stress_about(JOB_LOSS)
     assert stress_money(420_000) == "£420,000"
 
 
@@ -237,18 +237,21 @@ def test_job_loss_runs_without_market_sources(config: ConfigSet) -> None:
 
 
 def test_stress_sources_stay_outside_the_repository(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stress_data_folder: Path
 ) -> None:
-    """Check the sources folder is external, and a checkout folder is ignored."""
+    """Check the order of sources folders, and that a checkout folder is ignored."""
     monkeypatch.delenv("HOUSEHOLD_PLANNER_STRESS_SOURCES", raising=False)
-    assert stress_sources_folder() is None
+    assert stress_sources_folder() == stress_data_folder
+    assert stress_sources_folder(tmp_path) == stress_data_folder
+    (tmp_path / BANK_FILE).touch()
+    assert stress_sources_folder(tmp_path) == tmp_path
     nested = tmp_path / "stress-data"
     nested.mkdir()
     assert stress_sources_folder(tmp_path) == nested
     monkeypatch.setenv("HOUSEHOLD_PLANNER_STRESS_SOURCES", str(tmp_path))
     assert stress_sources_folder() == tmp_path
     monkeypatch.delenv("HOUSEHOLD_PLANNER_STRESS_SOURCES")
-    assert stress_sources_folder(DEFAULT_CONFIG_FOLDER) is None
+    assert stress_sources_folder(DEFAULT_CONFIG_FOLDER) == stress_data_folder
     assert DEFAULT_CONFIG_FOLDER.resolve().is_relative_to(REPOSITORY_ROOT)
 
 
@@ -259,12 +262,17 @@ def test_missing_stress_data_is_found_per_case(
     assert missing_stress_cases(None) == (CRASH, INFLATION, BANK)
     assert missing_stress_cases(tmp_path) == (CRASH, INFLATION, BANK)
     assert missing_stress_cases(DEFAULT_CONFIG_FOLDER) == (CRASH, INFLATION, BANK)
-    assert "restart the app with HOUSEHOLD_PLANNER_STRESS_SOURCES" in stress_data_help()
+    command = "uv run python -m household_planner.stress_download"
+    assert command in stress_data_help()
+    assert "in the project folder" in stress_data_help(tmp_path)
+    (tmp_path / "stress-data").mkdir()
     assert "stress-data folder" in stress_data_help(tmp_path)
+    (tmp_path / "stress-data").rmdir()
 
-    for name in (HPI_FILE, DEVELOPED_FILE, US_LARGE_CAP_FILE, EXCHANGE_FILE):
+    for name in ("UK-HPI-full-file-2027-01.csv", DEVELOPED_FILE, US_LARGE_CAP_FILE, EXCHANGE_FILE):
         (tmp_path / name).touch()
     assert missing_stress_cases(tmp_path) == (BANK,)
+    assert "the path of your config folder" in stress_data_help(tmp_path)
     (tmp_path / BANK_FILE).touch()
     assert missing_stress_cases(tmp_path) == ()
     monkeypatch.setenv("HOUSEHOLD_PLANNER_STRESS_SOURCES", str(tmp_path))
@@ -284,7 +292,7 @@ def test_missing_market_data_shows_one_message(
     async def check(user: User, shell: Shell) -> None:
         (message,) = user.find(marker="stress-missing").elements
         assert isinstance(message, ui.label)
-        assert "HOUSEHOLD_PLANNER_STRESS_SOURCES" in message.text
+        assert "household_planner.stress_download" in message.text
         assert "Available: Job loss." in _card_text(user, "stress-cases")
         await user.should_not_see(marker=f"card-stress:{runs[0].name}")
         (section,) = user.find(marker="stress-cases").elements
